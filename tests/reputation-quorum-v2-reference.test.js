@@ -17,8 +17,8 @@ function hasQuorum(memberWeights, signerIndexes) {
   if (unique.some(i => i < 0 || i >= memberWeights.length)) throw new Error('unknown signer');
   const signedWeight = unique.reduce((n, i) => n + memberWeights[i], 0);
   const totalWeight = memberWeights.reduce((a, b) => a + b, 0);
-  return unique.length >= 2 && unique.length * 3 >= memberWeights.length * 2 &&
-    signedWeight * 3 > totalWeight * 2;
+  const identityFloor = Math.max(2, Math.ceil(memberWeights.length / 2));
+  return unique.length >= identityFloor && signedWeight * 2 > totalWeight;
 }
 
 function attendanceReceipt({ epoch, currentEpoch, proofHash, winningHash, cohortSize = 3,
@@ -45,18 +45,50 @@ test('weights are bounded and stake cannot buy control', () => {
   assert.equal(profile(72, 120, true).weight, 2);
 });
 
-test('identity floors are 2-of-2, 2-of-3, and 3-of-4', () => {
+test('identity floor rises only when an odd member is added', () => {
+  const expected = new Map([[2, 2], [3, 2], [4, 2], [5, 3], [6, 3], [7, 4]]);
+  for (const [size, floor] of expected) {
+    const equal = Array(size).fill(1);
+    assert.equal(hasQuorum(equal, Array.from({ length: floor - 1 }, (_, i) => i)), false);
+    // Equal weights need a strict weight majority too; add one point to the floor signers so the
+    // assertion isolates the identity boundary at even sizes.
+    const weighted = equal.map((w, i) => i < floor ? 2 : w);
+    assert.equal(hasQuorum(weighted, Array.from({ length: floor }, (_, i) => i)), true, `N=${size}`);
+  }
+});
+
+test('basic 2-of-2 and 2-of-3 floors hold', () => {
   assert.equal(hasQuorum([4, 1], [0]), false);
   assert.equal(hasQuorum([4, 1], [0, 1]), true);
   assert.equal(hasQuorum([4, 1, 1], [0]), false);
   assert.equal(hasQuorum([4, 1, 1], [0, 1]), true);
-  assert.equal(hasQuorum([4, 1, 1, 1], [0, 1]), false);
-  assert.equal(hasQuorum([4, 1, 1, 1], [0, 1, 2]), true);
 });
 
-test('a high-weight identity minority cannot finalize', () => {
+test('one identity cannot finalize, while a reliable 2-of-4 pair can', () => {
   assert.equal(hasQuorum([4, 1, 1, 1], [0]), false);
-  assert.equal(hasQuorum([4, 4, 1, 1], [0, 1]), false);
+  assert.equal(hasQuorum([4, 4, 1, 1], [0, 1]), true);
+});
+
+test('two disjoint sets cannot both hold strict majority of one frozen tuple', () => {
+  for (const weights of [[4, 4, 1, 1], [4, 3, 2, 1, 1], [1, 2, 3, 4, 1, 2]]) {
+    const passing = [];
+    for (let mask = 0; mask < (1 << weights.length); mask++) {
+      const signers = weights.flatMap((_, i) => mask & (1 << i) ? [i] : []);
+      if (hasQuorum(weights, signers)) passing.push(signers);
+    }
+    for (const a of passing) for (const b of passing) {
+      assert.equal(a.some(i => b.includes(i)), true, `${a} and ${b} must overlap`);
+    }
+  }
+});
+
+test('conflicting passing sets expose at least one double signer', () => {
+  const weights = [4, 4, 4, 1];
+  const a = [0, 1];
+  const b = [1, 2];
+  assert.equal(hasQuorum(weights, a), true);
+  assert.equal(hasQuorum(weights, b), true);
+  assert.deepEqual(a.filter(i => b.includes(i)), [1]);
 });
 
 test('duplicate and unknown signers fail safely', () => {

@@ -6,11 +6,11 @@ attendance input is local to each process.
 
 ## Recommendation
 
-Reputation should decide who is in the active clock committee and give reliable clocks modestly
-more influence, but it must not replace an ordinary supermajority. A certificate is valid only when
-it has both more than two thirds of active weight **and** at least two thirds of active clock
-identities. This makes reputation useful without letting one old, wealthy, or unusually reliable
-machine become consensus by itself.
+Reputation should decide who is in the active clock committee and give reliable clocks meaningful
+but bounded influence. A certificate is valid only when it has strictly more than half of active
+weight **and** a signer-count floor of `max(2, ceil(N/2))`. The count floor increases only when an
+odd member is added, so an even cohort does not become strictly harder merely because it gained one
+device. No single old, wealthy, or unusually reliable machine can become consensus by itself.
 
 The protocol must first make attendance a fact in finalized history. A delayed local gossip record,
 a local database cursor, wall time, or “the seals I happened to see” is not reputation evidence.
@@ -163,14 +163,27 @@ gated rotation entry proves continuity with both old and new keys.
 For the frozen active members in epoch `E`, a candidate certificate must satisfy every condition:
 
 ```text
-unique_signers >= 2
-unique_signers * 3 >= active_member_count * 2
-signed_weight * 3 > total_active_weight * 2
+identity_floor = max(2, ceil(active_member_count / 2))
+unique_signers >= identity_floor
+signed_weight * 2 > total_active_weight
 ```
 
-The identity condition is an inclusive two-thirds threshold; the weight condition is strictly more
-than two thirds. A 2-clock cohort needs 2, a 3-clock cohort needs 2, and a 4-clock cohort needs 3.
-No device exceeds weight 4, and identity quorum prevents a high-weight minority from finalizing.
+The identity floors are `2→2, 3→2, 4→2, 5→3, 6→3, 7→4`: the floor increases only at odd cohort
+sizes. No device exceeds weight 4. A reliable 2-of-4 pair can finalize if and only if it owns a
+strict majority of the frozen weight, which is the intended reputation effect; one identity never
+can.
+
+**Why two disjoint winners are impossible.** Let frozen total active weight be `T`. If disjoint
+signer sets `A` and `B` both passed, then `w(A) > T/2` and `w(B) > T/2`, so
+`w(A) + w(B) > T`. But disjoint subsets of the same frozen tuple have combined weight at most `T`,
+a contradiction. This proof requires the exact same epoch snapshot hash on both certificates.
+
+Two conflicting winning sets can overlap. In that case every identity in the intersection signed
+conflicting hashes for the same `(epoch, snapshot_hash)` and supplies objective double-sign
+evidence. Bounded weights and the count floor limit concentration, but they do not make equivocation
+impossible; the existing evidence/slashing path must reject the second certificate or resolve the
+fork and punish the overlap. The gate must construct this case rather than claiming weighted
+majority alone prevents it.
 
 Weighted quorum never falls back to flat quorum once enforcement begins. If no valid snapshot is
 available, the node stops voting and reports the missing public artifact. Bootstrap isolation is not
@@ -230,12 +243,14 @@ Unit/property tests:
    the evidence path;
 6. probation, 80% entry, 60% retention, recovery, key rotation, and slashing;
 7. checked integer math at maximum values on x86_64 and aarch64;
-8. no disjoint certificates can both satisfy the identity supermajority;
-9. a high-weight minority cannot finalize; 2/2, 2/3, and 3/4 identity floors hold;
-10. epoch `E` remains unchanged after current registration/stake changes;
-11. restart/replay and a depth-40 reorg reproduce byte-identical snapshots;
-12. feature-off produces zero writes and a byte-identical legacy state export;
-13. missing/pruned artifacts fail closed without flat fallback.
+8. no two disjoint certificates can both hold a strict majority of the same frozen total weight;
+9. identity floors are exactly `2,2,2,3,3,4` for cohort sizes 2 through 7, and a 2-of-4 reliable
+   pair may finalize while one identity may not;
+10. conflicting passing certificates must overlap, and the overlap produces double-sign evidence;
+11. epoch `E` remains unchanged after current registration/stake changes;
+12. restart/replay and a depth-40 reorg reproduce byte-identical snapshots;
+13. feature-off produces zero writes and a byte-identical legacy state export;
+14. missing/pruned artifacts fail closed without flat fallback.
 
 Disposable multi-node gate:
 
@@ -253,9 +268,12 @@ Disposable multi-node gate:
 
 ## 8. Tradeoffs and explicit decisions
 
-This design favors safety over the original promise that weighting alone improves liveness. The
-active-set filter keeps a flaky registered device from stalling forever, while the unweighted
-two-thirds condition prevents reputation from turning two favored machines into the whole chain.
+This design lets reputation improve liveness without dropping the two-identity minimum. The
+active-set filter keeps a flaky registered device from stalling forever, and strict weighted
+majority lets a reliable half of an even cohort proceed. Compared with a two-thirds identity rule,
+this deliberately grants reputation more authority. Its safety rests on a frozen total-weight tuple,
+the impossibility of two disjoint strict-weight majorities, and double-sign evidence when conflicting
+majorities overlap.
 
 The main costs are a larger finalized certificate, independently relayable proof traffic, a
 40-epoch response lag, 120-epoch probation, and protocol work to bind signer evidence into canonical
@@ -266,7 +284,7 @@ until separately designed and gated.
 
 Decisions needed before implementation:
 
-1. Accept the dual unweighted-plus-weighted two-thirds rule.
+1. Accept `max(2, ceil(N/2))` identities plus strict majority of frozen active weight.
 2. Accept 240/40/120 windows and 80%/60% hysteresis thresholds.
 3. Choose the exact certificate/participation-proof encoding, claim capacity, and maximum cohort
    size.
