@@ -2624,6 +2624,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hone-account-key-history"
+version = "1.2.2"
+dependencies = [
+ "anyhow",
+ "hex",
+ "hone-types",
+ "rocksdb",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hone-contract-runtime"
 version = "1.0.0"
 dependencies = [

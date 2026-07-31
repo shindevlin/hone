@@ -1,0 +1,18 @@
+[package]
+name = "hone-account-key-history"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Offline read-only account public-key history scanner"
+
+[dependencies]
+anyhow = "1"
+hex = "0.4"
+hone-types = { path = "../hone-node/crates/hone-types" }
+rocksdb = { version = "0.22", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
