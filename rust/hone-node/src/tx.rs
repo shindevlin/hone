@@ -3903,4 +3903,96 @@ mod tests {
         assert!(validate_and_apply(&chain, &entry, Some(&bad_sig)).is_err(),
             "a forged-signature contract call must be rejected at seal");
     }
+
+    // ── Defensive broken-assumption characterizations ────────────────────────
+    // These tests intentionally lock the behavior observed on canonical
+    // 07ed9d39.  A passing test means the counterexample was reproduced; these
+    // are not assertions that the behavior is desirable.
+
+    #[test]
+    fn audit_keyless_account_accepts_unsigned_owner_installation() {
+        let (chain, _dir) = make_chain();
+        fund_keyless(&chain, "keyless", 1_000_000_000_000);
+        let attacker = SigningKey::from_bytes(&[0xA5; 32]);
+        let entry = LedgerEntry::AccountUpdateKey {
+            account: "keyless".into(),
+            role: "owner".into(),
+            new_public_key: hex::encode(attacker.verifying_key().to_bytes()),
+            epoch: 0,
+            signed_by: "keyless".into(),
+        };
+
+        validate_and_apply(&chain, &entry, None)
+            .expect("counterexample: unsigned owner installation is accepted");
+        let installed = chain.store.get_account("keyless").unwrap().unwrap()
+            ["keys"]["owner"].as_str().unwrap().to_owned();
+        assert_eq!(installed, hex::encode(attacker.verifying_key().to_bytes()));
+    }
+
+    #[test]
+    fn audit_account_key_role_is_an_unvalidated_namespace() {
+        let (chain, _dir) = make_chain();
+        fund_keyless(&chain, "keyless", 1_000_000_000_000);
+        let entry = LedgerEntry::AccountUpdateKey {
+            account: "keyless".into(),
+            role: "owner-but-not-really".into(),
+            new_public_key: "not-an-ed25519-key".into(),
+            epoch: 0,
+            signed_by: "keyless".into(),
+        };
+
+        validate_and_apply(&chain, &entry, None)
+            .expect("counterexample: arbitrary role and malformed key are accepted");
+        assert_eq!(chain.store.get_account("keyless").unwrap().unwrap()
+            ["keys"]["owner-but-not-really"], "not-an-ed25519-key");
+    }
+
+    #[test]
+    fn audit_transfer_can_commit_while_its_fee_fails_afterward() {
+        use hone_types::{BASE_FEE_INITIAL_HUNITS, CLOCK_BOOTSTRAP_GRACE_END_EPOCH};
+
+        let (chain, _dir) = make_chain();
+        let balance = BASE_FEE_INITIAL_HUNITS * 2;
+        fund(&chain, "alice", balance);
+        fund(&chain, "bob", 0);
+        let active = register_key(&chain, "alice", "active", b'A');
+        let post_grace = CLOCK_BOOTSTRAP_GRACE_END_EPOCH + 1;
+        chain.apply_entry(&LedgerEntry::EpochSeal {
+            node_id: "clock".into(), epoch: post_grace, timestamp: 1,
+            seal_hash: "audit".into(), signature: None, node_version: None,
+        }).unwrap();
+        let entry = LedgerEntry::Transfer {
+            from: "alice".into(), to: "bob".into(), amount: balance,
+            token: NATIVE_TOKEN.into(), memo: None, nonce: 1,
+            epoch: post_grace, signed_by: "alice".into(), twofactor: None,
+        };
+        let sig = sign(&active, &entry);
+
+        validate_and_apply(&chain, &entry, Some(&sig))
+            .expect("counterexample: value transfer commits although fee debit then fails");
+        assert_eq!(chain.get_balance("alice", NATIVE_TOKEN), 0);
+        assert_eq!(chain.get_balance("bob", NATIVE_TOKEN), balance);
+        assert_eq!(chain.get_balance(hone_types::RECYCLE_FUND_ACCOUNT, NATIVE_TOKEN), 0,
+            "the advertised mandatory fee was not collected");
+    }
+
+    #[test]
+    fn audit_sensor_registration_does_not_bind_signer_to_declared_owner() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "attacker", 1_000_000_000_000);
+        fund(&chain, "victim", 1_000_000_000_000);
+        let attacker = SigningKey::from_bytes(&[b'a'; 32]);
+        let entry = LedgerEntry::SensorRegister {
+            sensor_id: "victim-sensor".into(), owner: "victim".into(),
+            sensor_type: "gnss".into(), location: None, metadata: None,
+            epoch: 0, signed_by: "attacker".into(),
+        };
+        let sig = sign(&attacker, &entry);
+
+        validate_and_apply(&chain, &entry, Some(&sig))
+            .expect("counterexample: attacker-signed registration names victim as owner");
+        let stored: serde_json::Value = serde_json::from_slice(
+            &chain.store.get_meta("sensor:victim-sensor").unwrap()).unwrap();
+        assert_eq!(stored["owner"], "victim");
+    }
 }

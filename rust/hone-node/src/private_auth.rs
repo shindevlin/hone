@@ -199,6 +199,23 @@ mod tests {
         let res = apply_approve(&chain, "nonexistent_group", "tx_hash_3", "alice");
         assert!(res.is_err(), "approving on non-existent group should fail");
     }
+
+    /// Characterizes canonical 07ed9d39: enrollment is also an unconditional
+    /// threshold-amend operation. Passing means the unsafe transition exists.
+    #[test]
+    fn audit_existing_member_can_rewrite_group_threshold_to_one() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 0);
+        fund(&chain, "bob", 0);
+        apply_enroll(&chain, "group-audit", "alice", "pk-a", 3, 2).unwrap();
+        apply_enroll(&chain, "group-audit", "bob", "pk-b", 1, 1).unwrap();
+
+        let raw = chain.store.state_get(&group_key("group-audit")).unwrap();
+        let group: AuthGroup = serde_json::from_slice(&raw).unwrap();
+        assert_eq!((group.threshold_m, group.threshold_n), (1, 1));
+        assert_eq!(group.members.len(), 2,
+            "N is not constrained to the actual member count either");
+    }
 }
 
 pub fn approval_status(chain: &Chain, tx_hash: &str) -> serde_json::Value {
