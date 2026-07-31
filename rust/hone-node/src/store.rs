@@ -75,6 +75,19 @@ impl Store {
         Ok(Self { db: Arc::new(db) })
     }
 
+    /// Open an existing store without permitting writes or creating files.
+    ///
+    /// Intended for offline inspection tools. RocksDB still takes its normal
+    /// lock, so callers cannot silently inspect a database held by a running
+    /// node.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        let opts = Options::default();
+        let cfs = [CF_BLOCKS, CF_FINALITY, CF_ACCOUNTS, CF_BALANCES, CF_STAKES, CF_EPOCHS, CF_META, CF_GIT_OBJECTS];
+        let db = DB::open_cf_for_read_only(&opts, path, cfs, false)
+            .with_context(|| format!("opening RocksDB read-only at {:?}", path))?;
+        Ok(Self { db: Arc::new(db) })
+    }
+
     // ── Blocks ───────────────────────────────────────────────────────────────
 
     // Block and finality keys are stored big-endian (BE) so that RocksDB's
