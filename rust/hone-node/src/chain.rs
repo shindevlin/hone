@@ -5523,6 +5523,31 @@ mod tests {
             "no fork evidence for idempotent re-application");
     }
 
+    /// Audit trace: rewards_hash alone is currently treated as the identity of
+    /// an EpochFinalize.  Stronger authority and a different sealer set carried
+    /// by a later entry are silently discarded when that hash is unchanged.
+    #[test]
+    fn trace_same_reward_hash_discards_stronger_finalize_metadata() {
+        let (chain, _dir) = make_chain("finalize-same-hash-audit");
+        seal_epoch(&chain, 0);
+
+        chain.apply_entry(&LedgerEntry::EpochFinalize {
+            epoch: 1, node_id: "a".into(), rewards_hash: "same".into(),
+            quorum: 2, sealed_by: vec!["a".into(), "b".into()],
+            state_root: "old-root".into(), timestamp: 1,
+        }).unwrap();
+        chain.apply_entry(&LedgerEntry::EpochFinalize {
+            epoch: 1, node_id: "c".into(), rewards_hash: "same".into(),
+            quorum: 3, sealed_by: vec!["a".into(), "b".into(), "c".into()],
+            state_root: "new-root".into(), timestamp: 2,
+        }).unwrap();
+
+        let meta = chain.store.get_epoch_meta(1).unwrap().unwrap();
+        assert_eq!(meta["quorum"], 2);
+        assert_eq!(meta["state_root"], "old-root");
+        assert_eq!(meta["sealed_by"], serde_json::json!(["a", "b"]));
+    }
+
     // ── T4-1: Storage Merkle challenge tests ─────────────────────────────────
 
     /// Build a valid MerkleRangeProof for a single-chunk file and verify it passes.

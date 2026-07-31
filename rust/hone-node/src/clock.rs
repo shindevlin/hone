@@ -910,3 +910,135 @@ mod registered_clock_nodes_tests {
         assert!(nodes.contains(&"clocka".to_string()));
     }
 }
+
+/// Executable traces for consensus invariants that the current implementation
+/// does not enforce.  These tests intentionally assert the observed unsafe
+/// result; they are audit evidence, not approval of that behaviour.
+#[cfg(test)]
+mod consensus_invariant_audit_tests {
+    use super::*;
+
+    fn seal(epoch: u64, node: &str, hash: &str, timestamp: u64) -> serde_json::Value {
+        serde_json::json!({
+            "epoch_number": epoch,
+            "node_id": node,
+            "timestamp": timestamp,
+            "seal_hash": hash,
+            "signature": null,
+            "pubkey": null,
+        })
+    }
+
+    fn expire(consensus: &ClockConsensus, epoch: u64) {
+        let mut inner = consensus.inner.lock().unwrap();
+        let state = inner.epoch_states.get_mut(&epoch).unwrap();
+        state.deadline = Instant::now() - Duration::from_millis(1);
+        if state.peer_fallback_deadline.is_some() {
+            state.peer_fallback_deadline = Some(Instant::now() - Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn trace_split_hashes_seal_without_hash_quorum() {
+        let consensus = ClockConsensus::new();
+        consensus.set_registered_clocks(vec!["a".into(), "b".into(), "c".into()]);
+        let mut events = consensus.subscribe();
+
+        for (node, hash) in [("a", "aa"), ("b", "bb"), ("c", "cc")] {
+            consensus.receive_seal(seal(7, node, hash, 1_000));
+        }
+        expire(&consensus, 7);
+        consensus.tick();
+
+        let event = events.try_recv().expect("current code seals the split vote");
+        assert!(event.sealed);
+        assert_eq!(event.quorum, 1, "winner has one vote although 2/3 were needed");
+        assert_eq!(event.signing_clocks.len(), 1);
+    }
+
+    #[test]
+    fn trace_unsigned_reward_votes_can_claim_registered_nodes() {
+        let consensus = ClockConsensus::new();
+        consensus.set_registered_clocks(vec!["a".into(), "b".into()]);
+        let mut events = consensus.subscribe_finalized();
+
+        consensus.receive_reward_proposal(RewardProposal {
+            epoch: 9, node_id: "a".into(), rewards_hash: "chosen".into(),
+        });
+        consensus.receive_reward_proposal(RewardProposal {
+            epoch: 9, node_id: "b".into(), rewards_hash: "chosen".into(),
+        });
+
+        let event = events.try_recv().expect("unsigned claimed identities reach reward quorum");
+        assert_eq!(event.quorum, 2);
+        assert_eq!(event.rewards_hash, "chosen");
+    }
+
+    #[test]
+    fn trace_single_unregistered_seal_bypasses_registered_quorum_after_timeout() {
+        let consensus = ClockConsensus::new();
+        consensus.set_registered_clocks(vec!["a".into(), "b".into(), "c".into()]);
+        consensus.update_peers(1);
+        let mut events = consensus.subscribe();
+
+        consensus.receive_seal(seal(11, "not-registered", "aa", 1_000));
+        expire(&consensus, 11);
+        consensus.tick(); // establishes the peer fallback deadline
+        expire(&consensus, 11);
+        consensus.tick();
+
+        let event = events.try_recv().expect("single-seal fallback resolves the epoch");
+        assert!(event.sealed);
+        assert_eq!(event.quorum, 1);
+        assert_eq!(event.signing_clocks, vec!["not-registered"]);
+    }
+
+    #[test]
+    fn trace_unregistered_seals_control_timestamp_median_and_block_progress() {
+        let consensus = ClockConsensus::new();
+        consensus.set_registered_clocks(vec!["a".into(), "b".into(), "c".into()]);
+        let mut events = consensus.subscribe();
+
+        consensus.receive_seal(seal(13, "a", "same", 1_000));
+        consensus.receive_seal(seal(13, "b", "same", 1_000));
+        for i in 0..5 {
+            consensus.receive_seal(seal(13, &format!("outsider-{i}"), "junk", 1_000_000));
+        }
+        expire(&consensus, 13);
+        consensus.tick();
+
+        assert!(events.try_recv().is_err(), "registered 2-of-3 never emits after median poisoning");
+        let state = consensus.get_epoch_state(13).unwrap();
+        assert_eq!(state["resolved"], false);
+    }
+
+    #[test]
+    fn trace_future_epoch_has_no_admission_bound() {
+        let consensus = ClockConsensus::new();
+        consensus.set_current_epoch(10);
+        consensus.set_registered_clocks(vec!["a".into(), "b".into()]);
+        let mut events = consensus.subscribe();
+        let future = 1_000_000;
+
+        consensus.receive_seal(seal(future, "a", "same", 1_000));
+        consensus.receive_seal(seal(future, "b", "same", 1_000));
+        expire(&consensus, future);
+        consensus.tick();
+
+        let event = events.try_recv().expect("far-future epoch is admitted and resolved");
+        assert_eq!(event.epoch, future);
+        assert!(event.sealed);
+    }
+
+    #[test]
+    fn trace_even_identical_seals_cancel_epoch_entropy_to_constant() {
+        let h = "11".repeat(32);
+        let entropy = compute_epoch_entropy(&[&h, &h]);
+        let expected = {
+            let mut hasher = Sha256::new();
+            hasher.update([0u8; 32]);
+            format!("{:x}", hasher.finalize())
+        };
+        assert_eq!(entropy, expected, "two identical epoch hashes XOR to zero");
+    }
+}

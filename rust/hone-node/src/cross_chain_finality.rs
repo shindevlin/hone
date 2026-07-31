@@ -340,4 +340,17 @@ mod tests {
         let key = "cc_finality:hone:100".to_owned();
         assert!(chain.store.state_get(&key).is_some());
     }
+
+    /// Audit trace: public `announce` accepts an epoch with no finality snapshot
+    /// and publishes the deterministic placeholder as if it were a state root.
+    #[test]
+    fn trace_announce_without_snapshot_uses_placeholder_state_root() {
+        let (chain, dir) = make_chain();
+        assert!(chain.store.read_finality(77).unwrap().is_none());
+        let module = CrossChainFinalityModule::new(chain, dir.path().to_str().unwrap());
+
+        let ann = module.announce("hone", 77, 0, "test-node").unwrap();
+        assert_eq!(ann.state_root, fallback_state_root(77));
+        assert!(module.is_epoch_finalized("hone", 77));
+    }
 }
