@@ -31,7 +31,7 @@ use std::collections::{hash_map::DefaultHasher, HashMap};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, info, warn};
 
@@ -112,6 +112,53 @@ const TOPIC_CONSENSUS:  &str = "hone/consensus";
 // peers) cannot fork state_root. On-chain registration stays a write-once
 // ClockNodeRegister. See DRYRUN_2CLOCK / BUG 6.
 const TOPIC_CLOCK_HELLO: &str = "hone/clock-hello";
+
+const BOOTSTRAP_REDIAL_FLOOR: Duration = Duration::from_secs(5);
+const BOOTSTRAP_REDIAL_CEILING: Duration = Duration::from_secs(300);
+const BOOTSTRAP_HEALTHY_PEERS: usize = 3;
+
+#[derive(Debug, Clone)]
+struct BootstrapRetry {
+    addr: Multiaddr,
+    next_attempt: Instant,
+    delay: Duration,
+}
+
+#[derive(Debug, Default)]
+struct BootstrapRedial {
+    peers: Vec<BootstrapRetry>,
+}
+
+impl BootstrapRedial {
+    fn new(addrs: Vec<Multiaddr>, now: Instant) -> Self {
+        let peers = addrs.into_iter().map(|addr| BootstrapRetry {
+            addr,
+            next_attempt: now + BOOTSTRAP_REDIAL_FLOOR,
+            delay: BOOTSTRAP_REDIAL_FLOOR,
+        }).collect();
+        Self { peers }
+    }
+
+    fn due(&mut self, connected: usize, now: Instant) -> Vec<Multiaddr> {
+        if connected >= BOOTSTRAP_HEALTHY_PEERS {
+            for peer in &mut self.peers {
+                peer.delay = BOOTSTRAP_REDIAL_FLOOR;
+                peer.next_attempt = now + BOOTSTRAP_REDIAL_FLOOR;
+            }
+            return Vec::new();
+        }
+
+        self.peers.iter_mut().filter_map(|peer| {
+            if now < peer.next_attempt {
+                return None;
+            }
+            let addr = peer.addr.clone();
+            peer.next_attempt = now + peer.delay;
+            peer.delay = peer.delay.saturating_mul(2).min(BOOTSTRAP_REDIAL_CEILING);
+            Some(addr)
+        }).collect()
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Network struct
@@ -352,6 +399,15 @@ impl Network {
             .unwrap_or_default()
         };
 
+        // Parse configured peers separately: discovery peers are opportunistic,
+        // while configured peers are the durable recovery path we keep redialing.
+        let configured_bootstrap: Vec<Multiaddr> = self.config.bootstrap_peers.iter()
+            .filter_map(|addr_str| match addr_str.parse::<Multiaddr>() {
+                Ok(addr) => Some(addr),
+                Err(e) => { warn!("Invalid bootstrap addr '{}': {}", addr_str, e); None }
+            })
+            .collect();
+
         // Dial config bootstrap peers + discovery peers together.
         let all_bootstrap: Vec<String> = self.config.bootstrap_peers.iter()
             .cloned()
@@ -401,9 +457,12 @@ impl Network {
         // 6. Timers
         // ------------------------------------------------------------------
         let mut rebootstrap   = tokio::time::interval(Duration::from_secs(300));
+        let mut bootstrap_redial_tick = tokio::time::interval(BOOTSTRAP_REDIAL_FLOOR);
         let mut peer_flush    = tokio::time::interval(Duration::from_secs(300));
         rebootstrap.tick().await; // discard immediate first tick
+        bootstrap_redial_tick.tick().await;
         peer_flush.tick().await;
+        let mut bootstrap_redial = BootstrapRedial::new(configured_bootstrap, Instant::now());
 
         // In-memory peer cache: peer_id_str → listen addrs.
         // Populated by Identify events; flushed to RocksDB every 5 minutes.
@@ -427,6 +486,15 @@ impl Network {
                         debug!(connected, "Re-bootstrapping Kademlia (low peer count)");
                         if let Err(e) = swarm.behaviour_mut().kademlia.bootstrap() {
                             debug!("Kademlia re-bootstrap: {}", e);
+                        }
+                    }
+                }
+                _ = bootstrap_redial_tick.tick() => {
+                    let connected = swarm.connected_peers().count();
+                    for addr in bootstrap_redial.due(connected, Instant::now()) {
+                        debug!(connected, %addr, "Re-dialing configured bootstrap peer");
+                        if let Err(e) = swarm.dial(addr.clone()) {
+                            debug!(%addr, "Bootstrap re-dial not queued: {}", e);
                         }
                     }
                 }
@@ -902,4 +970,43 @@ fn multiaddr_to_http(addr: &Multiaddr) -> Option<String> {
     // Skip loopback and private link-local (169.254.x.x)
     if *ip == "127.0.0.1" || ip.starts_with("169.254.") { return None; }
     Some(format!("http://{}:4242", ip))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addr(port: u16) -> Multiaddr {
+        format!("/ip4/127.0.0.1/tcp/{port}").parse().unwrap()
+    }
+
+    #[test]
+    fn bootstrap_redial_waits_then_backs_off() {
+        let start = Instant::now();
+        let mut redial = BootstrapRedial::new(vec![addr(4001)], start);
+        assert!(redial.due(0, start).is_empty());
+        assert_eq!(redial.due(0, start + Duration::from_secs(5)), vec![addr(4001)]);
+        assert!(redial.due(0, start + Duration::from_secs(9)).is_empty());
+        assert_eq!(redial.due(0, start + Duration::from_secs(10)), vec![addr(4001)]);
+        assert!(redial.due(0, start + Duration::from_secs(19)).is_empty());
+        assert_eq!(redial.due(0, start + Duration::from_secs(20)), vec![addr(4001)]);
+    }
+
+    #[test]
+    fn bootstrap_redial_is_suppressed_when_peer_count_is_healthy() {
+        let start = Instant::now();
+        let mut redial = BootstrapRedial::new(vec![addr(4001)], start);
+        assert!(redial.due(BOOTSTRAP_HEALTHY_PEERS, start + Duration::from_secs(60)).is_empty());
+        assert!(redial.due(0, start + Duration::from_secs(64)).is_empty());
+        assert_eq!(redial.due(0, start + Duration::from_secs(65)), vec![addr(4001)]);
+    }
+
+    #[test]
+    fn bootstrap_redial_tracks_configured_peers_independently() {
+        let start = Instant::now();
+        let peers = vec![addr(4001), addr(4002)];
+        let mut redial = BootstrapRedial::new(peers.clone(), start);
+        assert_eq!(redial.due(0, start + Duration::from_secs(5)), peers);
+        assert!(redial.due(0, start + Duration::from_secs(6)).is_empty());
+    }
 }
