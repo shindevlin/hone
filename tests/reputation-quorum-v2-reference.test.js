@@ -21,6 +21,15 @@ function hasQuorum(memberWeights, signerIndexes) {
     signedWeight * 3 > totalWeight * 2;
 }
 
+function attendanceReceipt({ epoch, currentEpoch, proofHash, winningHash, cohortSize = 3,
+  witnessCount = 2, equivocated = false }) {
+  if (currentEpoch > epoch + 20) return { accepted: false, reason: 'claim closed' };
+  if (equivocated) return { accepted: false, reason: 'equivocation' };
+  if (proofHash !== winningHash) return { accepted: false, reason: 'losing hash' };
+  if (witnessCount < Math.floor(cohortSize / 3) + 1) return { accepted: false, reason: 'under witnessed' };
+  return { accepted: true, reason: 'canonical support' };
+}
+
 test('probation and hysteresis boundaries are exact', () => {
   assert.equal(profile(119, 119, false).active, false);
   assert.deepEqual(profile(96, 120, false), { rateBps: 8000, active: true, weight: 3 });
@@ -53,4 +62,31 @@ test('a high-weight identity minority cannot finalize', () => {
 test('duplicate and unknown signers fail safely', () => {
   assert.throws(() => hasQuorum([2, 2, 2], [0, 0, 1]), /duplicate signer/);
   assert.throws(() => hasQuorum([2, 2, 2], [0, 3]), /unknown signer/);
+});
+
+test('certificate omission cannot erase an independently relayed winning proof', () => {
+  const certificateSigners = ['a', 'b'];
+  assert.equal(certificateSigners.includes('c'), false);
+  assert.deepEqual(attendanceReceipt({ epoch: 10, currentEpoch: 20, proofHash: 'winner', winningHash: 'winner' }),
+    { accepted: true, reason: 'canonical support' });
+});
+
+test('claim boundary is inclusive and late claims do not rewrite history', () => {
+  assert.equal(attendanceReceipt({ epoch: 10, currentEpoch: 30, proofHash: 'x', winningHash: 'x' }).accepted, true);
+  assert.deepEqual(attendanceReceipt({ epoch: 10, currentEpoch: 31, proofHash: 'x', winningHash: 'x' }),
+    { accepted: false, reason: 'claim closed' });
+});
+
+test('losing-hash support and equivocation do not earn attendance', () => {
+  assert.deepEqual(attendanceReceipt({ epoch: 10, currentEpoch: 11, proofHash: 'loser', winningHash: 'winner' }),
+    { accepted: false, reason: 'losing hash' });
+  assert.deepEqual(attendanceReceipt({ epoch: 10, currentEpoch: 11, proofHash: 'winner', winningHash: 'winner', equivocated: true }),
+    { accepted: false, reason: 'equivocation' });
+});
+
+test('a post-hoc seal cannot earn credit without an honest witness threshold', () => {
+  assert.deepEqual(attendanceReceipt({ epoch: 10, currentEpoch: 11, proofHash: 'winner', winningHash: 'winner',
+    cohortSize: 4, witnessCount: 1 }), { accepted: false, reason: 'under witnessed' });
+  assert.equal(attendanceReceipt({ epoch: 10, currentEpoch: 11, proofHash: 'winner', winningHash: 'winner',
+    cohortSize: 4, witnessCount: 2 }).accepted, true);
 });
