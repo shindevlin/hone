@@ -755,6 +755,19 @@ impl Chain {
     /// Build and persist a sealed block from the txglobal index for the given epoch.
     /// Safe to call after all entries for the epoch have been applied.
     pub fn write_sealed_block(&self, epoch: u64, seal_hash: &str, timestamp_ms: u64) {
+        match self.build_sealed_block(epoch, seal_hash, timestamp_ms) {
+            Ok(block) => {
+                if let Err(e) = self.store.write_block(epoch, &block.to_bytes()) {
+                    tracing::warn!("write_sealed_block epoch {}: {}", epoch, e);
+                }
+            }
+            Err(e) => tracing::warn!("build_sealed_block epoch {}: {}", epoch, e),
+        }
+    }
+
+    /// Pure legacy block construction. This is intentionally called by the
+    /// existing writer so feature-OFF persistence keeps the same block shape.
+    pub fn build_sealed_block(&self, epoch: u64, seal_hash: &str, timestamp_ms: u64) -> Result<hone_types::Block> {
         use hone_types::{Block, BlockHeader, merkle_root};
 
         let prefix = format!("txglobal:{:016x}:", epoch);
@@ -804,10 +817,34 @@ impl Chain {
             "seal_hash": seal_hash,
         });
 
-        let block = Block { header, payload };
-        if let Err(e) = self.store.write_block(epoch, &block.to_bytes()) {
-            tracing::warn!("write_sealed_block epoch {}: {}", epoch, e);
+        Ok(Block { header, payload })
+    }
+
+    /// Build the v1 unsigned block after state application. Certificate bytes
+    /// live outside the block, avoiding a digest cycle. The header's miner_id is
+    /// zero and state_root is the aggregate of the exact committed store roots.
+    pub fn build_epoch_block_v1(
+        &self,
+        epoch: u64,
+        timestamp_ms: u64,
+        state_root: [u8; 32],
+    ) -> Result<hone_types::Block> {
+        let mut block = self.build_sealed_block(epoch, &"00".repeat(32), timestamp_ms)?;
+        let entry_hashes = block.payload.get("ledger_entries")
+            .and_then(|value| value.as_array())
+            .into_iter().flatten()
+            .filter_map(|value| serde_json::from_value::<LedgerEntry>(value.clone()).ok())
+            .map(|entry| entry.hash())
+            .collect::<Vec<_>>();
+        block.header.version = 2;
+        block.header.miner_id = [0; 32];
+        block.header.state_root = state_root;
+        block.header.merkle_root_transactions = hone_types::merkle_root(&entry_hashes);
+        if let Some(payload) = block.payload.as_object_mut() {
+            payload.remove("seal_hash");
+            payload.insert("protocol_version".into(), serde_json::json!(1));
         }
+        Ok(block)
     }
 
     /// Apply a single ledger entry to state. Returns Ok(()) or a validation error.
