@@ -149,7 +149,13 @@ pub fn validate_and_apply(
     // entry forever. Observed live at epoch 72,810: 'natoshisakamoto' needed
     // 14,762,240 hunits and held 0, every epoch.
     let in_bootstrap_grace = chain.current_epoch() <= hone_types::CLOCK_BOOTSTRAP_GRACE_END_EPOCH;
-    let fee_weight = entry_weight(entry);
+    // The sealed stream purchase's protocol price is exactly 1,000 hunits;
+    // charging the generic entry fee as well would violate that wire contract.
+    let fee_weight = if matches!(entry, LedgerEntry::InferenceStreamPurchase { .. }) {
+        0
+    } else {
+        entry_weight(entry)
+    };
     if !in_bootstrap_grace && fee_weight > 0 && !matches!(entry, LedgerEntry::AccountCreate { .. }) {
         let base_fee = read_base_fee(chain);
         let total_fee = base_fee.saturating_mul(fee_weight);
@@ -699,6 +705,17 @@ pub fn validate_and_apply(
         }
 
         // ── Inference marketplace (user-submitted) ────────────────────────────
+        LedgerEntry::InferenceStreamPurchase { account, signed_by, signature, .. } => {
+            let _guard = chain.write_lock.lock();
+            if signed_by != account {
+                bail!("signed_by must equal purchase account");
+            }
+            require_key(chain, account)?;
+            // Signature, nonce, exact fee, activation, replay, and atomic settlement
+            // are all also checked by apply_entry, closing direct-apply bypasses.
+            check_signature(chain, account, entry, Some(signature), "active")?;
+            chain.apply_entry(entry)?;
+        }
         LedgerEntry::InferenceJobPost { requester, nonce, signed_by, .. } => {
             let _guard = chain.write_lock.lock();
             if signed_by != requester {
@@ -2067,6 +2084,7 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::Stake         { epoch, .. }            => Some(*epoch),
         LedgerEntry::Unstake       { epoch, .. }            => Some(*epoch),
         LedgerEntry::Mine          { epoch, .. }            => Some(*epoch),
+        LedgerEntry::InferenceStreamPurchase { epoch, .. }  => Some(*epoch),
         LedgerEntry::InferenceJobPost    { epoch, .. }      => Some(*epoch),
         LedgerEntry::InferenceJobBid     { epoch, .. }      => Some(*epoch),
         LedgerEntry::CoverageReport      { epoch, .. }      => Some(*epoch),
@@ -2600,6 +2618,19 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "amount": amount,
                 "nonce": nonce,
             }),
+        LedgerEntry::InferenceStreamPurchase {
+            request_id, account, prompt_hash, model, amount, epoch, nonce, ..
+        } => serde_json::json!({
+            "chain_id": chain_id,
+            "type": "INFERENCE_STREAM_PURCHASE",
+            "request_id": request_id,
+            "account": account,
+            "prompt_hash": prompt_hash,
+            "model": model,
+            "amount": amount,
+            "epoch": epoch,
+            "nonce": nonce,
+        }),
         // Signs only client-known, deterministic fields. Excludes `epoch`
         // (server-set — the client cannot know the sealing epoch in advance,
         // per this function's doc comment) and `metadata` (kept out of the
@@ -3070,6 +3101,156 @@ mod tests {
         let msg = canonical_signing_message(entry, "hone-testnet").unwrap();
         let sig = sk.sign(msg.as_bytes());
         hex::encode(sig.to_bytes())
+    }
+
+    fn stream_purchase(
+        sk: &SigningKey,
+        request_id: &str,
+        prompt_hash: &str,
+        model: &str,
+        nonce: u64,
+    ) -> LedgerEntry {
+        let unsigned = LedgerEntry::InferenceStreamPurchase {
+            request_id: request_id.into(),
+            account: "alice".into(),
+            prompt_hash: prompt_hash.into(),
+            model: model.into(),
+            amount: 1_000,
+            epoch: 1,
+            nonce,
+            signed_by: "alice".into(),
+            signature: String::new(),
+        };
+        let signature = sign(sk, &unsigned);
+        match unsigned {
+            LedgerEntry::InferenceStreamPurchase {
+                request_id, account, prompt_hash, model, amount, epoch, nonce,
+                signed_by, ..
+            } => LedgerEntry::InferenceStreamPurchase {
+                request_id, account, prompt_hash, model, amount, epoch, nonce,
+                signed_by, signature,
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    fn setup_stream_account(chain: &Chain) -> SigningKey {
+        fund(chain, "alice", 10_000);
+        let key = register_key(chain, "alice", "active", 42);
+        chain.store.state_set("chain_param:inference_stream_purchase_epoch", b"1").unwrap();
+        key
+    }
+
+    #[test]
+    fn inference_stream_purchase_conserves_and_seals_receipt_atomically() {
+        let (chain, _dir) = make_chain();
+        let key = setup_stream_account(&chain);
+        let entry = stream_purchase(&key, "request-1", &"ab".repeat(32), "model-a", 0);
+        let before = chain.get_balance("alice", NATIVE_TOKEN)
+            + chain.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN);
+        chain.apply_entry(&entry).unwrap();
+        let after = chain.get_balance("alice", NATIVE_TOKEN)
+            + chain.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN);
+        assert_eq!(before, after);
+        assert_eq!(chain.get_balance("alice", NATIVE_TOKEN), 9_000);
+        assert_eq!(chain.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN), 1_000);
+        let receipt: serde_json::Value = serde_json::from_slice(&chain.store
+            .state_get("inference_stream_receipt:request-1").unwrap()).unwrap();
+        assert_eq!(receipt["sealed"], true);
+        assert_eq!(receipt["prompt_hash"], "ab".repeat(32));
+        assert_eq!(chain.store.get_account("alice").unwrap().unwrap()["nonce"], 1);
+    }
+
+    #[test]
+    fn inference_stream_purchase_replay_and_mutation_are_rejected() {
+        let (chain, _dir) = make_chain();
+        let key = setup_stream_account(&chain);
+        let entry = stream_purchase(&key, "request-2", &"bc".repeat(32), "model-a", 0);
+        chain.apply_entry(&entry).unwrap();
+        assert!(chain.apply_entry(&entry).is_err());
+        let mut mutated = entry.clone();
+        if let LedgerEntry::InferenceStreamPurchase { model, .. } = &mut mutated {
+            *model = "model-b".into();
+        }
+        assert!(chain.apply_entry(&mutated).is_err());
+        assert_eq!(chain.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN), 1_000);
+    }
+
+    #[test]
+    fn inference_stream_direct_apply_requires_active_key_and_valid_signature() {
+        let (chain, _dir) = make_chain();
+        let key = setup_stream_account(&chain);
+        let mut entry = stream_purchase(&key, "request-3", &"cd".repeat(32), "model-a", 0);
+        if let LedgerEntry::InferenceStreamPurchase { signature, .. } = &mut entry {
+            *signature = hex::encode([0u8; 64]);
+        }
+        assert!(chain.apply_entry(&entry).is_err());
+        assert!(chain.store.state_get("inference_stream_receipt:request-3").is_none());
+        assert_eq!(chain.get_balance("alice", NATIVE_TOKEN), 10_000);
+    }
+
+    #[test]
+    fn inference_stream_receipt_and_replay_guard_survive_restart() {
+        let dir = tempfile::Builder::new().prefix("hone_stream_restart_").tempdir().unwrap();
+        let entry = {
+            let chain = Chain::new(crate::store::Store::open(dir.path()).unwrap(),
+                "test-node".into(), "hone-testnet".into());
+            let key = setup_stream_account(&chain);
+            let entry = stream_purchase(&key, "request-4", &"de".repeat(32), "model-a", 0);
+            chain.apply_entry(&entry).unwrap();
+            entry
+        };
+        let reopened = Chain::new(crate::store::Store::open(dir.path()).unwrap(),
+            "test-node-2".into(), "hone-testnet".into());
+        assert!(reopened.store.state_get("inference_stream_receipt:request-4").is_some());
+        assert!(reopened.apply_entry(&entry).is_err());
+        assert_eq!(reopened.get_balance("alice", NATIVE_TOKEN), 9_000);
+        assert_eq!(reopened.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN), 1_000);
+    }
+
+    #[test]
+    fn inference_stream_purchase_gate_off_preserves_legacy_state() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 10_000);
+        let key = register_key(&chain, "alice", "active", 42);
+        let entry = stream_purchase(&key, "request-off", &"ef".repeat(32), "model-a", 0);
+        assert!(chain.apply_entry(&entry).is_err());
+        assert_eq!(chain.get_balance("alice", NATIVE_TOKEN), 10_000);
+        assert_eq!(chain.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN), 0);
+        assert!(chain.store.state_get("inference_stream_receipt:request-off").is_none());
+    }
+
+    #[test]
+    fn inference_stream_purchase_wire_format_binds_every_purchase_field() {
+        let key = SigningKey::from_bytes(&[42; 32]);
+        let entry = stream_purchase(&key, "wire-request", &"12".repeat(32), "model-wire", 7);
+        let message = canonical_signing_message(&entry, "hone-testnet").unwrap();
+        assert_eq!(message, concat!(
+            "{\"chain_id\":\"hone-testnet\",\"type\":\"INFERENCE_STREAM_PURCHASE\",",
+            "\"request_id\":\"wire-request\",\"account\":\"alice\",",
+            "\"prompt_hash\":\"1212121212121212121212121212121212121212121212121212121212121212\",",
+            "\"model\":\"model-wire\",\"amount\":1000,\"epoch\":1,\"nonce\":7}"
+        ));
+    }
+
+    #[test]
+    fn inference_stream_api_match_requires_epoch_block_and_exact_request() {
+        use sha2::{Digest as _, Sha256};
+        let (chain, _dir) = make_chain();
+        let key = setup_stream_account(&chain);
+        let prompt = "exact prompt";
+        let prompt_hash = hex::encode(Sha256::digest(prompt.as_bytes()));
+        let entry = stream_purchase(&key, "request-api", &prompt_hash, "model-a", 0);
+        chain.apply_entry(&entry).unwrap();
+        assert!(!crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-api", "alice", prompt, "model-a"));
+        chain.store.write_block(1, b"sealed-fixture").unwrap();
+        assert!(crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-api", "alice", prompt, "model-a"));
+        assert!(!crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-api", "alice", "mutated prompt", "model-a"));
+        assert!(!crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-api", "alice", prompt, "model-b"));
     }
 
     // ── is_system_entry ───────────────────────────────────────────────────────

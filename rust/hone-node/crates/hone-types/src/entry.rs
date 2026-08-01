@@ -582,6 +582,22 @@ pub enum LedgerEntry {
     },
 
     // ── Inference Marketplace ─────────────────────────────────────────────────
+    /// Purchase authorization for the node's streaming inference endpoint.
+    /// The exact fee is atomically transferred to the protocol treasury and a
+    /// sealed receipt is recorded before the API may serve the matching request.
+    InferenceStreamPurchase {
+        request_id: String,
+        account: AccountId,
+        /// Lowercase SHA-256 hex of the exact UTF-8 prompt bytes.
+        prompt_hash: String,
+        model: String,
+        amount: Hunits,
+        epoch: Epoch,
+        nonce: u64,
+        signed_by: AccountId,
+        /// Ed25519 signature over the canonical purchase message.
+        signature: String,
+    },
     /// Requester posts a job; max_fee held in escrow until completion or cancel.
     InferenceJobPost {
         job_id: String,
@@ -2706,6 +2722,7 @@ impl LedgerEntry {
             Self::ContractCall { epoch, .. } => *epoch,
             Self::SensorReading { epoch, .. } => *epoch,
             Self::CoverageReport { epoch, .. } => *epoch,
+            Self::InferenceStreamPurchase { epoch, .. } => *epoch,
             Self::InferenceJobPost { epoch, .. } => *epoch,
             Self::InferenceJobBid { epoch, .. } => *epoch,
             Self::InferenceJobAward { epoch, .. } => *epoch,
@@ -2966,6 +2983,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         LedgerEntry::StorageHeartbeat { .. }
         | LedgerEntry::HiveReplicaCommit { .. }
         | LedgerEntry::HiveReplicaVerify { .. }
+        | LedgerEntry::InferenceStreamPurchase { .. }
         | LedgerEntry::InferenceJobPost { .. }
         | LedgerEntry::InferenceJobBid { .. }
         | LedgerEntry::InferenceJobAward { .. }

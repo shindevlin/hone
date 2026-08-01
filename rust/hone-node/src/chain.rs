@@ -941,6 +941,52 @@ impl Chain {
                     })).unwrap_or_default());
             }
 
+            LedgerEntry::InferenceStreamPurchase {
+                request_id, account, prompt_hash, model, amount, epoch, nonce,
+                signed_by, signature,
+            } => {
+                const STREAM_FEE: u64 = 1_000;
+                let activation = self.store.state_get("chain_param:inference_stream_purchase_epoch")
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                anyhow::ensure!(activation > 0 && *epoch >= activation,
+                    "sealed inference stream purchases are not active");
+                anyhow::ensure!(!request_id.is_empty() && request_id.len() <= 128,
+                    "invalid inference stream request_id");
+                anyhow::ensure!(!model.is_empty() && model.len() <= 256,
+                    "invalid inference stream model");
+                anyhow::ensure!(*amount == STREAM_FEE,
+                    "inference stream purchase amount must be exactly {} hunits", STREAM_FEE);
+                anyhow::ensure!(signed_by == account, "signed_by must equal purchase account");
+                anyhow::ensure!(prompt_hash.len() == 64
+                    && prompt_hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                    "prompt_hash must be 32-byte lowercase hex");
+                let has_active_key = self.store.get_account(account)?
+                    .and_then(|state| state.get("keys")
+                        .and_then(|keys| keys.get("active"))
+                        .and_then(|key| key.as_str())
+                        .map(|key| !key.is_empty()))
+                    .unwrap_or(false);
+                anyhow::ensure!(has_active_key, "active key required for inference stream purchase");
+                crate::tx::check_signature_pub(self, account, entry, Some(signature), "active")?;
+                let receipt = serde_json::to_vec(&serde_json::json!({
+                    "sealed": true,
+                    "request_id": request_id,
+                    "account": account,
+                    "prompt_hash": prompt_hash,
+                    "model": model,
+                    "amount": amount,
+                    "epoch": epoch,
+                    "nonce": nonce,
+                    "entry_hash": entry.hash(),
+                    "treasury": hone_types::TREASURY_ACCOUNT,
+                }))?;
+                self.store.settle_inference_stream_purchase(
+                    request_id, account, *amount, *nonce, &receipt,
+                )?;
+            }
+
             LedgerEntry::Mine { miner, epoch, model, input_tokens, output_tokens, tool_calls, hw_tier, output_hash, job_id, node_version, software_hash, model_hash } => {
                 self.touch_alive(miner, *epoch);
                 self.ensure_account(miner, *epoch)?;

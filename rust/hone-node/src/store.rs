@@ -19,6 +19,7 @@ pub const CF_GIT_OBJECTS: &str = "git_objects";
 #[derive(Clone)]
 pub struct Store {
     db: Arc<DB>,
+    inference_purchase_lock: Arc<parking_lot::Mutex<()>>,
 }
 
 /// Where the reward driver has actually got to. See `Store::reward_cursor`.
@@ -72,7 +73,10 @@ impl Store {
         let db = DB::open_cf_descriptors(&opts, path, cfs)
             .with_context(|| format!("opening RocksDB at {:?}", path))?;
 
-        Ok(Self { db: Arc::new(db) })
+        Ok(Self {
+            db: Arc::new(db),
+            inference_purchase_lock: Arc::new(parking_lot::Mutex::new(())),
+        })
     }
 
     // ── Blocks ───────────────────────────────────────────────────────────────
@@ -182,6 +186,49 @@ impl Store {
         let new_bal = bal - amount;
         self.set_balance(account, token, new_bal)?;
         Ok(new_bal)
+    }
+
+    /// Atomically settle a sealed inference-stream purchase. The payer debit,
+    /// canonical treasury credit, durable receipt, and account nonce bump are
+    /// one RocksDB batch. A process-local lock makes the read/preflight/batch
+    /// sequence idempotent under concurrent submission.
+    pub fn settle_inference_stream_purchase(
+        &self,
+        request_id: &str,
+        account: &str,
+        amount: u64,
+        nonce: u64,
+        receipt: &[u8],
+    ) -> Result<()> {
+        let _guard = self.inference_purchase_lock.lock();
+        let receipt_key = format!("inference_stream_receipt:{}", request_id);
+        anyhow::ensure!(self.state_get(&receipt_key).is_none(), "inference stream purchase already sealed");
+
+        let mut account_state = self.get_account(account)?
+            .ok_or_else(|| anyhow::anyhow!("account '{}' not found", account))?;
+        let current_nonce = account_state.get("nonce").and_then(|v| v.as_u64()).unwrap_or(0);
+        anyhow::ensure!(current_nonce == nonce, "invalid nonce: expected {}, got {}", current_nonce, nonce);
+
+        let payer_balance = self.get_balance(account, hone_types::NATIVE_TOKEN);
+        anyhow::ensure!(payer_balance >= amount, "insufficient inference stream purchase balance");
+        let treasury_balance = self.get_balance(hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN);
+        let treasury_after = treasury_balance.checked_add(amount)
+            .ok_or_else(|| anyhow::anyhow!("treasury balance overflow"))?;
+        account_state["nonce"] = serde_json::json!(nonce.checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("nonce overflow"))?);
+
+        let balances = self.db.cf_handle(CF_BALANCES).context("balances CF")?;
+        let meta = self.db.cf_handle(CF_META).context("meta CF")?;
+        let accounts = self.db.cf_handle(CF_ACCOUNTS).context("accounts CF")?;
+        let mut batch = WriteBatch::default();
+        batch.put_cf(&balances, balance_key(account, hone_types::NATIVE_TOKEN),
+            (payer_balance - amount).to_le_bytes());
+        batch.put_cf(&balances, balance_key(hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN),
+            treasury_after.to_le_bytes());
+        batch.put_cf(&meta, receipt_key.as_bytes(), receipt);
+        batch.put_cf(&accounts, account.as_bytes(), serde_json::to_vec(&account_state)?);
+        self.db.write(batch)?;
+        Ok(())
     }
 
     /// Scan all token balances for an account.

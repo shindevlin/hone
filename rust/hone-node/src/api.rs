@@ -8411,6 +8411,37 @@ struct InferenceStreamRequest {
     prompt: String,
     #[serde(default)]
     model: Option<String>,
+    /// Required after sealed-purchase activation. Idempotent retrieval of the
+    /// same purchased request is allowed; serving does not mutate consensus.
+    #[serde(default)]
+    request_id: Option<String>,
+}
+
+pub(crate) fn sealed_inference_stream_receipt_matches(
+    chain: &Chain,
+    activation_epoch: u64,
+    request_id: &str,
+    account: &str,
+    prompt: &str,
+    model: &str,
+) -> bool {
+    use sha2::{Digest as _, Sha256};
+    let receipt = chain.store
+        .state_get(&format!("inference_stream_receipt:{}", request_id))
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok());
+    let prompt_hash = hex::encode(Sha256::digest(prompt.as_bytes()));
+    receipt.as_ref().map(|r| {
+        let receipt_epoch = r["epoch"].as_u64().unwrap_or(u64::MAX);
+        r["sealed"].as_bool() == Some(true)
+            && r["request_id"].as_str() == Some(request_id)
+            && r["account"].as_str() == Some(account)
+            && r["prompt_hash"].as_str() == Some(prompt_hash.as_str())
+            && r["model"].as_str() == Some(model)
+            && r["amount"].as_u64() == Some(1_000)
+            && r["treasury"].as_str() == Some(hone_types::TREASURY_ACCOUNT)
+            && receipt_epoch >= activation_epoch
+            && chain.store.has_block(receipt_epoch)
+    }).unwrap_or(false)
 }
 
 async fn post_inference_stream(
@@ -8431,18 +8462,60 @@ async fn post_inference_stream(
     let model = body.model
         .unwrap_or_else(|| s.current_model.try_read().map(|m| m.clone()).unwrap_or_default());
 
-    // Deduct inference fee (1000 hunits) before streaming.
+    let purchase_activation = match s.chain.store
+        .state_get("chain_param:inference_stream_purchase_epoch")
+    {
+        None => 0,
+        Some(bytes) => match String::from_utf8(bytes).ok()
+            .and_then(|text| text.parse::<u64>().ok())
+        {
+            Some(epoch) => epoch,
+            None => {
+                let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(1);
+                let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"invalid sealed purchase activation\"}")));
+                return Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
+                    .keep_alive(KeepAlive::default()).into_response();
+            }
+        },
+    };
+    let purchase_active = purchase_activation > 0
+        && s.chain.current_epoch() >= purchase_activation;
+
+    if purchase_active {
+        let request_id = match body.request_id.as_deref().filter(|id| !id.is_empty()) {
+            Some(id) => id,
+            None => {
+                let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(1);
+                let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"sealed purchase request_id required\"}")));
+                return Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
+                    .keep_alive(KeepAlive::default()).into_response();
+            }
+        };
+        let matches = sealed_inference_stream_receipt_matches(
+            &s.chain, purchase_activation, request_id, &account, &body.prompt, &model,
+        );
+        if !matches {
+            let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(1);
+            let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"matching sealed inference purchase required\"}")));
+            return Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
+                .keep_alive(KeepAlive::default()).into_response();
+        }
+    }
+
+    // Legacy behavior remains unchanged while the sealed-purchase gate is OFF.
     let fee: u64 = 1_000;
-    if s.chain.get_balance(&account, NATIVE_TOKEN) < fee {
+    if !purchase_active && s.chain.get_balance(&account, NATIVE_TOKEN) < fee {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(1);
         let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"insufficient balance\"}")));
         return Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
             .keep_alive(KeepAlive::default())
             .into_response();
     }
-    let _ = s.chain.store.debit(&account, NATIVE_TOKEN, fee);
-    let _ = s.chain.store.credit(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN,
-        hone_types::route_inference_fee(fee));
+    if !purchase_active {
+        let _ = s.chain.store.debit(&account, NATIVE_TOKEN, fee);
+        let _ = s.chain.store.credit(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN,
+            hone_types::route_inference_fee(fee));
+    }
 
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
     let prompt = body.prompt.clone();
