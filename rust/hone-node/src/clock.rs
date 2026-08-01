@@ -700,10 +700,7 @@ impl ClockConsensus {
                 // outlier_count reported by get_scores(). Removed — score outliers exactly once.
 
                 let winner = winner_seals[0].clone();
-                if let Some(state) = inner.epoch_states.get_mut(&epoch) {
-                    state.resolved = true;
-                    state.winner = Some(winner.clone());
-                }
+                mark_resolved!();
                 info!(
                     "[clock] epoch {} sealed: quorum={}/{} registered, {} total seals, {} outliers",
                     epoch, winner_seals.len(), denominator, seals.len(), outliers.len()
@@ -1122,6 +1119,7 @@ mod certificate_v1_tests {
     #[test]
     fn v1_finalizes_only_signers_of_quorum_digest() {
         let (consensus, secret) = active();
+        let mut events = consensus.subscribe();
         let winning = "41".repeat(32);
         let losing = "42".repeat(32);
         consensus.receive_seal(signed_v1("a", 10, &winning, &secret["a"]));
@@ -1130,7 +1128,8 @@ mod certificate_v1_tests {
         consensus.resolve_epoch(10);
         let state = consensus.get_epoch_state(10).unwrap();
         assert!(state["resolved"].as_bool().unwrap());
-        assert_eq!(state["winner"]["seal_hash"], winning);
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.winner.unwrap().seal_hash, winning);
     }
 
     #[test]
