@@ -2,11 +2,13 @@ pub mod account;
 pub mod block;
 pub mod emission;
 pub mod entry;
+pub mod finality_migration;
 
 pub use account::*;
 pub use block::*;
 pub use emission::*;
 pub use entry::*;
+pub use finality_migration::*;
 
 /// 1 HONE = 10_000_000_000 hunits (10^10). hunit = the smallest unit (H-units).
 pub const HUNITS_PER_HONE: u64 = 10_000_000_000;
