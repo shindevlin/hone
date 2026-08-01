@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const STATE_CERTIFICATE_V1: u8 = 1;
+/// Gate policy, not a presently active chain parameter.
+pub const MIN_ACTIVATION_LEAD_EPOCHS: u64 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoteFormat {
@@ -37,14 +39,81 @@ impl ActivationPolicy {
     }
 }
 
+/// Phase one: an authenticated governance decision schedules an anchor and a
+/// later activation. `authorization` is opaque here; integration must verify it
+/// through the existing governed control path selected by Shin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActivationManifest {
+pub struct ScheduledActivation {
     pub chain_id: String,
     pub protocol_version: u8,
+    pub anchor_epoch: u64,
     pub activation_epoch: u64,
-    pub last_legacy_epoch: u64,
-    pub last_legacy_outcome_hash: [u8; 32],
-    pub pre_activation_state_commitment: [u8; 32],
+    /// Cancellation is allowed only at epochs strictly below this value.
+    pub cancellation_cutoff_epoch: u64,
+    pub authority_id: Vec<u8>,
+    pub authorization: Vec<u8>,
+}
+
+impl ScheduledActivation {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.protocol_version != STATE_CERTIFICATE_V1 {
+            return Err("unsupported certificate version");
+        }
+        if self.chain_id.is_empty() {
+            return Err("empty chain id");
+        }
+        if self.anchor_epoch == 0 || self.activation_epoch == 0 {
+            return Err("anchor and activation epochs must be nonzero");
+        }
+        if self.activation_epoch <= self.anchor_epoch {
+            return Err("activation must follow anchor epoch");
+        }
+        if self.activation_epoch - self.anchor_epoch < MIN_ACTIVATION_LEAD_EPOCHS {
+            return Err("activation lead is below gate minimum");
+        }
+        if self.cancellation_cutoff_epoch <= self.anchor_epoch
+            || self.cancellation_cutoff_epoch >= self.activation_epoch
+        {
+            return Err("cancellation cutoff must be between anchor and activation");
+        }
+        if self.authority_id.is_empty() || self.authorization.is_empty() {
+            return Err("missing governed schedule authorization");
+        }
+        Ok(())
+    }
+
+    pub fn can_cancel_at(&self, current_epoch: u64) -> bool {
+        current_epoch < self.cancellation_cutoff_epoch
+    }
+
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"HONE:STATE-CERTIFICATE-SCHEDULE:V1");
+        put_bytes(&mut out, self.chain_id.as_bytes());
+        out.push(self.protocol_version);
+        out.extend_from_slice(&self.anchor_epoch.to_be_bytes());
+        out.extend_from_slice(&self.activation_epoch.to_be_bytes());
+        out.extend_from_slice(&self.cancellation_cutoff_epoch.to_be_bytes());
+        put_bytes(&mut out, &self.authority_id);
+        out
+    }
+
+    pub fn digest(&self) -> [u8; 32] {
+        Sha256::digest(self.signing_bytes()).into()
+    }
+}
+
+/// Phase two: after `anchor_epoch`, the exact legacy outcome/state and frozen
+/// cohort are resolved and acknowledged before activation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivationManifest {
+    pub schedule_digest: [u8; 32],
+    pub chain_id: String,
+    pub protocol_version: u8,
+    pub anchor_epoch: u64,
+    pub activation_epoch: u64,
+    pub legacy_outcome_hash_at_anchor: [u8; 32],
+    pub state_commitment_at_anchor: [u8; 32],
     pub validator_snapshot_root: [u8; 32],
     /// Bytewise-sorted account identifiers frozen for activation readiness.
     pub validators: BTreeSet<Vec<u8>>,
@@ -58,11 +127,8 @@ impl ActivationManifest {
         if self.chain_id.is_empty() {
             return Err("empty chain id");
         }
-        if self.activation_epoch == 0 {
-            return Err("activation epoch zero is reserved");
-        }
-        if self.last_legacy_epoch.checked_add(1) != Some(self.activation_epoch) {
-            return Err("activation must immediately follow the anchored legacy epoch");
+        if self.activation_epoch <= self.anchor_epoch {
+            return Err("activation must follow anchor epoch");
         }
         if self.validators.is_empty() {
             return Err("empty activation validator set");
@@ -76,12 +142,13 @@ impl ActivationManifest {
     pub fn signing_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(b"HONE:STATE-CERTIFICATE-ACTIVATION:V1");
+        out.extend_from_slice(&self.schedule_digest);
         put_bytes(&mut out, self.chain_id.as_bytes());
         out.push(self.protocol_version);
+        out.extend_from_slice(&self.anchor_epoch.to_be_bytes());
         out.extend_from_slice(&self.activation_epoch.to_be_bytes());
-        out.extend_from_slice(&self.last_legacy_epoch.to_be_bytes());
-        out.extend_from_slice(&self.last_legacy_outcome_hash);
-        out.extend_from_slice(&self.pre_activation_state_commitment);
+        out.extend_from_slice(&self.legacy_outcome_hash_at_anchor);
+        out.extend_from_slice(&self.state_commitment_at_anchor);
         out.extend_from_slice(&self.validator_snapshot_root);
         out.extend_from_slice(&(self.validators.len() as u32).to_be_bytes());
         for validator in &self.validators {
@@ -92,6 +159,20 @@ impl ActivationManifest {
 
     pub fn digest(&self) -> [u8; 32] {
         Sha256::digest(self.signing_bytes()).into()
+    }
+
+    pub fn validate_against(&self, schedule: &ScheduledActivation) -> Result<(), &'static str> {
+        schedule.validate()?;
+        self.validate()?;
+        if self.schedule_digest != schedule.digest()
+            || self.chain_id != schedule.chain_id
+            || self.protocol_version != schedule.protocol_version
+            || self.anchor_epoch != schedule.anchor_epoch
+            || self.activation_epoch != schedule.activation_epoch
+        {
+            return Err("resolved manifest does not match governed schedule");
+        }
+        Ok(())
     }
 }
 
@@ -113,11 +194,19 @@ pub struct ReadinessAcknowledgement {
 /// Accept readiness only when every member of the frozen cohort supplied one
 /// registry-verified acknowledgement for the exact same manifest.
 pub fn complete_readiness(
+    current_epoch: u64,
+    schedule: &ScheduledActivation,
     manifest: &ActivationManifest,
     acknowledgements: &[ReadinessAcknowledgement],
     mut verify: impl FnMut(&[u8], &[u8], &[u8]) -> bool,
 ) -> Result<(), &'static str> {
-    manifest.validate()?;
+    manifest.validate_against(schedule)?;
+    if current_epoch <= manifest.anchor_epoch {
+        return Err("readiness cannot be collected before anchor resolution");
+    }
+    if current_epoch >= manifest.activation_epoch {
+        return Err("readiness window has closed");
+    }
     let digest = manifest.digest();
     let mut seen = BTreeSet::new();
     for ack in acknowledgements {
@@ -186,11 +275,21 @@ mod tests {
     }
 
     fn manifest() -> ActivationManifest {
+        let schedule = schedule();
         ActivationManifest {
+            schedule_digest: schedule.digest(),
             chain_id: "hone-testnet".into(), protocol_version: 1,
-            activation_epoch: 101, last_legacy_epoch: 100,
-            last_legacy_outcome_hash: [1; 32], pre_activation_state_commitment: [2; 32],
+            anchor_epoch: 100, activation_epoch: 120,
+            legacy_outcome_hash_at_anchor: [1; 32], state_commitment_at_anchor: [2; 32],
             validator_snapshot_root: [3; 32], validators: validators(&["a", "b", "c"]),
+        }
+    }
+
+    fn schedule() -> ScheduledActivation {
+        ScheduledActivation {
+            chain_id: "hone-testnet".into(), protocol_version: 1,
+            anchor_epoch: 100, activation_epoch: 120, cancellation_cutoff_epoch: 118,
+            authority_id: b"governance".to_vec(), authorization: vec![9],
         }
     }
 
@@ -214,10 +313,41 @@ mod tests {
     }
 
     #[test]
-    fn activation_must_anchor_immediately_preceding_legacy_epoch() {
+    fn schedule_requires_ordering_and_gate_lead() {
+        let mut scheduled = schedule();
+        scheduled.activation_epoch = scheduled.anchor_epoch;
+        assert_eq!(scheduled.validate(), Err("activation must follow anchor epoch"));
+        scheduled.activation_epoch = scheduled.anchor_epoch + MIN_ACTIVATION_LEAD_EPOCHS - 1;
+        scheduled.cancellation_cutoff_epoch = scheduled.activation_epoch - 1;
+        assert_eq!(scheduled.validate(), Err("activation lead is below gate minimum"));
+        scheduled.activation_epoch = scheduled.anchor_epoch + MIN_ACTIVATION_LEAD_EPOCHS;
+        scheduled.cancellation_cutoff_epoch = scheduled.activation_epoch - 2;
+        assert!(scheduled.validate().is_ok());
+    }
+
+    #[test]
+    fn cancellation_cutoff_is_exclusive() {
+        let scheduled = schedule();
+        assert!(scheduled.can_cancel_at(117));
+        assert!(!scheduled.can_cancel_at(118));
+        assert!(!scheduled.can_cancel_at(119));
+    }
+
+    #[test]
+    fn resolved_manifest_must_match_governed_schedule() {
         let mut m = manifest();
-        m.last_legacy_epoch = 99;
-        assert_eq!(m.validate(), Err("activation must immediately follow the anchored legacy epoch"));
+        m.activation_epoch += 1;
+        assert_eq!(m.validate_against(&schedule()),
+            Err("resolved manifest does not match governed schedule"));
+    }
+
+    #[test]
+    fn readiness_before_anchor_or_at_activation_is_rejected() {
+        let m = manifest();
+        assert_eq!(complete_readiness(100, &schedule(), &m, &[], |_, _, _| true),
+            Err("readiness cannot be collected before anchor resolution"));
+        assert_eq!(complete_readiness(120, &schedule(), &m, &[], |_, _, _| true),
+            Err("readiness window has closed"));
     }
 
     #[test]
@@ -228,9 +358,9 @@ mod tests {
             validator: name.as_bytes().to_vec(), manifest_digest: digest, signature: vec![7],
         };
         let verify = |_: &[u8], _: &[u8], sig: &[u8]| sig == [7];
-        assert_eq!(complete_readiness(&m, &[ack("a"), ack("b")], verify),
+        assert_eq!(complete_readiness(101, &schedule(), &m, &[ack("a"), ack("b")], verify),
             Err("incomplete frozen-cohort readiness"));
-        assert!(complete_readiness(&m, &[ack("c"), ack("a"), ack("b")], verify).is_ok());
+        assert!(complete_readiness(119, &schedule(), &m, &[ack("c"), ack("a"), ack("b")], verify).is_ok());
     }
 
     #[test]
@@ -238,10 +368,10 @@ mod tests {
         let m = manifest();
         let mut wrong = m.digest(); wrong[0] ^= 1;
         let ack = ReadinessAcknowledgement { validator: b"a".to_vec(), manifest_digest: wrong, signature: vec![7] };
-        assert_eq!(complete_readiness(&m, &[ack], |_, _, _| true),
+        assert_eq!(complete_readiness(101, &schedule(), &m, &[ack], |_, _, _| true),
             Err("acknowledgement is for a different activation manifest"));
         let good = ReadinessAcknowledgement { validator: b"a".to_vec(), manifest_digest: m.digest(), signature: vec![7] };
-        assert_eq!(complete_readiness(&m, &[good.clone(), good], |_, _, _| true),
+        assert_eq!(complete_readiness(101, &schedule(), &m, &[good.clone(), good], |_, _, _| true),
             Err("duplicate readiness identity"));
     }
 
