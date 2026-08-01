@@ -1,12 +1,13 @@
 # Finality certificate v1 migration review
 
-Status: defensive branch-only review of plan `694c9651`; not an activation or deployment artifact.
+Status: defensive branch-only review of plan `694c9651` and addendum `c3b7a401`; not an activation or deployment artifact.
 
 ## Safe invariants captured by the scaffolding
 
 - Disabled is an explicit `None`, not epoch `0`. This prevents two implementations from interpreting zero as either “off” or “active since genesis.”
 - The vote format is selected solely by epoch. Legacy and v1 votes are never combined.
-- An activation manifest binds chain ID, version, first v1 epoch, last legacy epoch/outcome, the pre-activation state commitment, and the frozen validator snapshot.
+- Phase one is an authenticated schedule binding chain ID, version, legacy anchor epoch `S`, v1 activation epoch `A`, cancellation cutoff, and authority identity. The gate requires `A >= S + 20`.
+- Phase two resolves the exact outcome/state at `S`; readiness may be collected only during `S+1..A-1` and binds the schedule digest, anchor, and frozen validator snapshot.
 - Activation readiness requires exactly one registry-verified acknowledgement from every identity in that frozen snapshot, all over identical canonical bytes.
 - Readiness messages do not carry trusted public keys. Verification must resolve keys from the frozen registry snapshot.
 - A digest finalizes only when that digest itself reaches quorum. A plurality below quorum produces no certificate.
@@ -15,20 +16,20 @@ Status: defensive branch-only review of plan `694c9651`; not an activation or de
 
 ## Plan flaws and unresolved protocol choices
 
-### 1. The activation record has no defined authority
+### 1. The activation authority remains a gated integration choice
 
-The plan names a chain parameter, readiness acknowledgements, and Shin’s scheduling decision, but not the authenticated protocol object that makes the schedule common knowledge. A locally configured parameter is unsafe. An ordinary transaction authorized under currently broken API/account assumptions is also unsafe.
+The addendum correctly requires an authenticated governed schedule and cancellation path. The pure `ScheduledActivation` type carries an authority identity and opaque authorization, but intentionally does not invent who that authority is. A locally configured parameter remains unsafe. An ordinary transaction authorized under currently broken API/account assumptions is also unsafe.
 
-Required decision: define an authenticated `StateCertificateV1Activate` governance/system object and the exact legacy-finality rule that makes it immutable before its activation epoch. Cancellation must use the same authority and become impossible after a deterministic cutoff.
+Required decision: select an existing authenticated control path, define its exact signature verification and legacy-finality rule, and bind both schedule and cancellation to it. Cancellation is valid only strictly before the scheduled cutoff and never after activation.
 
-### 2. The anchor is circular if scheduled too early
+### 2. Two-phase scheduling resolves the anchor circularity
 
-The exact `last_legacy_outcome_hash` and pre-activation state commitment do not exist until the last legacy epoch finalizes. Therefore clocks cannot acknowledge the complete final manifest far in advance unless activation has two phases:
+The addendum separates scheduling from anchor resolution:
 
-1. schedule a candidate activation epoch/version/snapshot rule;
-2. after the last legacy epoch finalizes, sign the fully resolved anchor manifest before v1 voting begins.
+1. governance schedules anchor epoch `S`, activation epoch `A`, and a deterministic cancellation cutoff;
+2. after `S` finalizes under legacy rules, the frozen cohort acknowledges the exact resolved anchor during `S+1..A-1`.
 
-This leaves a narrow readiness window. A safer alternative is a fixed observation height followed by a separately scheduled activation sufficiently later, but then the first v1 certificate must explicitly bridge any intervening legacy outcomes.
+The gate mandates at least 20 epochs of lead. Activation need not immediately follow the anchor; the first v1 commitment must bind the scheduled anchor and the complete intervening legacy certificate/outcome chain so that epochs `S+1..A-1` cannot be omitted or substituted.
 
 ### 3. “Every registered clock” must mean a frozen, eligible snapshot
 
@@ -75,4 +76,4 @@ With weak quorum/reputation rules it may be mathematically possible for two dige
 
 ## Implementation boundary
 
-The added Rust module is deliberately pure scaffolding. It does not modify `clock.rs`, entries, storage, networking, rewards, chain parameters, or the live protocol. Integrating it before resolving the activation authority and two-phase anchor problem would create a false sense of safety.
+The added Rust module is deliberately pure scaffolding. It does not modify `clock.rs`, entries, storage, networking, rewards, chain parameters, or the live protocol. Integration remains blocked on selection and review of the authenticated governance control path and on specifying how the first v1 certificate binds the intervening legacy chain from `S` through `A-1`.
