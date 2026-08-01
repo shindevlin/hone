@@ -288,6 +288,7 @@ pub fn router(state: AppState) -> Router {
         // ── Governance: chain parameters ──────────────────────────────────
         .route("/api/chain/param/:key", get(get_chain_param))
         .route("/api/chain/set-param", post(post_chain_set_param))
+        .route("/api/chain/set-param-v2", post(post_chain_set_param_v2))
         // ── Governance: proposals and voting ─────────────────────────────
         .route("/api/governance/proposals", get(get_governance_proposals).post(post_governance_propose))
         .route("/api/governance/proposals/:id", get(get_governance_proposal))
@@ -6234,6 +6235,29 @@ async fn post_chain_set_param(
     };
     let sig = non_empty(&body.signature);
     apply_and_broadcast(&s, entry, sig)
+}
+
+#[derive(Debug, Deserialize)]
+struct ChainSetParamV2Body {
+    key: String,
+    value: String,
+    governance_nonce: u64,
+    submission_epoch: u64,
+    council_root: String,
+    approvals: Vec<hone_types::ChainParameterApprovalV2>,
+}
+
+/// Submit an already-approved v2 proposal after its timelock. The route remains
+/// fail-closed until the on-chain v2 activation epoch is explicitly configured.
+async fn post_chain_set_param_v2(
+    State(s): State<AppState>, Json(body): Json<ChainSetParamV2Body>,
+) -> Json<serde_json::Value> {
+    let entry = LedgerEntry::ChainParameterSetV2 {
+        key: body.key, value: body.value, governance_nonce: body.governance_nonce,
+        submission_epoch: body.submission_epoch, council_root: body.council_root,
+        approvals: body.approvals,
+    };
+    apply_and_broadcast(&s, entry, None)
 }
 
 // ── Governance: proposal + voting routes ─────────────────────────────────────

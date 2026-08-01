@@ -1186,8 +1186,17 @@ impl Chain {
 
             // Governance: set a chain-wide parameter.
             LedgerEntry::ChainParameterSet { key, value, .. } => {
+                anyhow::ensure!(!crate::chain_param_v2::active_at(self, self.current_epoch()),
+                    "legacy ChainParameterSet is disabled after v2 activation");
                 self.store.state_set(&format!("chain_param:{}", key), value.as_bytes())?;
                 info!("chain param '{}' set to '{}'", key, value);
+            }
+            LedgerEntry::ChainParameterSetV2 { key, value, governance_nonce,
+                submission_epoch, council_root, approvals } => {
+                let _guard = self.write_lock.lock();
+                crate::chain_param_v2::apply_runtime(self, key, value, *governance_nonce,
+                    *submission_epoch, council_root, approvals)?;
+                info!("v2 chain param '{}' atomically finalized", key);
             }
 
             // Hard-mode chain link: verify external signature, store commitment only.

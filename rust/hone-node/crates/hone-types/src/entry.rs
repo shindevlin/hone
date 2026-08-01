@@ -173,6 +173,16 @@ pub enum LedgerEntry {
         epoch: Epoch,
         signature: Option<String>,
     },
+    /// Threshold-authorized replacement for `ChainParameterSet`.
+    /// Dormant until `chain_param:chain_parameter_v2_epoch` is explicitly set.
+    ChainParameterSetV2 {
+        key: String,
+        value: String,
+        governance_nonce: u64,
+        submission_epoch: Epoch,
+        council_root: String,
+        approvals: Vec<ChainParameterApprovalV2>,
+    },
     /// Transfer the identity (account name) to a new owner's full wallet set.
     /// Requires AccountSetPrimary to have been called first — the stored primary
     /// receives any balance automatically before keys are rotated.
@@ -2673,6 +2683,12 @@ pub enum LedgerEntry {
     },
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ChainParameterApprovalV2 {
+    pub member: AccountId,
+    pub signature: String,
+}
+
 /// A single chain address within a wallet family.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChainAddress {
@@ -2806,6 +2822,7 @@ impl LedgerEntry {
             Self::AccountSetPrimary { epoch, .. } => *epoch,
             Self::AccountTransfer { epoch, .. } => *epoch,
             Self::ChainParameterSet { epoch, .. } => *epoch,
+            Self::ChainParameterSetV2 { submission_epoch, .. } => *submission_epoch,
             Self::GenesisAlloc { .. } => 0,
             Self::VerifyChainLink { epoch, .. } => *epoch,
             Self::GrantExternalSigner { epoch, .. } => *epoch,
@@ -2931,6 +2948,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::DelegationGrant { .. }
         | LedgerEntry::DelegationRevoke { .. }
         | LedgerEntry::ChainParameterSet { .. }
+        | LedgerEntry::ChainParameterSetV2 { .. }
         | LedgerEntry::AccountTransfer { .. } => ENTRY_WEIGHT_MICRO,
 
         // ── Standard (3): useful-work submissions + moderate state ────────────

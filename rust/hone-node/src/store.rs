@@ -267,6 +267,16 @@ impl Store {
         Ok(())
     }
 
+    /// Atomically apply a deterministic set of meta-state mutations.
+    pub fn state_batch(&self, puts: &[(String, Vec<u8>)], deletes: &[String]) -> Result<()> {
+        let cf = self.db.cf_handle(CF_META).context("meta CF")?;
+        let mut batch = WriteBatch::default();
+        for (key, value) in puts { batch.put_cf(&cf, key.as_bytes(), value); }
+        for key in deletes { batch.delete_cf(&cf, key.as_bytes()); }
+        self.db.write(batch)?;
+        Ok(())
+    }
+
     // ── API key index ─────────────────────────────────────────────────────────
 
     /// Look up which account registered `token` as their API key.

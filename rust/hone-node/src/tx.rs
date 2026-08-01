@@ -305,6 +305,9 @@ pub fn validate_and_apply(
 
         // ── ChainParameterSet ────────────────────────────────────────────────
         LedgerEntry::ChainParameterSet { key, value, signed_by, epoch, .. } => {
+            if crate::chain_param_v2::active_at(chain, chain.current_epoch()) {
+                bail!("legacy ChainParameterSet is disabled after v2 activation");
+            }
             // Read governance council from on-chain key (seeded at genesis: D5).
             // Falls back to bootstrap default if key not yet set.
             let authorized = governance_keys(chain);
@@ -343,6 +346,11 @@ pub fn validate_and_apply(
                     "submitted_by": signed_by,
                 })).unwrap_or_default());
             // Do NOT apply immediately — epoch seal drains pending_param records.
+        }
+        LedgerEntry::ChainParameterSetV2 { key, value, governance_nonce,
+            submission_epoch, council_root, approvals } => {
+            crate::chain_param_v2::validate_runtime(chain, key, value, *governance_nonce,
+                *submission_epoch, council_root, approvals)?;
         }
 
         // ── EpochSeal (signature embedded) ───────────────────────────────────
@@ -2847,6 +2855,14 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "type": "CHAIN_PARAMETER_SET",
                 "key": key,
                 "value": value,
+            }),
+        LedgerEntry::ChainParameterSetV2 { key, value, governance_nonce,
+            submission_epoch, council_root, approvals } =>
+            serde_json::json!({
+                "chain_id": chain_id, "type": "CHAIN_PARAMETER_SET_V2", "key": key,
+                "value": value, "governance_nonce": governance_nonce,
+                "submission_epoch": submission_epoch, "council_root": council_root,
+                "approvals": approvals,
             }),
         LedgerEntry::AccountTransfer { account, new_keys, nonce, .. } => {
             let sorted: std::collections::BTreeMap<_, _> = new_keys.iter().collect();

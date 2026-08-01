@@ -5,6 +5,86 @@
 use anyhow::{ensure, Result};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use ed25519_dalek::{Signature, VerifyingKey};
+use hone_types::{ChainParameterApprovalV2, ChainParameterProposalV2 as TypedProposal,
+    ParameterActionV2};
+use crate::chain::Chain;
+
+pub const ACTIVATION_KEY: &str = "chain_param:chain_parameter_v2_epoch";
+
+pub fn active_at(chain: &Chain, epoch: u64) -> bool {
+    chain.store.state_get(ACTIVATION_KEY)
+        .and_then(|v| String::from_utf8(v).ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|first| first != 0 && epoch >= first)
+}
+
+fn runtime_proposal(chain: &Chain, key: &str, value: &str, nonce: u64,
+    epoch: u64, root: &str) -> Result<TypedProposal> {
+    let root: [u8; 32] = hex::decode(root)?.try_into()
+        .map_err(|_| anyhow::anyhow!("council root must be 32 bytes"))?;
+    Ok(TypedProposal { chain_id: chain.chain_id.clone(),
+        action: ParameterActionV2::Set { key: key.into(), value: value.into() },
+        governance_nonce: nonce, submission_epoch: epoch, frozen_council_root: root })
+}
+
+fn runtime_council(chain: &Chain) -> Result<(BTreeMap<String, [u8; 32]>, [u8; 32])> {
+    let names = crate::tx::governance_keys(chain);
+    ensure!(names.len() == 3, "v2 requires an explicit three-member council");
+    let mut members = BTreeMap::new();
+    for name in names {
+        let state = chain.store.get_account(&name)?
+            .ok_or_else(|| anyhow::anyhow!("council account '{}' absent", name))?;
+        let key = state.pointer("/keys/posting").and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty()).ok_or_else(|| anyhow::anyhow!("council account '{}' has no posting key", name))?;
+        let key: [u8; 32] = hex::decode(key)?.try_into()
+            .map_err(|_| anyhow::anyhow!("council key for '{}' must be 32 bytes", name))?;
+        ensure!(members.insert(name, key).is_none(), "duplicate council account");
+    }
+    ensure!(members.values().collect::<BTreeSet<_>>().len() == 3, "duplicate council public key");
+    let mut bytes = Vec::from(b"HONE:CHAIN-PARAMETER-COUNCIL:V2".as_slice());
+    for (name, key) in &members { put_bytes(&mut bytes, name.as_bytes()); bytes.extend_from_slice(key); }
+    Ok((members, Sha256::digest(bytes).into()))
+}
+
+pub fn validate_runtime(chain: &Chain, key: &str, value: &str, nonce: u64,
+    submission_epoch: u64, council_root: &str, approvals: &[ChainParameterApprovalV2]) -> Result<[u8; 32]> {
+    ensure!(active_at(chain, chain.current_epoch()), "chain parameter v2 is not active");
+    ensure!(chain.current_epoch() >= submission_epoch.checked_add(2).ok_or_else(|| anyhow::anyhow!("release epoch overflow"))?,
+        "v2 parameter timelock has not elapsed");
+    let proposal = runtime_proposal(chain, key, value, nonce, submission_epoch, council_root)?;
+    proposal.validate().map_err(anyhow::Error::msg)?;
+    let (council, computed_root) = runtime_council(chain)?;
+    ensure!(proposal.frozen_council_root == computed_root, "council snapshot root mismatch");
+    let digest = proposal.digest().map_err(anyhow::Error::msg)?;
+    ensure!(chain.store.state_get(&format!("chain_param_v2:accepted:{}", hex::encode(digest))).is_none(), "proposal digest replay");
+    ensure!(chain.store.state_get(&format!("chain_param_v2:nonce:{nonce:016x}")).is_none(), "governance nonce replay");
+    let message = proposal.signing_bytes().map_err(anyhow::Error::msg)?;
+    let mut seen = BTreeSet::new();
+    for approval in approvals {
+        let key = council.get(&approval.member)
+            .ok_or_else(|| anyhow::anyhow!("approval outside frozen council"))?;
+        ensure!(seen.insert(approval.member.as_str()), "duplicate council approval identity");
+        let sig: [u8; 64] = hex::decode(&approval.signature)?.try_into()
+            .map_err(|_| anyhow::anyhow!("approval signature must be 64 bytes"))?;
+        VerifyingKey::from_bytes(key)?.verify_strict(&message, &Signature::from_bytes(&sig))?;
+    }
+    ensure!(seen.len() >= 2, "fewer than two distinct council approvals");
+    Ok(digest)
+}
+
+pub fn apply_runtime(chain: &Chain, key: &str, value: &str, nonce: u64,
+    submission_epoch: u64, council_root: &str, approvals: &[ChainParameterApprovalV2]) -> Result<()> {
+    let digest = validate_runtime(chain, key, value, nonce, submission_epoch, council_root, approvals)?;
+    let outcome = serde_json::to_vec(&serde_json::json!({"version":2,"digest":hex::encode(digest),
+        "key":key,"value":value,"nonce":nonce,"submission_epoch":submission_epoch,
+        "applied_epoch":chain.current_epoch(),"approvers":approvals.iter().map(|a| &a.member).collect::<Vec<_>>() }))?;
+    chain.store.state_batch(&[
+        (format!("chain_param:{key}"), value.as_bytes().to_vec()),
+        (format!("chain_param_v2:accepted:{}", hex::encode(digest)), outcome),
+        (format!("chain_param_v2:nonce:{nonce:016x}"), digest.to_vec()),
+    ], &[])
+}
 
 pub const VERSION: u8 = 2;
 pub const COUNCIL_SIZE: usize = 3;
@@ -365,6 +445,8 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use tempfile::TempDir;
 
     fn council(order: &[usize]) -> CouncilSnapshotV2 {
         let members = [
@@ -382,6 +464,81 @@ mod tests {
             },
         ];
         CouncilSnapshotV2::new(order.iter().map(|index| members[*index].clone()).collect()).unwrap()
+    }
+
+    fn runtime_chain() -> (Chain, TempDir, Vec<(String, SigningKey)>, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path()).unwrap();
+        let chain = Chain::new(store, "v2-test".into(), "hone-testnet".into());
+        let signers = ["josh", "natoshisakamoto", "shindevlin"].iter().enumerate()
+            .map(|(i, name)| ((*name).to_string(), SigningKey::from_bytes(&[(i + 1) as u8; 32])))
+            .collect::<Vec<_>>();
+        chain.store.state_set("chain_param:governance_keys",
+            &serde_json::to_vec(&signers.iter().map(|(n, _)| n).collect::<Vec<_>>()).unwrap()).unwrap();
+        for (name, sk) in &signers {
+            chain.store.set_account(name, &serde_json::json!({"keys":{"posting":hex::encode(sk.verifying_key().to_bytes())}})).unwrap();
+        }
+        let (_, root) = runtime_council(&chain).unwrap();
+        (chain, dir, signers, hex::encode(root))
+    }
+
+    fn runtime_approvals(chain: &Chain, signers: &[(String, SigningKey)], root: &str,
+        key: &str, value: &str, nonce: u64, epoch: u64) -> Vec<ChainParameterApprovalV2> {
+        let proposal = runtime_proposal(chain, key, value, nonce, epoch, root).unwrap();
+        let message = proposal.signing_bytes().unwrap();
+        signers[..2].iter().map(|(member, sk)| ChainParameterApprovalV2 {
+            member: member.clone(), signature: hex::encode(sk.sign(&message).to_bytes())
+        }).collect()
+    }
+
+    #[test]
+    fn runtime_gate_off_preserves_legacy_and_rejects_v2() {
+        let (chain, _dir, signers, root) = runtime_chain();
+        *chain.current_epoch.write() = 12;
+        let approvals = runtime_approvals(&chain, &signers, &root, "probe", "yes", 1, 10);
+        assert!(validate_runtime(&chain, "probe", "yes", 1, 10, &root, &approvals).is_err());
+        chain.apply_entry(&hone_types::LedgerEntry::ChainParameterSet {
+            key:"legacy_probe".into(), value:"same".into(), signed_by:"josh".into(), epoch:12, signature:None
+        }).unwrap();
+        assert_eq!(chain.store.state_get("chain_param:legacy_probe").unwrap(), b"same");
+    }
+
+    #[test]
+    fn runtime_two_of_three_atomic_replay_and_restart() {
+        let (chain, dir, signers, root) = runtime_chain();
+        chain.store.state_set(ACTIVATION_KEY, b"12").unwrap();
+        *chain.current_epoch.write() = 11;
+        assert!(!active_at(&chain, 11));
+        assert!(active_at(&chain, 12));
+        *chain.current_epoch.write() = 12;
+        let approvals = runtime_approvals(&chain, &signers, &root, "probe", "yes", 7, 10);
+        apply_runtime(&chain, "probe", "yes", 7, 10, &root, &approvals).unwrap();
+        assert_eq!(chain.store.state_get("chain_param:probe").unwrap(), b"yes");
+        assert!(apply_runtime(&chain, "probe", "yes", 7, 10, &root, &approvals).is_err());
+        drop(chain);
+        let restarted = Chain::new(crate::store::Store::open(dir.path()).unwrap(), "restart".into(), "hone-testnet".into());
+        *restarted.current_epoch.write() = 12;
+        assert_eq!(restarted.store.state_get("chain_param:probe").unwrap(), b"yes");
+        assert!(validate_runtime(&restarted, "probe", "yes", 7, 10, &root, &approvals).is_err());
+    }
+
+    #[test]
+    fn runtime_adversary_mutations_and_direct_legacy_bypass_fail() {
+        let (chain, _dir, signers, root) = runtime_chain();
+        chain.store.state_set(ACTIVATION_KEY, b"12").unwrap();
+        *chain.current_epoch.write() = 12;
+        let approvals = runtime_approvals(&chain, &signers, &root, "probe", "yes", 9, 10);
+        assert!(validate_runtime(&chain, "probe", "tampered", 9, 10, &root, &approvals).is_err());
+        assert!(validate_runtime(&chain, "other", "yes", 9, 10, &root, &approvals).is_err());
+        assert!(validate_runtime(&chain, "probe", "yes", 10, 10, &root, &approvals).is_err());
+        assert!(validate_runtime(&chain, "probe", "yes", 9, 11, &root, &approvals).is_err());
+        assert!(validate_runtime(&chain, "probe", "yes", 9, 10, &root, &approvals[..1]).is_err());
+        let duplicate = vec![approvals[0].clone(), approvals[0].clone()];
+        assert!(validate_runtime(&chain, "probe", "yes", 9, 10, &root, &duplicate).is_err());
+        assert!(chain.apply_entry(&hone_types::LedgerEntry::ChainParameterSet {
+            key:"bypass".into(), value:"on".into(), signed_by:"josh".into(), epoch:12, signature:None
+        }).is_err());
+        assert!(chain.store.state_get("chain_param:bypass").is_none());
     }
 
     fn proposal(council: &CouncilSnapshotV2) -> ChainParameterProposalV2 {
