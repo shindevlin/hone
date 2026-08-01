@@ -1,9 +1,11 @@
 pub mod account;
+pub mod account_multisig_v1;
 pub mod block;
 pub mod emission;
 pub mod entry;
 
 pub use account::*;
+pub use account_multisig_v1::*;
 pub use block::*;
 pub use emission::*;
 pub use entry::*;
