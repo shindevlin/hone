@@ -41,6 +41,7 @@ mod api;
 mod chain;
 mod clock;
 mod epoch_commitment;
+mod finality_persistence;
 mod config;
 mod contracts;
 mod discovery;

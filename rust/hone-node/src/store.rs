@@ -1,11 +1,11 @@
 //! RocksDB state store — single database, multiple column families.
 #![allow(dead_code)]
 
+use anyhow::{Context, Result};
+use rocksdb::{ColumnFamilyDescriptor, Direction, IteratorMode, Options, WriteBatch, DB};
+use sha2::{Digest as _, Sha256};
 use std::path::Path;
 use std::sync::Arc;
-use anyhow::{Context, Result};
-use rocksdb::{DB, ColumnFamilyDescriptor, Options, WriteBatch, IteratorMode, Direction};
-use sha2::{Sha256, Digest as _};
 
 pub const CF_BLOCKS: &str = "blocks";
 pub const CF_FINALITY: &str = "finality";
@@ -19,6 +19,7 @@ pub const CF_GIT_OBJECTS: &str = "git_objects";
 #[derive(Clone)]
 pub struct Store {
     db: Arc<DB>,
+    epoch_v1_lock: Arc<parking_lot::Mutex<()>>,
 }
 
 /// Where the reward driver has actually got to. See `Store::reward_cursor`.
@@ -55,15 +56,46 @@ pub struct RewardCursor {
 
 impl RewardCursor {
     /// True when a hole is holding the walk back. A cold-start floor is NOT a stall.
-    pub fn stalled(&self) -> bool { self.first_gap.is_some() }
+    pub fn stalled(&self) -> bool {
+        self.first_gap.is_some()
+    }
 }
 
 impl Store {
+    /// Dormant V1 finality primitive: commit the canonical block, namespaced
+    /// certificate and outcome marker in one RocksDB batch.
+    pub(crate) fn write_epoch_v1_batch(
+        &self,
+        epoch: u64,
+        block: &[u8],
+        certificate_key: &[u8],
+        certificate: &[u8],
+        outcome_key: &[u8],
+        outcome: &[u8],
+    ) -> Result<()> {
+        let blocks = self.db.cf_handle(CF_BLOCKS).context("blocks CF")?;
+        let finality = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        let mut batch = WriteBatch::default();
+        batch.put_cf(&blocks, epoch.to_be_bytes(), block);
+        batch.put_cf(&finality, certificate_key, certificate);
+        batch.put_cf(&finality, outcome_key, outcome);
+        self.db.write(batch)?;
+        Ok(())
+    }
+
+    pub(crate) fn read_finality_namespaced(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        let finality = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        Ok(self.db.get_cf(&finality, key)?)
+    }
+
     /// Byte-exact snapshot of a column family, sorted independently of RocksDB's
     /// iterator implementation. Intended for deterministic commitment builders.
     pub(crate) fn commitment_entries(&self, cf_name: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let Some(cf) = self.db.cf_handle(cf_name) else { return Vec::new() };
-        let mut entries: Vec<_> = self.db
+        let Some(cf) = self.db.cf_handle(cf_name) else {
+            return Vec::new();
+        };
+        let mut entries: Vec<_> = self
+            .db
             .iterator_cf(&cf, IteratorMode::Start)
             .filter_map(|item| item.ok().map(|(key, value)| (key.to_vec(), value.to_vec())))
             .collect();
@@ -77,14 +109,31 @@ impl Store {
         opts.create_if_missing(true);
         opts.create_missing_column_families(true);
 
-        let cfs = [CF_BLOCKS, CF_FINALITY, CF_ACCOUNTS, CF_BALANCES, CF_STAKES, CF_EPOCHS, CF_META, CF_GIT_OBJECTS]
-            .iter().map(|name| ColumnFamilyDescriptor::new(*name, Options::default()))
-            .collect::<Vec<_>>();
+        let cfs = [
+            CF_BLOCKS,
+            CF_FINALITY,
+            CF_ACCOUNTS,
+            CF_BALANCES,
+            CF_STAKES,
+            CF_EPOCHS,
+            CF_META,
+            CF_GIT_OBJECTS,
+        ]
+        .iter()
+        .map(|name| ColumnFamilyDescriptor::new(*name, Options::default()))
+        .collect::<Vec<_>>();
 
         let db = DB::open_cf_descriptors(&opts, path, cfs)
             .with_context(|| format!("opening RocksDB at {:?}", path))?;
 
-        Ok(Self { db: Arc::new(db) })
+        Ok(Self {
+            db: Arc::new(db),
+            epoch_v1_lock: Arc::new(parking_lot::Mutex::new(())),
+        })
+    }
+
+    pub(crate) fn lock_epoch_v1(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.epoch_v1_lock.lock()
     }
 
     // ── Blocks ───────────────────────────────────────────────────────────────
@@ -105,8 +154,13 @@ impl Store {
     }
 
     pub fn has_block(&self, epoch: u64) -> bool {
-        let Some(cf) = self.db.cf_handle(CF_BLOCKS) else { return false };
-        self.db.get_cf(&cf, epoch.to_be_bytes()).map(|v| v.is_some()).unwrap_or(false)
+        let Some(cf) = self.db.cf_handle(CF_BLOCKS) else {
+            return false;
+        };
+        self.db
+            .get_cf(&cf, epoch.to_be_bytes())
+            .map(|v| v.is_some())
+            .unwrap_or(false)
     }
 
     pub fn latest_epoch(&self) -> Option<u64> {
@@ -157,7 +211,8 @@ impl Store {
 
     pub fn set_account(&self, account_id: &str, data: &serde_json::Value) -> Result<()> {
         let cf = self.db.cf_handle(CF_ACCOUNTS).context("accounts CF")?;
-        self.db.put_cf(&cf, account_id.as_bytes(), serde_json::to_vec(data)?)?;
+        self.db
+            .put_cf(&cf, account_id.as_bytes(), serde_json::to_vec(data)?)?;
         Ok(())
     }
 
@@ -165,10 +220,14 @@ impl Store {
     // Key format: "account\0token" → u64 LE hunits
 
     pub fn get_balance(&self, account: &str, token: &str) -> u64 {
-        let Some(cf) = self.db.cf_handle(CF_BALANCES) else { return 0 };
+        let Some(cf) = self.db.cf_handle(CF_BALANCES) else {
+            return 0;
+        };
         let key = balance_key(account, token);
-        self.db.get_cf(&cf, &key)
-            .ok().flatten()
+        self.db
+            .get_cf(&cf, &key)
+            .ok()
+            .flatten()
             .and_then(|b| b.try_into().ok())
             .map(u64::from_le_bytes)
             .unwrap_or(0)
@@ -176,13 +235,15 @@ impl Store {
 
     pub fn set_balance(&self, account: &str, token: &str, amount: u64) -> Result<()> {
         let cf = self.db.cf_handle(CF_BALANCES).context("balances CF")?;
-        self.db.put_cf(&cf, balance_key(account, token), amount.to_le_bytes())?;
+        self.db
+            .put_cf(&cf, balance_key(account, token), amount.to_le_bytes())?;
         Ok(())
     }
 
     pub fn credit(&self, account: &str, token: &str, amount: u64) -> Result<u64> {
         let current = self.get_balance(account, token);
-        let new_bal = current.checked_add(amount)
+        let new_bal = current
+            .checked_add(amount)
             .ok_or_else(|| anyhow::anyhow!("balance overflow for '{}' {}", account, token))?;
         self.set_balance(account, token, new_bal)?;
         Ok(new_bal)
@@ -190,7 +251,13 @@ impl Store {
 
     pub fn debit(&self, account: &str, token: &str, amount: u64) -> Result<u64> {
         let bal = self.get_balance(account, token);
-        anyhow::ensure!(bal >= amount, "insufficient balance: {} has {} {}", account, bal, token);
+        anyhow::ensure!(
+            bal >= amount,
+            "insufficient balance: {} has {} {}",
+            account,
+            bal,
+            token
+        );
         let new_bal = bal - amount;
         self.set_balance(account, token, new_bal)?;
         Ok(new_bal)
@@ -198,13 +265,20 @@ impl Store {
 
     /// Scan all token balances for an account.
     pub fn scan_balances(&self, account: &str) -> Vec<(String, u64)> {
-        let Some(cf) = self.db.cf_handle(CF_BALANCES) else { return vec![] };
+        let Some(cf) = self.db.cf_handle(CF_BALANCES) else {
+            return vec![];
+        };
         let prefix = format!("{}\0", account);
-        let iter = self.db.iterator_cf(&cf, IteratorMode::From(prefix.as_bytes(), Direction::Forward));
+        let iter = self.db.iterator_cf(
+            &cf,
+            IteratorMode::From(prefix.as_bytes(), Direction::Forward),
+        );
         let mut out = Vec::new();
         for item in iter {
             let Ok((k, v)) = item else { break };
-            if !k.starts_with(prefix.as_bytes()) { break }
+            if !k.starts_with(prefix.as_bytes()) {
+                break;
+            }
             let token = String::from_utf8_lossy(&k[prefix.len()..]).to_string();
             if let Ok(bytes) = <[u8; 8]>::try_from(v.as_ref()) {
                 out.push((token, u64::from_le_bytes(bytes)));
@@ -216,9 +290,13 @@ impl Store {
     // ── Stakes ───────────────────────────────────────────────────────────────
 
     pub fn get_stake(&self, account: &str) -> u64 {
-        let Some(cf) = self.db.cf_handle(CF_STAKES) else { return 0 };
-        self.db.get_cf(&cf, account.as_bytes())
-            .ok().flatten()
+        let Some(cf) = self.db.cf_handle(CF_STAKES) else {
+            return 0;
+        };
+        self.db
+            .get_cf(&cf, account.as_bytes())
+            .ok()
+            .flatten()
             .and_then(|b| <[u8; 8]>::try_from(b.as_ref()).ok())
             .map(u64::from_le_bytes)
             .unwrap_or(0)
@@ -226,7 +304,8 @@ impl Store {
 
     pub fn set_stake(&self, account: &str, amount: u64) -> Result<()> {
         let cf = self.db.cf_handle(CF_STAKES).context("stakes CF")?;
-        self.db.put_cf(&cf, account.as_bytes(), amount.to_le_bytes())?;
+        self.db
+            .put_cf(&cf, account.as_bytes(), amount.to_le_bytes())?;
         Ok(())
     }
 
@@ -234,7 +313,8 @@ impl Store {
 
     pub fn set_epoch_meta(&self, epoch: u64, data: &serde_json::Value) -> Result<()> {
         let cf = self.db.cf_handle(CF_EPOCHS).context("epochs CF")?;
-        self.db.put_cf(&cf, epoch.to_le_bytes(), serde_json::to_vec(data)?)?;
+        self.db
+            .put_cf(&cf, epoch.to_le_bytes(), serde_json::to_vec(data)?)?;
         Ok(())
     }
 
@@ -326,7 +406,9 @@ impl Store {
     /// exactly how a conservation check reported 10,000,000 hunits "missing" when
     /// they had been correctly paid into a node's stake.
     pub fn total_staked(&self) -> u128 {
-        let Some(cf) = self.db.cf_handle(CF_STAKES) else { return 0 };
+        let Some(cf) = self.db.cf_handle(CF_STAKES) else {
+            return 0;
+        };
         let mut total: u128 = 0;
         for item in self.db.iterator_cf(&cf, IteratorMode::Start) {
             let Ok((_, v)) = item else { continue };
@@ -362,8 +444,12 @@ impl Store {
             .collect();
         let Some(&floor) = done.iter().next() else {
             return RewardCursor {
-                floor: 0, highest: 0, contiguous: 0, applied: 0,
-                first_gap: None, missing: Vec::new(),
+                floor: 0,
+                highest: 0,
+                contiguous: 0,
+                applied: 0,
+                first_gap: None,
+                missing: Vec::new(),
             };
         };
         let highest = *done.iter().next_back().unwrap_or(&floor);
@@ -383,11 +469,20 @@ impl Store {
             for e in (c + 1)..highest {
                 if !done.contains(&e) {
                     missing.push(e);
-                    if missing.len() >= MAX_MISSING { break; }
+                    if missing.len() >= MAX_MISSING {
+                        break;
+                    }
                 }
             }
         }
-        RewardCursor { floor, highest, contiguous: c, applied: done.len(), first_gap, missing }
+        RewardCursor {
+            floor,
+            highest,
+            contiguous: c,
+            applied: done.len(),
+            first_gap,
+            missing,
+        }
     }
 
     /// Sum of every balance held in `token`, across ALL accounts — including
@@ -400,7 +495,9 @@ impl Store {
     /// mistake is what made a first pass at the emission-conservation test report a
     /// 99.9% shortfall that did not exist.
     pub fn total_supply(&self, token: &str) -> u128 {
-        let Some(cf) = self.db.cf_handle(CF_BALANCES) else { return 0 };
+        let Some(cf) = self.db.cf_handle(CF_BALANCES) else {
+            return 0;
+        };
         let mut total: u128 = 0;
         let suffix = {
             let mut v = vec![0u8];
@@ -409,7 +506,9 @@ impl Store {
         };
         for item in self.db.iterator_cf(&cf, IteratorMode::Start) {
             let Ok((k, v)) = item else { continue };
-            if !k.ends_with(&suffix) { continue; }
+            if !k.ends_with(&suffix) {
+                continue;
+            }
             if let Ok(b) = <[u8; 8]>::try_from(v.as_ref()) {
                 total += u64::from_le_bytes(b) as u128;
             }
@@ -418,18 +517,23 @@ impl Store {
     }
 
     pub fn scan_account_ids(&self) -> Vec<String> {
-        let Some(cf) = self.db.cf_handle(CF_ACCOUNTS) else { return vec![] };
+        let Some(cf) = self.db.cf_handle(CF_ACCOUNTS) else {
+            return vec![];
+        };
         let iter = self.db.iterator_cf(&cf, IteratorMode::Start);
         iter.filter_map(|item| {
             let (k, _) = item.ok()?;
             String::from_utf8(k.to_vec()).ok()
-        }).collect()
+        })
+        .collect()
     }
 
     /// Scan all keys with the given prefix in CF_META.
     /// Returns (key, value) pairs where `key` is the full stored key string.
     pub fn state_scan_prefix(&self, prefix: &str) -> Vec<(String, Vec<u8>)> {
-        let Some(cf) = self.db.cf_handle(CF_META) else { return vec![] };
+        let Some(cf) = self.db.cf_handle(CF_META) else {
+            return vec![];
+        };
         let iter = self.db.iterator_cf(
             &cf,
             IteratorMode::From(prefix.as_bytes(), Direction::Forward),
@@ -453,8 +557,9 @@ impl Store {
         Some(pairs.into_iter().map(|(k, _)| k).collect())
     }
 
-        pub fn batch_write<F>(&self, f: F) -> Result<()>
-    where F: FnOnce(&mut WriteBatch, &DB) -> Result<()>
+    pub fn batch_write<F>(&self, f: F) -> Result<()>
+    where
+        F: FnOnce(&mut WriteBatch, &DB) -> Result<()>,
     {
         let mut batch = WriteBatch::default();
         f(&mut batch, &self.db)?;
@@ -471,7 +576,8 @@ impl Store {
 
         // Hash all balance entries sorted by (account\0token) key.
         if let Some(cf) = self.db.cf_handle(CF_BALANCES) {
-            let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self.db
+            let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self
+                .db
                 .iterator_cf(&cf, IteratorMode::Start)
                 .filter_map(|r| r.ok().map(|(k, v)| (k.to_vec(), v.to_vec())))
                 .collect();
@@ -487,7 +593,8 @@ impl Store {
 
         // Hash all stake entries sorted by account key.
         if let Some(cf) = self.db.cf_handle(CF_STAKES) {
-            let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self.db
+            let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self
+                .db
                 .iterator_cf(&cf, IteratorMode::Start)
                 .filter_map(|r| r.ok().map(|(k, v)| (k.to_vec(), v.to_vec())))
                 .collect();
@@ -547,7 +654,11 @@ pub fn build_merkle_tree(leaves: &[[u8; 32]]) -> Vec<Vec<[u8; 32]>> {
         let mut i = 0;
         while i < current.len() {
             let left = current[i];
-            let right = if i + 1 < current.len() { current[i + 1] } else { current[i] };
+            let right = if i + 1 < current.len() {
+                current[i + 1]
+            } else {
+                current[i]
+            };
             next.push(merkle_node(&left, &right));
             i += 2;
         }
@@ -563,7 +674,11 @@ pub fn merkle_proof_path(levels: &[Vec<[u8; 32]>], idx: usize) -> Vec<([u8; 32],
     let mut cur = idx;
     for level in &levels[..levels.len().saturating_sub(1)] {
         let sibling_idx = if cur % 2 == 0 {
-            if cur + 1 < level.len() { cur + 1 } else { cur }
+            if cur + 1 < level.len() {
+                cur + 1
+            } else {
+                cur
+            }
         } else {
             cur - 1
         };
@@ -626,7 +741,8 @@ impl Store {
         if sorted.is_empty() {
             return "0".repeat(64);
         }
-        let leaves: Vec<[u8; 32]> = sorted.iter()
+        let leaves: Vec<[u8; 32]> = sorted
+            .iter()
             .map(|(k, v)| merkle_leaf(k.as_bytes(), v))
             .collect();
         let levels = build_merkle_tree(&leaves);
@@ -645,13 +761,15 @@ impl Store {
         let (_, val_bytes) = &sorted[idx];
         let balance = u64::from_le_bytes(val_bytes.as_slice().try_into().ok()?);
         let leaf = merkle_leaf(target_key.as_bytes(), val_bytes);
-        let leaves: Vec<[u8; 32]> = sorted.iter()
+        let leaves: Vec<[u8; 32]> = sorted
+            .iter()
             .map(|(k, v)| merkle_leaf(k.as_bytes(), v))
             .collect();
         let levels = build_merkle_tree(&leaves);
         let root = hex::encode(levels.last().unwrap()[0]);
         let raw_path = merkle_proof_path(&levels, idx);
-        let path = raw_path.into_iter()
+        let path = raw_path
+            .into_iter()
             .map(|(h, is_left)| (hex::encode(h), is_left))
             .collect();
         Some(BalanceMerkleProof {
@@ -667,13 +785,17 @@ impl Store {
     /// All balance entries sorted lexicographically by "account\0token" key.
     /// Value is 8 LE bytes (u64 hunits).
     fn sorted_balance_entries(&self) -> Vec<(String, Vec<u8>)> {
-        let Some(cf) = self.db.cf_handle(CF_BALANCES) else { return vec![] };
-        let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self.db
+        let Some(cf) = self.db.cf_handle(CF_BALANCES) else {
+            return vec![];
+        };
+        let mut entries: Vec<(Vec<u8>, Vec<u8>)> = self
+            .db
             .iterator_cf(&cf, IteratorMode::Start)
             .filter_map(|r| r.ok().map(|(k, v)| (k.to_vec(), v.to_vec())))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries.into_iter()
+        entries
+            .into_iter()
             .filter_map(|(k, v)| {
                 let key_str = String::from_utf8(k).ok()?;
                 Some((key_str, v))
@@ -684,8 +806,17 @@ impl Store {
     // ── Git object storage ────────────────────────────────────────────────────
     // Key: "{repo_id}\x00{sha1hex}"  Value: [type_byte, raw_object_bytes...]
 
-    pub fn git_object_put(&self, repo_id: &str, sha: &str, obj_type: u8, data: &[u8]) -> Result<()> {
-        let cf = self.db.cf_handle(CF_GIT_OBJECTS).context("git_objects CF")?;
+    pub fn git_object_put(
+        &self,
+        repo_id: &str,
+        sha: &str,
+        obj_type: u8,
+        data: &[u8],
+    ) -> Result<()> {
+        let cf = self
+            .db
+            .cf_handle(CF_GIT_OBJECTS)
+            .context("git_objects CF")?;
         let key = format!("{}\0{}", repo_id, sha);
         let mut value = Vec::with_capacity(1 + data.len());
         value.push(obj_type);
@@ -697,24 +828,37 @@ impl Store {
     pub fn git_object_get(&self, repo_id: &str, sha: &str) -> Option<Vec<u8>> {
         let cf = self.db.cf_handle(CF_GIT_OBJECTS)?;
         let key = format!("{}\0{}", repo_id, sha);
-        self.db.get_cf(&cf, key.as_bytes()).ok().flatten().map(|v| v.to_vec())
+        self.db
+            .get_cf(&cf, key.as_bytes())
+            .ok()
+            .flatten()
+            .map(|v| v.to_vec())
     }
 
     pub fn git_object_exists(&self, repo_id: &str, sha: &str) -> bool {
-        let Some(cf) = self.db.cf_handle(CF_GIT_OBJECTS) else { return false };
+        let Some(cf) = self.db.cf_handle(CF_GIT_OBJECTS) else {
+            return false;
+        };
         let key = format!("{}\0{}", repo_id, sha);
         self.db.get_cf(&cf, key.as_bytes()).ok().flatten().is_some()
     }
 
     /// List all stored object SHAs for a repo.
     pub fn git_objects_list(&self, repo_id: &str) -> Vec<String> {
-        let Some(cf) = self.db.cf_handle(CF_GIT_OBJECTS) else { return vec![] };
+        let Some(cf) = self.db.cf_handle(CF_GIT_OBJECTS) else {
+            return vec![];
+        };
         let prefix = format!("{}\0", repo_id);
-        let iter = self.db.iterator_cf(&cf, IteratorMode::From(prefix.as_bytes(), Direction::Forward));
+        let iter = self.db.iterator_cf(
+            &cf,
+            IteratorMode::From(prefix.as_bytes(), Direction::Forward),
+        );
         let mut shas = Vec::new();
         for item in iter {
             let Ok((k, _)) = item else { break };
-            if !k.starts_with(prefix.as_bytes()) { break }
+            if !k.starts_with(prefix.as_bytes()) {
+                break;
+            }
             if let Ok(key_str) = std::str::from_utf8(&k) {
                 if let Some(sha) = key_str.strip_prefix(&prefix) {
                     shas.push(sha.to_owned());
