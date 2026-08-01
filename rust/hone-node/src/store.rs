@@ -145,6 +145,22 @@ impl Store {
         None
     }
 
+    /// Return finality records in ascending epoch order. The finality CF uses
+    /// fixed-width big-endian epoch keys, so this order is canonical.
+    pub fn finality_entries(&self) -> Result<Vec<(u64, Vec<u8>)>> {
+        let cf = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        let mut out = Vec::new();
+        for item in self.db.iterator_cf(&cf, IteratorMode::Start) {
+            let (key, value) = item?;
+            if key.len() != 8 {
+                continue;
+            }
+            let epoch = u64::from_be_bytes(key[..8].try_into().expect("length checked"));
+            out.push((epoch, value.to_vec()));
+        }
+        Ok(out)
+    }
+
     // ── Accounts ─────────────────────────────────────────────────────────────
 
     pub fn get_account(&self, account_id: &str) -> Result<Option<serde_json::Value>> {
@@ -501,6 +517,28 @@ impl Store {
             }
         }
 
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Deterministic diagnostic fingerprint of every persisted key/value in
+    /// every column family. Intended for feature-OFF differential gates, not as
+    /// a consensus state root.
+    pub fn persistence_fingerprint(&self) -> String {
+        let mut hasher = Sha256::new();
+        for name in [CF_BLOCKS, CF_FINALITY, CF_ACCOUNTS, CF_BALANCES, CF_STAKES,
+            CF_EPOCHS, CF_META, CF_GIT_OBJECTS]
+        {
+            let Some(cf) = self.db.cf_handle(name) else { continue };
+            for item in self.db.iterator_cf(&cf, IteratorMode::Start) {
+                let Ok((key, value)) = item else { continue };
+                hasher.update((name.len() as u16).to_be_bytes());
+                hasher.update(name.as_bytes());
+                hasher.update((key.len() as u32).to_be_bytes());
+                hasher.update(&key);
+                hasher.update((value.len() as u64).to_be_bytes());
+                hasher.update(&value);
+            }
+        }
         format!("{:x}", hasher.finalize())
     }
 }
