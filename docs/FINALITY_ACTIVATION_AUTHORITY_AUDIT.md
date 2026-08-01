@@ -62,6 +62,8 @@ Reuse the council **identity registry** only, through a typed activation action:
 
 This requires new typed entries and validation, but not a new group of authorities. A generic string-valued parameter is too permissive for the transition invariants.
 
+The branch now contains a pure proposal-level reference implementation in `finality_migration.rs`. It canonicalizes schedule and cancellation as different action tags, binds chain ID, frozen governance root, nonce, and submission epoch, requires two distinct approvals from an explicitly supplied three-member set, and accepts an external replay set. It has no store/API/entry integration and therefore cannot schedule or activate anything.
+
 ## What binding `S..A-1` means
 
 In plain language: `S` is where everyone takes the agreed snapshot, but the old chain continues running until the switch at `A`. Those intervening legacy epochs must not disappear from the bridge.
@@ -76,6 +78,8 @@ For example, with `S=100` and `A=120`, clocks acknowledge the state at 100 durin
 Readiness does **not** certify epochs that have not happened yet. It certifies the schedule, anchor, software readiness, and frozen cohort. The first v1 vote supplies the final binding for the intervening legacy sequence.
 
 The bridge leaves those epochs labeled legacy. It does not retroactively claim that legacy seals were state-binding v1 certificates. Its purpose is continuity and omission detection at the upgrade boundary.
+
+The pure `legacy_bridge_root` reference rejects missing, reordered, or non-contiguous epochs and requires the supplied direct `A-1` parent to equal the bridge tail.
 
 ## Required gate additions
 

@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const STATE_CERTIFICATE_V1: u8 = 1;
 /// Gate policy, not a presently active chain parameter.
 pub const MIN_ACTIVATION_LEAD_EPOCHS: u64 = 20;
+pub const ACTIVATION_COUNCIL_SIZE: usize = 3;
+pub const ACTIVATION_COUNCIL_THRESHOLD: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoteFormat {
@@ -180,6 +182,140 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     let len = u32::try_from(bytes.len()).expect("protocol field exceeds u32");
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(bytes);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GovernedActivationAction {
+    Schedule { schedule_digest: [u8; 32] },
+    Cancel { schedule_digest: [u8; 32] },
+}
+
+/// Canonical, typed governance proposal. This is intentionally not a generic
+/// chain parameter and carries no supplied public keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivationAuthorityProposal {
+    pub chain_id: String,
+    pub action: GovernedActivationAction,
+    pub governance_snapshot_root: [u8; 32],
+    pub nonce: u64,
+    pub submission_epoch: u64,
+}
+
+impl ActivationAuthorityProposal {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, &'static str> {
+        if self.chain_id.is_empty() {
+            return Err("empty proposal chain id");
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(b"HONE:STATE-CERTIFICATE-AUTHORITY:V1");
+        put_bytes(&mut out, self.chain_id.as_bytes());
+        match self.action {
+            GovernedActivationAction::Schedule { schedule_digest } => {
+                out.push(1);
+                out.extend_from_slice(&schedule_digest);
+            }
+            GovernedActivationAction::Cancel { schedule_digest } => {
+                out.push(2);
+                out.extend_from_slice(&schedule_digest);
+            }
+        }
+        out.extend_from_slice(&self.governance_snapshot_root);
+        out.extend_from_slice(&self.nonce.to_be_bytes());
+        out.extend_from_slice(&self.submission_epoch.to_be_bytes());
+        Ok(out)
+    }
+
+    pub fn digest(&self) -> Result<[u8; 32], &'static str> {
+        Ok(Sha256::digest(self.signing_bytes()?).into())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilApproval {
+    pub council_member: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+/// Verify the already-declared two-of-three council rule against an explicitly
+/// supplied frozen council. The caller owns replay persistence and registry-key
+/// signature verification; this layer never falls back to compiled identities.
+pub fn verify_activation_authority(
+    proposal: &ActivationAuthorityProposal,
+    approvals: &[CouncilApproval],
+    frozen_council: &BTreeSet<Vec<u8>>,
+    previously_accepted: &BTreeSet<[u8; 32]>,
+    mut verify: impl FnMut(&[u8], &[u8], &[u8]) -> bool,
+) -> Result<[u8; 32], &'static str> {
+    if frozen_council.len() != ACTIVATION_COUNCIL_SIZE {
+        return Err("activation requires an explicit frozen three-member council");
+    }
+    let bytes = proposal.signing_bytes()?;
+    let digest: [u8; 32] = Sha256::digest(&bytes).into();
+    if previously_accepted.contains(&digest) {
+        return Err("activation authority proposal replay");
+    }
+    let mut seen = BTreeSet::new();
+    for approval in approvals {
+        if !frozen_council.contains(&approval.council_member) {
+            return Err("approval outside frozen council");
+        }
+        if !seen.insert(approval.council_member.clone()) {
+            return Err("duplicate council approval identity");
+        }
+        if !verify(&approval.council_member, &bytes, &approval.signature) {
+            return Err("invalid council approval signature");
+        }
+    }
+    if seen.len() < ACTIVATION_COUNCIL_THRESHOLD {
+        return Err("fewer than two distinct council approvals");
+    }
+    Ok(digest)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LegacyBridgeBlock {
+    pub epoch: u64,
+    pub block_hash: [u8; 32],
+    pub outcome_hash: [u8; 32],
+}
+
+/// Bind every legacy block/outcome after anchor S and before activation A, plus
+/// the direct A-1 parent. This does not relabel legacy outcomes as v1-finalized.
+pub fn legacy_bridge_root(
+    anchor_epoch: u64,
+    activation_epoch: u64,
+    blocks: &[LegacyBridgeBlock],
+    direct_parent_hash: [u8; 32],
+) -> Result<[u8; 32], &'static str> {
+    if activation_epoch <= anchor_epoch + 1 {
+        return Err("activation leaves no legacy bridge range");
+    }
+    let expected_len = usize::try_from(activation_epoch - anchor_epoch - 1)
+        .map_err(|_| "legacy bridge range exceeds platform size")?;
+    if blocks.len() != expected_len {
+        return Err("legacy bridge is incomplete");
+    }
+    let mut h = Sha256::new();
+    h.update(b"HONE:LEGACY-BRIDGE:V1");
+    h.update(anchor_epoch.to_be_bytes());
+    h.update(activation_epoch.to_be_bytes());
+    h.update((blocks.len() as u64).to_be_bytes());
+    for (offset, block) in blocks.iter().enumerate() {
+        let expected_epoch = anchor_epoch + 1 + offset as u64;
+        if block.epoch != expected_epoch {
+            return Err("legacy bridge epochs are not contiguous and ordered");
+        }
+        h.update(b"HONE:LEGACY-BRIDGE-BLOCK:V1");
+        h.update(block.epoch.to_be_bytes());
+        h.update(block.block_hash);
+        h.update(block.outcome_hash);
+    }
+    if blocks.last().map(|b| b.block_hash) != Some(direct_parent_hash) {
+        return Err("direct A-1 parent does not match bridge tail");
+    }
+    h.update(b"HONE:LEGACY-BRIDGE-PARENT:V1");
+    h.update(direct_parent_hash);
+    Ok(h.finalize().into())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,5 +534,85 @@ mod tests {
         let empty_digest = [0; 32];
         assert_eq!(certificate_winner([(b"a".as_slice(), empty_digest)], &eligible, 2).unwrap(), None);
         assert_eq!(certificate_winner([(b"a".as_slice(), empty_digest), (b"b".as_slice(), empty_digest)], &eligible, 2).unwrap(), Some(empty_digest));
+    }
+
+    fn authority_proposal(action: GovernedActivationAction) -> ActivationAuthorityProposal {
+        ActivationAuthorityProposal {
+            chain_id: "hone-testnet".into(), action, governance_snapshot_root: [4; 32],
+            nonce: 7, submission_epoch: 80,
+        }
+    }
+
+    fn approval(member: &str, proposal: &ActivationAuthorityProposal) -> CouncilApproval {
+        let bytes = proposal.signing_bytes().unwrap();
+        let mut h = Sha256::new();
+        h.update(member.as_bytes()); h.update(&bytes);
+        CouncilApproval { council_member: member.as_bytes().to_vec(), signature: h.finalize().to_vec() }
+    }
+
+    fn fake_verify(member: &[u8], bytes: &[u8], signature: &[u8]) -> bool {
+        let mut h = Sha256::new(); h.update(member); h.update(bytes);
+        h.finalize().as_slice() == signature
+    }
+
+    #[test]
+    fn two_distinct_frozen_council_approvals_authorize() {
+        let proposal = authority_proposal(GovernedActivationAction::Schedule { schedule_digest: [5; 32] });
+        let council = validators(&["a", "b", "c"]);
+        let approvals = [approval("a", &proposal), approval("b", &proposal)];
+        assert_eq!(verify_activation_authority(&proposal, &approvals, &council, &BTreeSet::new(), fake_verify).unwrap(), proposal.digest().unwrap());
+    }
+
+    #[test]
+    fn duplicate_approval_and_replay_are_rejected() {
+        let proposal = authority_proposal(GovernedActivationAction::Schedule { schedule_digest: [5; 32] });
+        let council = validators(&["a", "b", "c"]);
+        let duplicate = approval("a", &proposal);
+        assert_eq!(verify_activation_authority(&proposal, &[duplicate.clone(), duplicate], &council, &BTreeSet::new(), fake_verify),
+            Err("duplicate council approval identity"));
+        let accepted = [proposal.digest().unwrap()].into_iter().collect();
+        assert_eq!(verify_activation_authority(&proposal, &[], &council, &accepted, fake_verify),
+            Err("activation authority proposal replay"));
+    }
+
+    #[test]
+    fn schedule_signature_cannot_approve_cancel_or_wrong_chain() {
+        let schedule = authority_proposal(GovernedActivationAction::Schedule { schedule_digest: [5; 32] });
+        let schedule_approvals = [approval("a", &schedule), approval("b", &schedule)];
+        let council = validators(&["a", "b", "c"]);
+        let cancel = authority_proposal(GovernedActivationAction::Cancel { schedule_digest: [5; 32] });
+        assert_eq!(verify_activation_authority(&cancel, &schedule_approvals, &council, &BTreeSet::new(), fake_verify),
+            Err("invalid council approval signature"));
+        let mut wrong_chain = schedule.clone(); wrong_chain.chain_id = "hone".into();
+        assert_eq!(verify_activation_authority(&wrong_chain, &schedule_approvals, &council, &BTreeSet::new(), fake_verify),
+            Err("invalid council approval signature"));
+    }
+
+    #[test]
+    fn absent_or_non_three_member_council_fails_closed() {
+        let proposal = authority_proposal(GovernedActivationAction::Schedule { schedule_digest: [5; 32] });
+        assert_eq!(verify_activation_authority(&proposal, &[], &BTreeSet::new(), &BTreeSet::new(), fake_verify),
+            Err("activation requires an explicit frozen three-member council"));
+    }
+
+    fn bridge_blocks() -> Vec<LegacyBridgeBlock> {
+        (101..120).map(|epoch| LegacyBridgeBlock {
+            epoch, block_hash: [epoch as u8; 32], outcome_hash: [(epoch + 1) as u8; 32],
+        }).collect()
+    }
+
+    #[test]
+    fn bridge_binds_ordered_complete_legacy_range_and_parent() {
+        let blocks = bridge_blocks();
+        let root = legacy_bridge_root(100, 120, &blocks, [119; 32]).unwrap();
+        let mut changed = blocks.clone(); changed[12].outcome_hash[0] ^= 1;
+        assert_ne!(root, legacy_bridge_root(100, 120, &changed, [119; 32]).unwrap());
+        let mut reordered = blocks.clone(); reordered.swap(0, 1);
+        assert_eq!(legacy_bridge_root(100, 120, &reordered, [119; 32]),
+            Err("legacy bridge epochs are not contiguous and ordered"));
+        assert_eq!(legacy_bridge_root(100, 120, &blocks[..18], [119; 32]),
+            Err("legacy bridge is incomplete"));
+        assert_eq!(legacy_bridge_root(100, 120, &blocks, [7; 32]),
+            Err("direct A-1 parent does not match bridge tail"));
     }
 }
