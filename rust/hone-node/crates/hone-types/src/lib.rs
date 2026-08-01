@@ -1,10 +1,12 @@
 pub mod account;
 pub mod block;
+pub mod chain_parameter_v2;
 pub mod emission;
 pub mod entry;
 
 pub use account::*;
 pub use block::*;
+pub use chain_parameter_v2::*;
 pub use emission::*;
 pub use entry::*;
 
