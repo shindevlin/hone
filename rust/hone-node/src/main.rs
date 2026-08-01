@@ -43,6 +43,7 @@ mod clock;
 mod epoch_commitment;
 mod epoch_producer_v1;
 mod finality_persistence;
+mod finality_runtime_v1;
 mod config;
 mod contracts;
 mod discovery;
@@ -731,6 +732,20 @@ async fn main() -> Result<()> {
                             .as_ref()
                             .map(|w| w.timestamp)
                             .unwrap_or_else(now_ms);
+                        // Dormant V1 boundary: this preflight is deliberately before
+                        // EpochSeal and every subsequent Class-A mutation.  A reached
+                        // activation cannot fall through to legacy or certify a partial
+                        // transition while certificate/quorum runtime is unavailable.
+                        let v1_transition = match finality_runtime_v1::production_transition_preflight_v1(
+                            &chain_ref,
+                            sealed.epoch,
+                        ) {
+                            Ok(transition) => transition,
+                            Err(err) => {
+                                error!("[finality-v1] epoch {} rejected before transition: {}", sealed.epoch, err);
+                                continue;
+                            }
+                        };
                         let entry = LedgerEntry::EpochSeal {
                             node_id: node_id_c.clone(),
                             epoch: sealed.epoch,
@@ -864,6 +879,11 @@ async fn main() -> Result<()> {
                             &format!("epoch_entropy:{}", sealed_epoch),
                             entropy.as_bytes(),
                         );
+
+                        // This token is produced only after the exact production
+                        // Class-A region above has completed. It is intentionally
+                        // unused until certificate/quorum runtime is integrated.
+                        let _post_apply_v1 = v1_transition.complete();
 
                         // REWARD FINALIZATION (BUG 6): rewards are NO LONGER emitted here at
                         // seal time off this node's LOCAL view of who sealed. Paying per-node
