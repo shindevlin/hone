@@ -699,8 +699,11 @@ impl ClockConsensus {
                 // bug the moment scores feed quorum weight, and it already inflated the
                 // outlier_count reported by get_scores(). Removed — score outliers exactly once.
 
-                mark_resolved!();
                 let winner = winner_seals[0].clone();
+                if let Some(state) = inner.epoch_states.get_mut(&epoch) {
+                    state.resolved = true;
+                    state.winner = Some(winner.clone());
+                }
                 info!(
                     "[clock] epoch {} sealed: quorum={}/{} registered, {} total seals, {} outliers",
                     epoch, winner_seals.len(), denominator, seals.len(), outliers.len()

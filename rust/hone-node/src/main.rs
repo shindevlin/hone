@@ -44,6 +44,7 @@ mod config;
 mod contracts;
 mod discovery;
 mod finalize;
+mod finality_certificate;
 mod genesis;
 mod hardware;
 mod inference;
