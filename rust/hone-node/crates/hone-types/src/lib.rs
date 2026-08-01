@@ -1,10 +1,12 @@
 pub mod account;
 pub mod block;
+pub mod bitcoin_oracle_v1;
 pub mod emission;
 pub mod entry;
 
 pub use account::*;
 pub use block::*;
+pub use bitcoin_oracle_v1::*;
 pub use emission::*;
 pub use entry::*;
 
