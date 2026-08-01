@@ -137,17 +137,25 @@ impl EpochCommitmentV1 {
 
     /// The bytes a clock will eventually sign. This is not a signing operation.
     pub fn signing_message(&self) -> Result<Vec<u8>> {
-        let chain_id = self.chain_id.as_bytes();
-        let chain_len = u32::try_from(chain_id.len()).context("chain id exceeds u32")?;
-        let mut out = Vec::with_capacity(SIGNING_DOMAIN.len() + 1 + 4 + chain_id.len() + 8 + 32);
-        out.extend_from_slice(SIGNING_DOMAIN);
-        out.push(VERSION);
-        out.extend_from_slice(&chain_len.to_be_bytes());
-        out.extend_from_slice(chain_id);
-        out.extend_from_slice(&self.epoch.to_be_bytes());
-        out.extend_from_slice(&self.digest()?);
-        Ok(out)
+        signing_message_v1(&self.chain_id, self.epoch, self.digest()?)
     }
+}
+
+/// Canonical message verified by certificate collectors when they have only the
+/// advertised digest and the governed activation chain id.  Keeping this helper
+/// shared prevents producers and verifiers from drifting back to the legacy
+/// timestamp-bearing seal string.
+pub fn signing_message_v1(chain_id: &str, epoch: u64, digest: [u8; 32]) -> Result<Vec<u8>> {
+    let chain_id = chain_id.as_bytes();
+    let chain_len = u32::try_from(chain_id.len()).context("chain id exceeds u32")?;
+    let mut out = Vec::with_capacity(SIGNING_DOMAIN.len() + 1 + 4 + chain_id.len() + 8 + 32);
+    out.extend_from_slice(SIGNING_DOMAIN);
+    out.push(VERSION);
+    out.extend_from_slice(&chain_len.to_be_bytes());
+    out.extend_from_slice(chain_id);
+    out.extend_from_slice(&epoch.to_be_bytes());
+    out.extend_from_slice(&digest);
+    Ok(out)
 }
 
 impl Store {

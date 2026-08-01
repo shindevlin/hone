@@ -47,11 +47,11 @@ pub struct EpochSeal {
     #[serde(default)]
     pub pubkey: Option<String>,
     /// Consensus wire version. Absent/zero is the legacy epoch-only vote.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_version")]
     pub protocol_version: u8,
     /// State-binding commitment digest for protocol v1. Kept separate from the
     /// legacy field so dormant binaries preserve the old wire bytes.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commitment_digest: Option<String>,
 }
 
@@ -137,6 +137,8 @@ struct Inner {
     /// First epoch using state-binding certificates. None is the default and
     /// leaves legacy behavior unchanged.
     v1_activation_epoch: Option<u64>,
+    /// Chain id bound by the governed activation manifest and every v1 signature.
+    v1_chain_id: Option<String>,
 }
 
 // ── ClockConsensus ────────────────────────────────────────────────────────────
@@ -163,6 +165,7 @@ impl ClockConsensus {
                 registered_clocks: Vec::new(),
                 registered_clock_keys: BTreeMap::new(),
                 v1_activation_epoch: None,
+                v1_chain_id: None,
             })),
             sealed_tx,
             finalized_tx,
@@ -255,7 +258,7 @@ impl ClockConsensus {
             }
         };
 
-        let v1_key = {
+        let v1_authority = {
             let inner = self.inner.lock().unwrap();
             if inner.v1_active(parsed.epoch_number) {
                 // v1 admits only the current epoch (or the immediately next epoch
@@ -276,7 +279,13 @@ impl ClockConsensus {
                     return;
                 }
                 match inner.registered_clock_keys.get(&parsed.node_id) {
-                    Some(key) => Some(key.clone()),
+                    Some(key) => match inner.v1_chain_id.as_ref() {
+                        Some(chain_id) => Some((key.clone(), chain_id.clone())),
+                        None => {
+                            warn!("[clock] rejected v1 seal — activation has no governed chain id");
+                            return;
+                        }
+                    },
                     None => {
                         warn!("[clock] rejected v1 seal from {} — not in frozen registry", parsed.node_id);
                         return;
@@ -287,8 +296,8 @@ impl ClockConsensus {
             }
         };
 
-        let is_v1 = v1_key.is_some();
-        if let Some(key) = v1_key {
+        let is_v1 = v1_authority.is_some();
+        if let Some((key, chain_id)) = v1_authority {
             let sig = match parsed.signature.as_deref() {
                 Some(sig) => sig,
                 None => {
@@ -296,7 +305,7 @@ impl ClockConsensus {
                     return;
                 }
             };
-            if !verify_seal_signature(&parsed, &key, sig) {
+            if !verify_v1_seal_signature(&parsed, &chain_id, &key, sig) {
                 warn!("[clock] rejected v1 seal from {} — registry signature mismatch", parsed.node_id);
                 return;
             }
@@ -427,9 +436,13 @@ impl ClockConsensus {
         inner.registered_clock_keys = keys;
     }
 
-    /// Configure dormant v1 activation. `None` (the default) is legacy-only.
-    pub fn set_v1_activation_epoch(&self, epoch: Option<u64>) {
-        self.inner.lock().unwrap().v1_activation_epoch = epoch;
+    /// Install an already-governed activation for offline gate execution.  This
+    /// method does not validate governance; production integration must call it
+    /// only after `ScheduledActivation` and complete readiness are verified.
+    pub(crate) fn install_v1_activation_for_gate(&self, chain_id: String, epoch: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.v1_chain_id = Some(chain_id);
+        inner.v1_activation_epoch = Some(epoch);
     }
 
     /// Return the current registered clock node list (for API/diagnostics).
@@ -940,6 +953,10 @@ fn is_digest_hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn is_zero_version(version: &u8) -> bool {
+    *version == 0
+}
+
 // ── Seal signature verification ───────────────────────────────────────────────
 
 /// Verify an ed25519 seal signature over the canonical message
@@ -984,6 +1001,51 @@ fn verify_seal_signature(seal: &EpochSeal, pubkey_hex: &str, sig_hex: &str) -> b
         seal.epoch_number, &seal.seal_hash, &seal.node_id, seal.timestamp,
         pubkey_hex, sig_hex,
     )
+}
+
+fn verify_v1_seal_signature(
+    seal: &EpochSeal,
+    chain_id: &str,
+    pubkey_hex: &str,
+    sig_hex: &str,
+) -> bool {
+    use ed25519_dalek::{Verifier, VerifyingKey};
+    let digest: [u8; 32] = match hex::decode(&seal.seal_hash)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+    {
+        Some(value) => value,
+        None => return false,
+    };
+    let message = match crate::epoch_commitment::signing_message_v1(
+        chain_id,
+        seal.epoch_number,
+        digest,
+    ) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let public_key: [u8; 32] = match hex::decode(pubkey_hex)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+    {
+        Some(value) => value,
+        None => return false,
+    };
+    let signature: [u8; 64] = match hex::decode(sig_hex)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+    {
+        Some(value) => value,
+        None => return false,
+    };
+    let verifying_key = match VerifyingKey::from_bytes(&public_key) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    verifying_key
+        .verify(&message, &ed25519_dalek::Signature::from_bytes(&signature))
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -1059,13 +1121,18 @@ mod certificate_v1_tests {
 
     fn signed_v1(node: &str, epoch: u64, digest: &str, sk: &SigningKey) -> serde_json::Value {
         let timestamp = 1_000;
-        let msg = format!("seal:{}:{}:{}:{}", epoch, digest, node, timestamp);
+        let digest_bytes: [u8; 32] = hex::decode(digest).unwrap().try_into().unwrap();
+        let msg = crate::epoch_commitment::signing_message_v1(
+            "hone-testnet",
+            epoch,
+            digest_bytes,
+        ).unwrap();
         serde_json::json!({
             "epoch_number": epoch,
             "node_id": node,
             "timestamp": timestamp,
             "seal_hash": digest,
-            "signature": hex::encode(sk.sign(msg.as_bytes()).to_bytes()),
+            "signature": hex::encode(sk.sign(&msg).to_bytes()),
             // An attacker-controlled wire key must not replace the registry key.
             "pubkey": hex::encode([99u8; 32]),
             "protocol_version": 1,
@@ -1078,7 +1145,7 @@ mod certificate_v1_tests {
         let (public, secret) = keys();
         consensus.set_current_epoch(10);
         consensus.set_registered_clock_keys(public);
-        consensus.set_v1_activation_epoch(Some(10));
+        consensus.install_v1_activation_for_gate("hone-testnet".into(), 10);
         (consensus, secret)
     }
 
@@ -1091,6 +1158,24 @@ mod certificate_v1_tests {
         assert!(consensus.get_epoch_state(10).is_none());
         consensus.receive_seal(signed_v1("a", 10, &digest, &secret["a"]));
         assert_eq!(consensus.get_epoch_state(10).unwrap()["seal_count"], 1);
+    }
+
+    #[test]
+    fn v1_signature_is_bound_to_governed_chain_id() {
+        let (consensus, secret) = active();
+        let digest = "19".repeat(32);
+        let digest_bytes: [u8; 32] = hex::decode(&digest).unwrap().try_into().unwrap();
+        let wrong_message = crate::epoch_commitment::signing_message_v1(
+            "another-chain",
+            10,
+            digest_bytes,
+        ).unwrap();
+        let mut seal = signed_v1("a", 10, &digest, &secret["a"]);
+        seal["signature"] = serde_json::Value::String(hex::encode(
+            secret["a"].sign(&wrong_message).to_bytes(),
+        ));
+        consensus.receive_seal(seal);
+        assert!(consensus.get_epoch_state(10).is_none());
     }
 
     #[test]
@@ -1119,6 +1204,7 @@ mod certificate_v1_tests {
     #[test]
     fn v1_finalizes_only_signers_of_quorum_digest() {
         let (consensus, secret) = active();
+        let mut events = consensus.subscribe();
         let winning = "41".repeat(32);
         let losing = "42".repeat(32);
         consensus.receive_seal(signed_v1("a", 10, &winning, &secret["a"]));
@@ -1127,7 +1213,8 @@ mod certificate_v1_tests {
         consensus.resolve_epoch(10);
         let state = consensus.get_epoch_state(10).unwrap();
         assert!(state["resolved"].as_bool().unwrap());
-        assert_eq!(state["winner"]["seal_hash"], winning);
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.winner.unwrap().seal_hash, winning);
     }
 
     #[test]
@@ -1158,5 +1245,8 @@ mod certificate_v1_tests {
         })).unwrap();
         assert_eq!(seal.protocol_version, 0);
         assert!(seal.commitment_digest.is_none());
+        let encoded = serde_json::to_value(&seal).unwrap();
+        assert!(encoded.get("protocol_version").is_none());
+        assert!(encoded.get("commitment_digest").is_none());
     }
 }
