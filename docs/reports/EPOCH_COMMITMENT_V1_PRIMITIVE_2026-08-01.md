@@ -18,16 +18,18 @@ There is no clock integration, vote handling, certificate persistence, activatio
 
 ## Metadata review
 
-V1 includes only:
-
-- prefixes `chain_param:`, `clock_reg:`, `epoch_validators:`, `nonce:`;
-- exact keys `genesis_first_sealed_epoch`, `genesis_gap_counted`, `genesis_gap_recycled`, and `supply:recycled_cumulative`.
+V1 includes the explicitly enumerated consensus families in
+`CONSENSUS_META_PREFIXES_V1` and exact keys in `CONSENSUS_META_KEYS_V1`.
+The exhaustive source classification and remaining blockers are recorded in
+`CF_META_CLASSIFICATION_AND_TREASURY_AUDIT_2026-08-01.md`.
 
 The schema is fail-closed: a new metadata family is excluded until reviewed and added in a protocol version. This prevents CF_META from accidentally binding machine-local state.
 
 Explicitly excluded local or secret-bearing examples include `monitor:`, `clock_uptime:`, `last_seal_ts`, `matrix:`, `tor:`, `i2p:`, `api_key:` and caches/peer observations. The test suite locks representative exclusions.
 
-This allowlist does not claim that all application state presently stored in CF_META has been classified. Before activation, owners of every state-transitioning subsystem must classify their families as core consensus state, derived/rebuildable state, or local state. Unknown consensus-bearing families require either inclusion in a later commitment schema or relocation to a dedicated column family.
+The audit classified every statically identifiable family, but dynamically
+constructed keys still require a typed registry or CI enforcement. Several
+mixed-trust transitions remain activation blockers.
 
 ## Gate obligations
 

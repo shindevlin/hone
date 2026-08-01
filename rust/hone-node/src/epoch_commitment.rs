@@ -24,11 +24,141 @@ const ENTRY_NODE_DOMAIN: &[u8] = b"HONE:ORDERED-ENTRY-NODE:V1";
 /// local transport/session keys (`monitor:`, `matrix:`, `tor:`, `i2p:`), caches,
 /// peer observations, `last_seal_ts`, and `clock_uptime:` must never enter a
 /// consensus digest merely because they happen to share CF_META.
-pub const CONSENSUS_META_PREFIXES_V1: &[&str] =
-    &["chain_param:", "clock_reg:", "epoch_validators:", "nonce:"];
+pub const CONSENSUS_META_PREFIXES_V1: &[&str] = &[
+    // Base transaction validation and lifecycle.
+    "alive:",
+    "nonce:",
+    "unbonding:",
+    "pending_transfer:",
+    "spam_gate:",
+    "token_approval:",
+    "api_key:",
+    "account_api_key:",
+    // Clock, governance, epoch evidence and activation parameters.
+    "chain_param:",
+    "pending_param:",
+    "clock_reg:",
+    "epoch_validators:",
+    "epoch_node_seal:",
+    "epoch_seal_hash:",
+    "epoch_finalized_done:",
+    "epoch_entropy:",
+    "fork_evidence:",
+    "governance:",
+    // Reward eligibility and deterministic epoch observations.
+    "mine:",
+    "storage_beat:",
+    "service_beat:",
+    "mempool_beat:",
+    "mempool_op:",
+    "sensor_commit:",
+    "infer_job:",
+    "infer_bid:",
+    "infer_votes:",
+    "infer_verify:",
+    "verify_claim:",
+    "verifier_rep:",
+    "fee_flow:",
+    "prune_ready:",
+    "ema_critical_mass:",
+    "layer_a:",
+    "node_rep:",
+    "coverage_report:",
+    "coverage_reporter_count:",
+    "coverage_cell:",
+    "testnet_op:",
+    // Entry-applied ownership, authorization and economic state.
+    "external_signer:",
+    "external_signer_nonce:",
+    "external_signer_spent:",
+    "device_claim:",
+    "delegation:",
+    "yield_config:",
+    "yield_stake:",
+    "role_opt:",
+    "role_stake:",
+    "wallet_family:",
+    "wallet_addr:",
+    "hw_claim:",
+    "hw_account:",
+    "sensor:",
+    "gateway:",
+    "sensor_devkey:",
+    // Entry-applied protocol/application state delegated from Chain::apply_entry.
+    "runtime:",
+    "runtime_host:",
+    "runtime_job:",
+    "runtime_lease:",
+    "runtime_attest:",
+    "runtime_challenge:",
+    "runtime_slash:",
+    "linkgit:",
+    "tracker_sighting:",
+    "tracker_claim:",
+    "tracker_route:",
+    "tracker_sub_escrow:",
+    "tracker_lost_escrow:",
+    "tracker_found_report:",
+    "project:",
+    "project_task:",
+    "oracle_feed:",
+    "oracle_price:",
+    "oracle_rep:",
+    "session_listing:",
+    "agent_session:",
+    "vrf_round:",
+    "vrf:",
+    "ensemble_job:",
+    "slash:",
+    "clock_stake:",
+    "dbl_slash:",
+    "bridge_fund:",
+    "bridge_fund_tx:",
+    "bridge_wrap:",
+    "bridge_unlock:",
+    "unwrap:",
+    "agent_registry:",
+    "agent_credit:",
+    "agent_task:",
+    "agent_task_bid:",
+    "ton_activation_intent:",
+    "phone_proofs:",
+    "phone_last_reward:",
+    "phone_work_used:",
+    "auction:",
+    "name_auction_active:",
+    "name_owner:",
+    "account_name:",
+    "freeport_owner:",
+    "private_auth_group:",
+    "private_auth_approval:",
+    "memory:",
+    "amber_pill:",
+    "amber_pill_id:",
+    "phone_store_proof_used:",
+    "phone_store_stats:",
+    "finetune_escrow:",
+    "finetune_job:",
+    "computer_use_escrow:",
+    "computer_use_job:",
+    "blob_proof_used:",
+    "blob_serve_bw:",
+    "blob_serve_stats:",
+    "snapshot:",
+    "contract:",
+    "wasm:",
+    "system_contract:",
+    "hive_replica_commit:",
+    "hive_replica_rewarded:",
+    "sci_result:",
+    "cc_finality:",
+];
 
 /// Exact foundational keys which are consensus state but have no key family.
 pub const CONSENSUS_META_KEYS_V1: &[&str] = &[
+    "current_epoch",
+    "active_verifier_count",
+    "bridge_unlock_queue",
     "genesis_first_sealed_epoch",
     "genesis_gap_counted",
     "genesis_gap_recycled",
@@ -171,6 +301,7 @@ impl Store {
             .commitment_entries(CF_META)
             .into_iter()
             .filter(|(key, _)| is_consensus_meta_key_v1(key))
+            .map(|(key, value)| (key, canonical_json_bytes(&value).unwrap_or(value)))
             .collect::<Vec<_>>();
 
         let recycled_cumulative = self
@@ -419,6 +550,11 @@ mod tests {
             b"clock_reg:nebra",
             b"epoch_validators:42",
             b"nonce:alice",
+            b"api_key:on-chain-token",
+            b"runtime_job:job-1",
+            b"contract:system:key",
+            b"epoch_finalized_done:42",
+            b"layer_a:fast_ema",
             b"supply:recycled_cumulative",
         ] {
             assert!(
@@ -434,12 +570,37 @@ mod tests {
             b"matrix:session",
             b"tor:private_key",
             b"i2p:peers",
-            b"api_key:secret-token",
+            b"node:server_pubkey",
+            b"sensor_net:phone-1",
+            b"infer_output:job-1",
+            b"txglobal:000000000000002a:hash",
         ] {
             assert!(
                 !is_consensus_meta_key_v1(key),
                 "included local key: {:?}",
                 key
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_schema_has_no_duplicate_or_overlapping_exact_rules() {
+        let prefix_set = CONSENSUS_META_PREFIXES_V1
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let key_set = CONSENSUS_META_KEYS_V1
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(prefix_set.len(), CONSENSUS_META_PREFIXES_V1.len());
+        assert_eq!(key_set.len(), CONSENSUS_META_KEYS_V1.len());
+        for exact in CONSENSUS_META_KEYS_V1 {
+            assert!(
+                !CONSENSUS_META_PREFIXES_V1
+                    .iter()
+                    .any(|prefix| exact.starts_with(prefix)),
+                "exact key is already covered by a prefix: {exact}"
             );
         }
     }
@@ -451,6 +612,26 @@ mod tests {
         assert_eq!(
             canonical_json_bytes(left).unwrap(),
             canonical_json_bytes(right).unwrap()
+        );
+    }
+
+    #[test]
+    fn metadata_json_object_insertion_order_is_canonical() {
+        let left_dir = tempdir().unwrap();
+        let right_dir = tempdir().unwrap();
+        let left = Store::open(left_dir.path()).unwrap();
+        let right = Store::open(right_dir.path()).unwrap();
+        left.state_set("chain_param:test", br#"{"b":2,"a":{"y":1,"x":0}}"#)
+            .unwrap();
+        right
+            .state_set("chain_param:test", br#"{"a":{"x":0,"y":1},"b":2}"#)
+            .unwrap();
+        assert_eq!(
+            left.epoch_store_roots_v1().unwrap().consensus_metadata_root,
+            right
+                .epoch_store_roots_v1()
+                .unwrap()
+                .consensus_metadata_root
         );
     }
 
