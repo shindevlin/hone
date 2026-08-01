@@ -65,10 +65,18 @@ pub struct ToolCall {
 
 fn session_key(session_id: &str) -> String { format!("agent_session:{}", session_id) }
 
-pub fn apply_open(chain: &Chain, entry: &LedgerEntry, server_pubkey: &str) -> Result<()> {
+pub fn apply_open(chain: &Chain, entry: &LedgerEntry, legacy_server_pubkey: &str) -> Result<()> {
     let LedgerEntry::AgentSessionOpen {
-        session_id, client, client_pubkey, model, fee_escrow, epoch, system_prompt, ..
+        session_id, client, client_pubkey, server_pubkey, model, fee_escrow, epoch,
+        system_prompt, ..
     } = entry else { bail!("wrong entry type") };
+
+    if let Some(key) = server_pubkey.as_deref() {
+        let decoded = hex::decode(key)
+            .map_err(|_| anyhow::anyhow!("server_pubkey must be hex"))?;
+        anyhow::ensure!(decoded.len() == 32, "server_pubkey must be 32 bytes");
+    }
+    let server_pubkey = server_pubkey.as_deref().unwrap_or(legacy_server_pubkey);
 
     if chain.store.state_get(&session_key(session_id)).is_some() {
         bail!("session '{}' already exists", session_id);
@@ -219,5 +227,56 @@ pub fn sweep_expired(chain: &Chain, epoch: u64) {
         session.fee_escrow = 0;
         let _ = chain.store.state_set(&key, &serde_json::to_vec(&session).unwrap_or_default());
         warn!("[agent-session] '{}' expired at epoch {}", session.session_id, epoch);
+    }
+}
+
+#[cfg(test)]
+mod canonical_server_key_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn chain(prefix: &str) -> (Chain, TempDir) {
+        let dir = tempfile::Builder::new().prefix(prefix).tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path()).unwrap();
+        (Chain::new(store, "test-node".into(), "hone-testnet".into()), dir)
+    }
+
+    fn entry(server_pubkey: Option<String>) -> LedgerEntry {
+        LedgerEntry::AgentSessionOpen {
+            session_id: "session-1".into(),
+            client: "alice".into(),
+            client_pubkey: "22".repeat(32),
+            server_pubkey,
+            model: "fixture".into(),
+            fee_escrow: 0,
+            epoch: 10,
+            nonce: 1,
+            signed_by: "alice".into(),
+            system_prompt: None,
+            signature: None,
+        }
+    }
+
+    #[test]
+    fn carried_server_key_ignores_divergent_local_startup_keys() {
+        let (left, _left_dir) = chain("hone_agent_session_left_");
+        let (right, _right_dir) = chain("hone_agent_session_right_");
+        left.store.state_set("node:server_pubkey", "aa".repeat(32).as_bytes()).unwrap();
+        right.store.state_set("node:server_pubkey", "bb".repeat(32).as_bytes()).unwrap();
+        let open = entry(Some("11".repeat(32)));
+        left.apply_entry(&open).unwrap();
+        right.apply_entry(&open).unwrap();
+        assert_eq!(
+            left.store.state_get("agent_session:session-1"),
+            right.store.state_get("agent_session:session-1")
+        );
+    }
+
+    #[test]
+    fn activation_rejects_missing_carried_key_even_via_direct_apply() {
+        let (chain, _dir) = chain("hone_agent_session_gate_");
+        chain.store.state_set("chain_param:agent_session_canonical_key_epoch", b"10").unwrap();
+        assert!(chain.apply_entry(&entry(None)).is_err());
+        assert!(chain.store.state_get("agent_session:session-1").is_none());
     }
 }

@@ -10251,6 +10251,8 @@ struct AgentSessionOpenRequest {
     client: String,
     model: String,
     client_pubkey: String,
+    #[serde(default)]
+    server_pubkey: Option<String>,
     fee_escrow: u64,
     #[serde(default)]
     system_prompt: Option<String>,
@@ -10270,6 +10272,7 @@ async fn post_agent_session_open(
         client: body.client.clone(),
         model: body.model,
         client_pubkey: body.client_pubkey,
+        server_pubkey: body.server_pubkey,
         fee_escrow: body.fee_escrow,
         system_prompt: body.system_prompt,
         epoch,

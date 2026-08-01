@@ -2279,6 +2279,11 @@ pub enum LedgerEntry {
         session_id: String,
         client: AccountId,
         client_pubkey: String,
+        /// Public encryption key selected for the serving node. V1 activation
+        /// requires this value to be carried by—and signed into—the entry so
+        /// every replica applies identical session state.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_pubkey: Option<String>,
         model: String,
         fee_escrow: Hunits,
         epoch: Epoch,

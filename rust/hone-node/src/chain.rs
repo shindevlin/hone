@@ -3461,12 +3461,27 @@ impl Chain {
             LedgerEntry::SessionListingCancel { .. } => {
                 crate::session_market::apply_cancel(self, entry)?;
             }
-            LedgerEntry::AgentSessionOpen { .. } => {
-                // server_pubkey is stored in CF_META at node startup.
-                let server_pubkey = self.store.state_get("node:server_pubkey")
-                    .and_then(|b| String::from_utf8(b).ok())
-                    .unwrap_or_default();
-                crate::agent_session::apply_open(self, entry, &server_pubkey)?;
+            LedgerEntry::AgentSessionOpen { server_pubkey, epoch, .. } => {
+                let canonical_key_epoch = self.store
+                    .state_get("chain_param:agent_session_canonical_key_epoch")
+                    .and_then(|raw| String::from_utf8(raw).ok())
+                    .and_then(|text| text.trim().parse::<u64>().ok());
+                if canonical_key_epoch.is_some_and(|activation| *epoch >= activation) {
+                    anyhow::ensure!(
+                        server_pubkey.is_some(),
+                        "canonical server_pubkey required after activation"
+                    );
+                }
+                // Pre-activation compatibility only. Post-activation the signed
+                // entry value always wins and local startup state is ignored.
+                let legacy_server_pubkey = if server_pubkey.is_none() {
+                    self.store.state_get("node:server_pubkey")
+                        .and_then(|b| String::from_utf8(b).ok())
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                crate::agent_session::apply_open(self, entry, &legacy_server_pubkey)?;
             }
             LedgerEntry::AgentSessionClose { .. } => {
                 crate::agent_session::apply_close(self, entry)?;

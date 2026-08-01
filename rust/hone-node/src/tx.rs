@@ -1715,10 +1715,22 @@ pub fn validate_and_apply(
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, seller);
         }
-        LedgerEntry::AgentSessionOpen { client, nonce, signed_by, .. } => {
+        LedgerEntry::AgentSessionOpen { client, server_pubkey, epoch, nonce, signed_by, .. } => {
             let _guard = chain.write_lock.lock();
+            anyhow::ensure!(signed_by == client, "AgentSessionOpen signer must be the client");
             require_key(chain, signed_by)?;
             check_nonce(chain, client, *nonce)?;
+            let canonical_key_epoch = chain.store
+                .state_get("chain_param:agent_session_canonical_key_epoch")
+                .and_then(|raw| String::from_utf8(raw).ok())
+                .and_then(|text| text.trim().parse::<u64>().ok());
+            if canonical_key_epoch.is_some_and(|activation| *epoch >= activation) {
+                let key = server_pubkey.as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("canonical server_pubkey required after activation"))?;
+                let decoded = hex::decode(key)
+                    .map_err(|_| anyhow::anyhow!("server_pubkey must be hex"))?;
+                anyhow::ensure!(decoded.len() == 32, "server_pubkey must be 32 bytes");
+            }
             check_signature(chain, signed_by, entry, sig_hex, "active")?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, client);
@@ -2826,6 +2838,35 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "body": body, "author": author, "signed_by": signed_by,
             }),
 
+        LedgerEntry::AgentSessionOpen {
+            session_id, client, client_pubkey, server_pubkey, model, fee_escrow,
+            epoch, nonce, signed_by, system_prompt, ..
+        } => {
+            if let Some(server_pubkey) = server_pubkey {
+                serde_json::json!({
+                    "chain_id": chain_id,
+                    "type": "AGENT_SESSION_OPEN_V1",
+                    "session_id": session_id,
+                    "client": client,
+                    "client_pubkey": client_pubkey,
+                    "server_pubkey": server_pubkey,
+                    "model": model,
+                    "fee_escrow": fee_escrow,
+                    "epoch": epoch,
+                    "nonce": nonce,
+                    "signed_by": signed_by,
+                    "system_prompt": system_prompt,
+                })
+            } else {
+                // Preserve the pre-activation signing bytes exactly. The optional
+                // field is skipped during serialization when absent.
+                serde_json::json!({
+                    "chain_id": chain_id,
+                    "entry": serde_json::to_string(entry)?,
+                })
+            }
+        },
+
         LedgerEntry::AccountUpdateKey { account, role, new_public_key, .. } =>
             serde_json::json!({
                 "chain_id": chain_id,
@@ -3070,6 +3111,42 @@ mod tests {
         let msg = canonical_signing_message(entry, "hone-testnet").unwrap();
         let sig = sk.sign(msg.as_bytes());
         hex::encode(sig.to_bytes())
+    }
+
+    fn agent_session_open(server_pubkey: Option<String>) -> LedgerEntry {
+        LedgerEntry::AgentSessionOpen {
+            session_id: "session-1".into(),
+            client: "alice".into(),
+            client_pubkey: "22".repeat(32),
+            server_pubkey,
+            model: "fixture".into(),
+            fee_escrow: 10,
+            epoch: 7,
+            nonce: 3,
+            signed_by: "alice".into(),
+            system_prompt: None,
+            signature: None,
+        }
+    }
+
+    #[test]
+    fn agent_session_legacy_signing_bytes_remain_the_fallback_shape() {
+        let entry = agent_session_open(None);
+        let expected = serde_json::to_string(&serde_json::json!({
+            "chain_id": "hone-testnet",
+            "entry": serde_json::to_string(&entry).unwrap(),
+        })).unwrap();
+        assert_eq!(canonical_signing_message(&entry, "hone-testnet").unwrap(), expected);
+    }
+
+    #[test]
+    fn agent_session_canonical_signing_binds_server_key() {
+        let left = agent_session_open(Some("11".repeat(32)));
+        let right = agent_session_open(Some("12".repeat(32)));
+        assert_ne!(
+            canonical_signing_message(&left, "hone-testnet").unwrap(),
+            canonical_signing_message(&right, "hone-testnet").unwrap()
+        );
     }
 
     // ── is_system_entry ───────────────────────────────────────────────────────
