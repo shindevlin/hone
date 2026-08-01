@@ -179,6 +179,29 @@ pub struct StoreRootsV1 {
     pub testnet_fund: u64,
 }
 
+impl StoreRootsV1 {
+    /// Aggregate root used in the v1 block header. It excludes the block hash,
+    /// so block construction and the outer epoch commitment are acyclic.
+    pub fn digest(&self) -> [u8; 32] {
+        let mut bytes = Vec::with_capacity(32 * 4 + 16 * 3 + 8 * 3);
+        for root in [
+            self.accounts_root,
+            self.balances_root,
+            self.stakes_root,
+            self.consensus_metadata_root,
+        ] {
+            bytes.extend_from_slice(&root);
+        }
+        bytes.extend_from_slice(&self.total_balances.to_be_bytes());
+        bytes.extend_from_slice(&self.total_stakes.to_be_bytes());
+        bytes.extend_from_slice(&self.recycle_fund.to_be_bytes());
+        bytes.extend_from_slice(&self.recycled_cumulative.to_be_bytes());
+        bytes.extend_from_slice(&self.treasury.to_be_bytes());
+        bytes.extend_from_slice(&self.testnet_fund.to_be_bytes());
+        hash_parts(b"HONE:STORE-ROOTS:V1", &[&bytes])
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EpochCommitmentV1 {
     pub chain_id: String,

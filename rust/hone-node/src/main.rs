@@ -41,6 +41,7 @@ mod api;
 mod chain;
 mod clock;
 mod epoch_commitment;
+mod epoch_producer_v1;
 mod config;
 mod contracts;
 mod discovery;
