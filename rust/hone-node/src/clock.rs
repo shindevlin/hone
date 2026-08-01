@@ -103,6 +103,9 @@ pub struct TruthStatus {
 
 struct EpochState {
     seals: Vec<EpochSeal>,
+    /// Signed conflicting v1 votes. Both are retained as objective evidence;
+    /// the equivocating identity is excluded from every digest bucket.
+    equivocations: Vec<(EpochSeal, EpochSeal)>,
     resolved: bool,
     winner: Option<EpochSeal>,
     deadline: Instant,
@@ -284,6 +287,7 @@ impl ClockConsensus {
             }
         };
 
+        let is_v1 = v1_key.is_some();
         if let Some(key) = v1_key {
             let sig = match parsed.signature.as_deref() {
                 Some(sig) => sig,
@@ -322,6 +326,7 @@ impl ClockConsensus {
                 .entry(epoch)
                 .or_insert_with(|| EpochState {
                     seals: Vec::new(),
+                    equivocations: Vec::new(),
                     resolved: false,
                     winner: None,
                     deadline: Instant::now() + Duration::from_millis(SEAL_COLLECT_MS),
@@ -332,7 +337,20 @@ impl ClockConsensus {
                 return;
             }
 
-            if !state.seals.iter().any(|s| s.node_id == parsed.node_id) {
+            if is_v1 {
+                if state.equivocations.iter().any(|(a, _)| a.node_id == parsed.node_id) {
+                    return;
+                }
+                if let Some(index) = state.seals.iter().position(|s| s.node_id == parsed.node_id) {
+                    if state.seals[index].seal_hash != parsed.seal_hash {
+                        let first = state.seals.remove(index);
+                        warn!("[clock] excluded v1 equivocator {} at epoch {}", parsed.node_id, epoch);
+                        state.equivocations.push((first, parsed));
+                    }
+                    return;
+                }
+                state.seals.push(parsed);
+            } else if !state.seals.iter().any(|s| s.node_id == parsed.node_id) {
                 state.seals.push(parsed);
             }
         }
@@ -387,6 +405,7 @@ impl ClockConsensus {
         let mut inner = self.inner.lock().unwrap();
         inner.epoch_states.entry(epoch).or_insert_with(|| EpochState {
             seals: Vec::new(),
+            equivocations: Vec::new(),
             resolved: false,
             winner: None,
             deadline: Instant::now() + Duration::from_millis(SEAL_COLLECT_MS),
@@ -476,6 +495,7 @@ impl ClockConsensus {
                 "epoch": epoch,
                 "resolved": s.resolved,
                 "seal_count": s.seals.len(),
+                "equivocation_count": s.equivocations.len(),
                 "winner": s.winner,
             })
         })
@@ -917,7 +937,7 @@ impl Inner {
 }
 
 fn is_digest_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 // ── Seal signature verification ───────────────────────────────────────────────
@@ -1108,6 +1128,26 @@ mod certificate_v1_tests {
         let state = consensus.get_epoch_state(10).unwrap();
         assert!(state["resolved"].as_bool().unwrap());
         assert_eq!(state["winner"]["seal_hash"], winning);
+    }
+
+    #[test]
+    fn v1_equivocator_is_excluded_independent_of_arrival_order() {
+        let (consensus, secret) = active();
+        let left = "51".repeat(32);
+        let right = "52".repeat(32);
+        consensus.receive_seal(signed_v1("a", 10, &left, &secret["a"]));
+        consensus.receive_seal(signed_v1("a", 10, &right, &secret["a"]));
+        let state = consensus.get_epoch_state(10).unwrap();
+        assert_eq!(state["seal_count"], 0);
+        assert_eq!(state["equivocation_count"], 1);
+    }
+
+    #[test]
+    fn v1_digest_encoding_is_canonical_lowercase() {
+        let (consensus, secret) = active();
+        let uppercase = "AB".repeat(32);
+        consensus.receive_seal(signed_v1("a", 10, &uppercase, &secret["a"]));
+        assert!(consensus.get_epoch_state(10).is_none());
     }
 
     #[test]
