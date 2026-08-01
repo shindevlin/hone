@@ -8440,8 +8440,27 @@ pub(crate) fn sealed_inference_stream_receipt_matches(
             && r["amount"].as_u64() == Some(1_000)
             && r["treasury"].as_str() == Some(hone_types::TREASURY_ACCOUNT)
             && receipt_epoch >= activation_epoch
-            && chain.store.has_block(receipt_epoch)
+            && inference_stream_epoch_is_final(chain, receipt_epoch)
     }).unwrap_or(false)
+}
+
+fn inference_stream_epoch_is_final(chain: &Chain, epoch: u64) -> bool {
+    let v1_activation = match chain.store.state_get("chain_param:finality_v1_activation_epoch") {
+        None => 0,
+        Some(bytes) => match String::from_utf8(bytes).ok()
+            .and_then(|text| text.parse::<u64>().ok())
+        {
+            Some(value) => value,
+            None => return false,
+        },
+    };
+    if v1_activation > 0 && epoch >= v1_activation {
+        return chain.store.has_verified_v1_finality(epoch);
+    }
+    chain.store.get_epoch_meta(epoch).ok().flatten()
+        .map(|meta| meta["finalized"].as_bool() == Some(true)
+            && meta["quorum"].as_u64().unwrap_or(0) >= 2)
+        .unwrap_or(false)
 }
 
 async fn post_inference_stream(
@@ -8496,7 +8515,7 @@ async fn post_inference_stream(
         );
         if !matches {
             let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(1);
-            let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"matching sealed inference purchase required\"}")));
+            let _ = tx.try_send(Ok(Event::default().data("{\"error\":\"purchase pending or non-final\"}")));
             return Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
                 .keep_alive(KeepAlive::default()).into_response();
         }

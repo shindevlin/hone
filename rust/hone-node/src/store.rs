@@ -137,6 +137,51 @@ impl Store {
         None
     }
 
+    /// Verify the persisted V1 finality facts for `epoch`. Mere key existence is
+    /// insufficient: the outcome must bind the exact block and certificate.
+    pub fn has_verified_v1_finality(&self, epoch: u64) -> bool {
+        const DOMAIN: &[u8] = b"HONE:FINALIZED-OUTCOME:V1";
+        let Some(finality) = self.db.cf_handle(CF_FINALITY) else { return false };
+        let cert_key = [b"cert-v1:".as_slice(), &epoch.to_be_bytes()].concat();
+        let outcome_key = [b"outcome-v1:".as_slice(), &epoch.to_be_bytes()].concat();
+        let Ok(Some(block)) = self.read_block(epoch) else { return false };
+        let Ok(Some(certificate)) = self.db.get_cf(&finality, cert_key) else { return false };
+        let Ok(Some(outcome)) = self.db.get_cf(&finality, outcome_key) else { return false };
+        if certificate.is_empty() || outcome.len() != DOMAIN.len() + 1 + 8 + 96
+            || !outcome.starts_with(DOMAIN)
+        {
+            return false;
+        }
+        let mut offset = DOMAIN.len();
+        if outcome[offset] != 1 { return false; }
+        offset += 1;
+        let Ok(marker_epoch) = <[u8; 8]>::try_from(&outcome[offset..offset + 8]) else { return false };
+        offset += 8;
+        if u64::from_be_bytes(marker_epoch) != epoch { return false; }
+        let block_hash: [u8; 32] = Sha256::digest(&block).into();
+        if outcome[offset..offset + 32] != block_hash { return false; }
+        offset += 32;
+        let certificate_hash: [u8; 32] = Sha256::digest(&certificate).into();
+        outcome[offset..offset + 32] == certificate_hash
+    }
+
+    #[cfg(test)]
+    pub(crate) fn write_v1_finality_fixture(
+        &self,
+        epoch: u64,
+        certificate: &[u8],
+        outcome: &[u8],
+    ) -> Result<()> {
+        let finality = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        let mut batch = WriteBatch::default();
+        batch.put_cf(&finality,
+            [b"cert-v1:".as_slice(), &epoch.to_be_bytes()].concat(), certificate);
+        batch.put_cf(&finality,
+            [b"outcome-v1:".as_slice(), &epoch.to_be_bytes()].concat(), outcome);
+        self.db.write(batch)?;
+        Ok(())
+    }
+
     // ── Accounts ─────────────────────────────────────────────────────────────
 
     pub fn get_account(&self, account_id: &str) -> Result<Option<serde_json::Value>> {

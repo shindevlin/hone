@@ -3191,13 +3191,18 @@ mod tests {
 
     #[test]
     fn inference_stream_receipt_and_replay_guard_survive_restart() {
+        use sha2::{Digest as _, Sha256};
         let dir = tempfile::Builder::new().prefix("hone_stream_restart_").tempdir().unwrap();
+        let prompt = "restart prompt";
+        let prompt_hash = hex::encode(Sha256::digest(prompt.as_bytes()));
         let entry = {
             let chain = Chain::new(crate::store::Store::open(dir.path()).unwrap(),
                 "test-node".into(), "hone-testnet".into());
             let key = setup_stream_account(&chain);
-            let entry = stream_purchase(&key, "request-4", &"de".repeat(32), "model-a", 0);
+            let entry = stream_purchase(&key, "request-4", &prompt_hash, "model-a", 0);
             chain.apply_entry(&entry).unwrap();
+            chain.store.write_block(1, b"sealed-fixture").unwrap();
+            chain.store.set_epoch_meta(1, &serde_json::json!({ "finalized": true, "quorum": 2 })).unwrap();
             entry
         };
         let reopened = Chain::new(crate::store::Store::open(dir.path()).unwrap(),
@@ -3206,6 +3211,8 @@ mod tests {
         assert!(reopened.apply_entry(&entry).is_err());
         assert_eq!(reopened.get_balance("alice", NATIVE_TOKEN), 9_000);
         assert_eq!(reopened.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN), 1_000);
+        assert!(crate::api::sealed_inference_stream_receipt_matches(
+            &reopened, 1, "request-4", "alice", prompt, "model-a"));
     }
 
     #[test]
@@ -3245,12 +3252,43 @@ mod tests {
         assert!(!crate::api::sealed_inference_stream_receipt_matches(
             &chain, 1, "request-api", "alice", prompt, "model-a"));
         chain.store.write_block(1, b"sealed-fixture").unwrap();
+        assert!(!crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-api", "alice", prompt, "model-a"));
+        chain.store.set_epoch_meta(1, &serde_json::json!({ "finalized": true, "quorum": 2 })).unwrap();
         assert!(crate::api::sealed_inference_stream_receipt_matches(
             &chain, 1, "request-api", "alice", prompt, "model-a"));
         assert!(!crate::api::sealed_inference_stream_receipt_matches(
             &chain, 1, "request-api", "alice", "mutated prompt", "model-a"));
         assert!(!crate::api::sealed_inference_stream_receipt_matches(
             &chain, 1, "request-api", "alice", prompt, "model-b"));
+    }
+
+    #[test]
+    fn inference_stream_v1_epoch_requires_bound_certificate_and_outcome() {
+        use sha2::{Digest as _, Sha256};
+        let (chain, _dir) = make_chain();
+        let key = setup_stream_account(&chain);
+        chain.store.state_set("chain_param:finality_v1_activation_epoch", b"1").unwrap();
+        let prompt = "v1 prompt";
+        let prompt_hash = hex::encode(Sha256::digest(prompt.as_bytes()));
+        let entry = stream_purchase(&key, "request-v1", &prompt_hash, "model-v1", 0);
+        chain.apply_entry(&entry).unwrap();
+        let block = b"v1-block";
+        chain.store.write_block(1, block).unwrap();
+        chain.store.set_epoch_meta(1, &serde_json::json!({ "finalized": true, "quorum": 2 })).unwrap();
+        assert!(!crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-v1", "alice", prompt, "model-v1"));
+
+        let certificate = b"verified-v1-certificate";
+        let mut outcome = b"HONE:FINALIZED-OUTCOME:V1".to_vec();
+        outcome.push(1);
+        outcome.extend_from_slice(&1u64.to_be_bytes());
+        outcome.extend_from_slice(&Sha256::digest(block));
+        outcome.extend_from_slice(&Sha256::digest(certificate));
+        outcome.extend_from_slice(&[9u8; 32]);
+        chain.store.write_v1_finality_fixture(1, certificate, &outcome).unwrap();
+        assert!(crate::api::sealed_inference_stream_receipt_matches(
+            &chain, 1, "request-v1", "alice", prompt, "model-v1"));
     }
 
     // ── is_system_entry ───────────────────────────────────────────────────────

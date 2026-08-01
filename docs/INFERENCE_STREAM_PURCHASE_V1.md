@@ -31,8 +31,12 @@ ID is rejected, including after restart. The transfer conserves native supply.
 
 The streaming API requires a receipt matching bearer account, request ID,
 prompt hash, model, amount, activation epoch, and canonical treasury. It also
-requires the block for the receipt epoch to exist, preventing an applied but
-not-yet-sealed receipt from authorizing service.
+requires an explicit finality fact. A block by itself is only inclusion and does
+not authorize service. Before Finality V1, the canonical epoch metadata must
+record `finalized=true` with quorum at least two. At/after the Finality V1
+activation epoch, legacy metadata is insufficient: the namespaced certificate
+and outcome marker must exist and the outcome must bind the exact persisted
+block and certificate hashes.
 
 Serving is deliberately idempotent. Recording “served once” as a local HTTP
 mutation would diverge between nodes and restarts and would let a failed stream
@@ -56,4 +60,7 @@ used or changed by this branch.
 Focused tests cover native-supply conservation, canonical treasury receipt,
 atomic nonce/settlement, exact replay, signed-field mutation, forged direct
 apply, restart persistence, gate-OFF behavior, and a locked canonical signing
-vector. Local compilation is evidence only and is not a deployable artifact.
+vector. They also prove included-but-nonfinal requests are refused, legacy
+quorum finality permits service, restart preserves authorization, and a V1 epoch
+cannot use legacy finality in place of its bound certificate/outcome. Local
+compilation is evidence only and is not a deployable artifact.
