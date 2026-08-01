@@ -40,6 +40,7 @@ state machine, block production, contract execution, and HTTP API.
 mod api;
 mod chain;
 mod clock;
+mod epoch_commitment;
 mod config;
 mod contracts;
 mod discovery;
