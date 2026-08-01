@@ -2009,9 +2009,12 @@ async fn get_supply(State(s): State<AppState>) -> Json<serde_json::Value> {
         hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN) as u128;
     let treasury = s.chain.store.get_balance(
         hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN) as u128;
+    // Read-only transition diagnostic. Never move or combine these balances here.
+    let legacy_treasury = s.chain.store.get_balance(
+        "treasury", hone_types::NATIVE_TOKEN) as u128;
     let testnet = s.chain.store.get_balance(
         hone_types::TESTNET_FUND_ACCOUNT, hone_types::NATIVE_TOKEN) as u128;
-    let reserves = recycle + treasury + testnet;
+    let reserves = recycle + treasury + legacy_treasury + testnet;
     // Circulating excludes stake: staked hunits exist and are issued, but they are
     // bonded, not spendable. Reported separately rather than folded into either side.
     let circulating = balances.saturating_sub(reserves);
@@ -2088,7 +2091,8 @@ async fn get_supply(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "token": hone_types::NATIVE_TOKEN,
 
-        // 42,000,000 HONE, decomposed. These six add to the cap, always.
+        // 42,000,000 HONE, decomposed. Reserve aliases are shown separately so
+        // transition funds are not mislabeled as circulating.
         "cap_hunits": cap,
         "cap_hone": hone(cap),
         "ledger": {
@@ -2096,6 +2100,7 @@ async fn get_supply(State(s): State<AppState>) -> Json<serde_json::Value> {
             "staked_hunits": staked,
             "recycle_fund_hunits": recycle,
             "treasury_hunits": treasury,
+            "legacy_treasury_hunits": legacy_treasury,
             "testnet_fund_hunits": testnet,
             "unissued_hunits": unissued,
             "sums_to_cap": circulating
@@ -2114,6 +2119,9 @@ async fn get_supply(State(s): State<AppState>) -> Json<serde_json::Value> {
         "reserves": {
             "recycle_fund_hunits": recycle,
             "treasury_hunits": treasury,
+            "legacy_treasury_hunits": legacy_treasury,
+            "treasury_combined_hunits": treasury.saturating_add(legacy_treasury),
+            "legacy_migration_required": legacy_treasury > 0,
             "testnet_fund_hunits": testnet,
             "total_hunits": reserves,
         },
@@ -8433,7 +8441,8 @@ async fn post_inference_stream(
             .into_response();
     }
     let _ = s.chain.store.debit(&account, NATIVE_TOKEN, fee);
-    let _ = s.chain.store.credit("treasury", NATIVE_TOKEN, fee);
+    let _ = s.chain.store.credit(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN,
+        hone_types::route_inference_fee(fee));
 
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
     let prompt = body.prompt.clone();

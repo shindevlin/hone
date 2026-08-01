@@ -27,7 +27,12 @@ pub const NAME_REGISTRATION_STAKE: u64 = 10 * HUNITS_PER_HONE;
 
 /// Accounts that are exempt from paying the name registration stake (genesis operators,
 /// shindevlin's reserved namespace). These are created at genesis or via GenesisAlloc.
-pub const STAKE_EXEMPT_ACCOUNTS: &[&str] = &["shindevlin", "__testnet_fund__", "__recycle__", "treasury"];
+pub const STAKE_EXEMPT_ACCOUNTS: &[&str] = &[
+    "shindevlin",
+    "__testnet_fund__",
+    "__recycle__",
+    crate::emission::TREASURY_ACCOUNT,
+];
 
 /// Clock bootstrap grace window: the last epoch (inclusive, counted from genesis
 /// epoch 0) during which clock nodes may register at zero stake and auto-accumulate

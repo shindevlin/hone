@@ -185,6 +185,47 @@ pub const TESTNET_REWARD_BASE_HUNITS: u64 = 5_000_000; // 0.0005 HONE at era 0
 /// Exempt from dormant-account token decay.
 pub const TREASURY_ACCOUNT: &str = "__treasury__";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoundBountyRoute {
+    pub finder: u64,
+    pub observers: u64,
+    pub treasury: u64,
+}
+
+pub fn route_found_bounty(amount: u64) -> FoundBountyRoute {
+    let finder = amount.saturating_mul(70) / 100;
+    let observers = amount.saturating_mul(20) / 100;
+    FoundBountyRoute { finder, observers, treasury: amount.saturating_sub(finder).saturating_sub(observers) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubscriptionFeeRoute {
+    pub observers: u64,
+    pub recycle: u64,
+    pub treasury: u64,
+}
+
+pub fn route_subscription_fee(amount: u64) -> SubscriptionFeeRoute {
+    let observers = amount.saturating_mul(50) / 100;
+    let treasury = amount.saturating_mul(15) / 100;
+    SubscriptionFeeRoute { observers, treasury, recycle: amount.saturating_sub(observers).saturating_sub(treasury) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EpochReserveRoute { pub testnet: u64, pub treasury: u64 }
+
+pub fn route_epoch_reserves(earned_total: u64, testnet_carve: u64, treasury_carve: u64) -> EpochReserveRoute {
+    let testnet = ((earned_total as u128 * 4) / 1000) as u64;
+    let treasury = ((earned_total as u128 * 1) / 1000) as u64;
+    EpochReserveRoute { testnet: testnet.min(testnet_carve), treasury: treasury.min(treasury_carve) }
+}
+
+#[inline]
+pub fn route_inference_fee(amount: u64) -> u64 { amount }
+
+#[inline]
+pub fn route_tracker_claim_fee(amount: u64) -> u64 { amount }
+
 
 /// Per-epoch clock reward that maintains constant daily income as epoch duration grows.
 /// Doubles each era: era 0 = 0.001 HONE, era 1 = 0.002 HONE, era 2 = 0.004 HONE …
@@ -1006,5 +1047,50 @@ mod tests {
         // Scalar should be close to LAYER_A_SCALAR_MIN.
         assert!(scalar < LAYER_A_SCALAR_MIN + 500,
             "scalar={scalar} — long idle should pull scalar near the 0.70 floor");
+    }
+
+    #[test]
+    fn inference_fee_routes_entire_source_amount_to_canonical_treasury() {
+        let fee = 1_000;
+        assert_eq!(route_inference_fee(fee), fee);
+        assert_eq!(TREASURY_ACCOUNT, "__treasury__");
+        assert!(crate::STAKE_EXEMPT_ACCOUNTS.contains(&TREASURY_ACCOUNT));
+        assert!(!crate::STAKE_EXEMPT_ACCOUNTS.contains(&"treasury"));
+    }
+
+    #[test]
+    fn tracker_claim_fee_routes_entire_source_amount_to_canonical_treasury() {
+        let fee = 12_345;
+        assert_eq!(route_tracker_claim_fee(fee), fee);
+    }
+
+    #[test]
+    fn found_bounty_70_20_10_split_conserves_rounding_remainder() {
+        for amount in [1, 9, 10, 99, 100, 101, u32::MAX as u64] {
+            let route = route_found_bounty(amount);
+            assert_eq!(route.finder + route.observers + route.treasury, amount);
+            assert_eq!(route.finder, amount * 70 / 100);
+            assert_eq!(route.observers, amount * 20 / 100);
+        }
+    }
+
+    #[test]
+    fn subscription_50_35_15_split_conserves_rounding_remainder() {
+        for amount in [1, 9, 10, 99, 100, 101, u32::MAX as u64] {
+            let route = route_subscription_fee(amount);
+            assert_eq!(route.observers + route.recycle + route.treasury, amount);
+            assert_eq!(route.observers, amount * 50 / 100);
+            assert_eq!(route.treasury, amount * 15 / 100);
+        }
+    }
+
+    #[test]
+    fn epoch_point_one_percent_share_is_carve_bounded() {
+        let route = route_epoch_reserves(1_000_000, 10_000, 10_000);
+        assert_eq!(route.testnet, 4_000);
+        assert_eq!(route.treasury, 1_000);
+        let capped = route_epoch_reserves(1_000_000, 3, 2);
+        assert_eq!(capped, EpochReserveRoute { testnet: 3, treasury: 2 });
+        assert!(capped.testnet + capped.treasury <= 5);
     }
 }

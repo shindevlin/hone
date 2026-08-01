@@ -2855,7 +2855,8 @@ impl Chain {
                 // Debit fee to treasury.
                 if *fee > 0 {
                     self.store.debit(claimer, hone_types::NATIVE_TOKEN, *fee)?;
-                    self.store.credit("treasury", hone_types::NATIVE_TOKEN, *fee)?;
+                    self.store.credit(hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN,
+                        hone_types::route_tracker_claim_fee(*fee))?;
                 }
                 let key = format!("tracker_claim:{}:{}", claimer, serial_commitment);
                 let val = serde_json::json!({
@@ -2996,13 +2997,11 @@ impl Chain {
                     let rec: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
                     let bounty = rec["bounty_hunits"].as_u64().unwrap_or(0);
                     if bounty > 0 {
-                        let finder_share   = bounty * 70 / 100;
-                        let treasury_share = bounty - finder_share - (bounty * 20 / 100);
-                        let observer_share = bounty * 20 / 100;
-                        self.store.credit(finder, hone_types::NATIVE_TOKEN, finder_share)?;
-                        self.store.credit("treasury", hone_types::NATIVE_TOKEN, treasury_share)?;
+                        let route = hone_types::route_found_bounty(bounty);
+                        self.store.credit(finder, hone_types::NATIVE_TOKEN, route.finder)?;
+                        self.store.credit(hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN, route.treasury)?;
                         // Observer share goes to the sensor pool for epoch distribution.
-                        self.store.credit("sensor_pool", hone_types::NATIVE_TOKEN, observer_share)?;
+                        self.store.credit("sensor_pool", hone_types::NATIVE_TOKEN, route.observers)?;
                     }
                     // Close escrow and lost mode.
                     let mut escrow = rec;

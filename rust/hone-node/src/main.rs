@@ -2823,10 +2823,9 @@ activity pool starved (sealing clock-node count too high for era budget)",
     // carve holds beyond the earned-proportional share recycles, so testnet is
     // never funded for activity that did not happen.
     let earned_total   = clock_paid.saturating_add(distributed);
-    let testnet_share  = ((earned_total as u128 * 4) / 1000) as u64;
-    let treasury_share = ((earned_total as u128 * 1) / 1000) as u64;
-    let testnet_paid   = testnet_share.min(testnet_carve);
-    let treasury_paid  = treasury_share.min(treasury_carve);
+    let reserve_route = hone_types::route_epoch_reserves(earned_total, testnet_carve, treasury_carve);
+    let testnet_paid = reserve_route.testnet;
+    let treasury_paid = reserve_route.treasury;
     if testnet_paid > 0 {
         let _ = chain.store.credit(TESTNET_FUND_ACCOUNT, NATIVE_TOKEN, testnet_paid);
     }
@@ -3025,9 +3024,10 @@ fn sweep_tracker_subscription_fees(
 
         // Split: 50% to observers who pushed data this epoch, 35% recycle, 15% treasury.
         let serial = match rec["serial_commitment"].as_str() { Some(s) => s.to_owned(), None => continue };
-        let observer_cut = this_fee * 50 / 100;
-        let treasury_cut = this_fee * 15 / 100;
-        let recycle_cut  = this_fee.saturating_sub(observer_cut).saturating_sub(treasury_cut);
+        let route = hone_types::route_subscription_fee(this_fee);
+        let observer_cut = route.observers;
+        let treasury_cut = route.treasury;
+        let recycle_cut = route.recycle;
 
         // Find observers who pushed TrackerSightingData for this serial this epoch.
         let route_prefix = format!("tracker_route:{}:{:016x}", serial, epoch);
@@ -3063,7 +3063,7 @@ fn sweep_tracker_subscription_fees(
         }
 
         if treasury_cut > 0 {
-            let _ = chain.store.credit("treasury", hone_types::NATIVE_TOKEN, treasury_cut);
+            let _ = chain.store.credit(hone_types::TREASURY_ACCOUNT, hone_types::NATIVE_TOKEN, treasury_cut);
         }
         if recycle_cut > 0 {
             let _ = chain.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, recycle_cut);
