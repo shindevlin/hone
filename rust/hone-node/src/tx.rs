@@ -3903,4 +3903,136 @@ mod tests {
         assert!(validate_and_apply(&chain, &entry, Some(&bad_sig)).is_err(),
             "a forged-signature contract call must be rejected at seal");
     }
+
+    // ── Governance authority adversary characterizations ──────────────────
+
+    fn test_key(account: &str) -> SigningKey {
+        SigningKey::from_bytes(&[account.bytes().next().unwrap_or(1); 32])
+    }
+
+    fn param_entry(key: &str, value: &str, signer: &str, epoch: u64) -> LedgerEntry {
+        LedgerEntry::ChainParameterSet {
+            key: key.into(), value: value.into(), signed_by: signer.into(), epoch,
+            signature: None,
+        }
+    }
+
+    fn proposal(id: &str, ends: u64) -> LedgerEntry {
+        LedgerEntry::GovernancePropose {
+            proposal_id: id.into(), proposer: "shindevlin".into(),
+            title: "authority test".into(), description: "offline characterization".into(),
+            action: "param_set".into(), action_key: Some("authority_probe".into()),
+            action_value: Some("enabled".into()), voting_ends_epoch: ends, epoch: 0,
+            signed_by: String::new(), signature: None,
+        }
+    }
+
+    #[test]
+    fn characterization_chain_param_signature_omits_epoch_and_signer() {
+        let a = param_entry("state_certificate_v1_epoch", "100", "shindevlin", 1);
+        let b = param_entry("state_certificate_v1_epoch", "100", "josh", 999);
+        assert_eq!(
+            canonical_signing_message(&a, "hone-testnet").unwrap(),
+            canonical_signing_message(&b, "hone-testnet").unwrap(),
+            "current canonical bytes do not bind signer or scheduling epoch"
+        );
+    }
+
+    #[test]
+    fn characterization_one_council_signature_schedules_parameter_change() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "shindevlin", 1_000_000_000_000);
+        let entry = param_entry("state_certificate_v1_epoch", "100", "shindevlin", 1);
+        let signature = sign(&test_key("shindevlin"), &entry);
+        validate_and_apply(&chain, &entry, Some(&signature)).unwrap();
+        assert!(chain.store.state_get("pending_param:3:state_certificate_v1_epoch").is_some());
+    }
+
+    #[test]
+    fn characterization_same_parameter_signature_replays_at_new_epoch() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "shindevlin", 1_000_000_000_000);
+        let first = param_entry("state_certificate_v1_epoch", "100", "shindevlin", 1);
+        let signature = sign(&test_key("shindevlin"), &first);
+        validate_and_apply(&chain, &first, Some(&signature)).unwrap();
+        let replay = param_entry("state_certificate_v1_epoch", "100", "shindevlin", 2);
+        validate_and_apply(&chain, &replay, Some(&signature)).unwrap();
+        assert!(chain.store.state_get("pending_param:3:state_certificate_v1_epoch").is_some());
+        assert!(chain.store.state_get("pending_param:4:state_certificate_v1_epoch").is_some());
+    }
+
+    #[test]
+    fn characterization_pending_parameter_is_last_writer_wins() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "shindevlin", 1_000_000_000_000);
+        fund(&chain, "josh", 1_000_000_000_000);
+        let first = param_entry("state_certificate_v1_epoch", "100", "shindevlin", 1);
+        let second = param_entry("state_certificate_v1_epoch", "200", "josh", 1);
+        validate_and_apply(&chain, &first, Some(&sign(&test_key("shindevlin"), &first))).unwrap();
+        validate_and_apply(&chain, &second, Some(&sign(&test_key("josh"), &second))).unwrap();
+        let raw = chain.store.state_get("pending_param:3:state_certificate_v1_epoch").unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let stored: LedgerEntry = serde_json::from_str(record["entry"].as_str().unwrap()).unwrap();
+        assert!(matches!(stored, LedgerEntry::ChainParameterSet { value, .. } if value == "200"));
+    }
+
+    #[test]
+    fn characterization_direct_apply_bypasses_parameter_authorization_and_timelock() {
+        let (chain, _dir) = make_chain();
+        let entry = param_entry("state_certificate_v1_epoch", "1", "outsider", 0);
+        chain.apply_entry(&entry).unwrap();
+        assert_eq!(chain.store.state_get("chain_param:state_certificate_v1_epoch").unwrap(), b"1");
+    }
+
+    #[test]
+    fn characterization_direct_finalize_executes_before_deadline_with_invented_counts() {
+        let (chain, _dir) = make_chain();
+        chain.apply_entry(&proposal("early-finalize", 1_000)).unwrap();
+        chain.apply_entry(&LedgerEntry::GovernanceFinalize {
+            proposal_id: "early-finalize".into(), outcome: "passed".into(),
+            yes_votes: 2, no_votes: 0, epoch: 0, signed_by: "outsider".into(),
+        }).unwrap();
+        assert_eq!(chain.store.state_get("chain_param:authority_probe").unwrap(), b"enabled");
+    }
+
+    #[test]
+    fn characterization_two_non_council_stakers_can_pass_proposal() {
+        let (chain, _dir) = make_chain();
+        for voter in ["alice", "bob"] {
+            fund(&chain, voter, 1_000_000_000_000);
+            chain.store.set_stake(voter, 1).unwrap();
+        }
+        chain.apply_entry(&proposal("sybil-vote", 1)).unwrap();
+        for voter in ["alice", "bob"] {
+            let vote = LedgerEntry::GovernanceVote {
+                proposal_id: "sybil-vote".into(), voter: voter.into(), approve: true,
+                epoch: 0, nonce: 1, signed_by: voter.into(), signature: None,
+            };
+            validate_and_apply(&chain, &vote, Some(&sign(&test_key(voter), &vote))).unwrap();
+        }
+        chain.drain_governance_proposals(2);
+        assert_eq!(chain.store.state_get("chain_param:authority_probe").unwrap(), b"enabled");
+    }
+
+    #[test]
+    fn characterization_api_embedded_governance_signature_changes_signed_bytes() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 1_000_000_000_000);
+        chain.store.set_stake("alice", 1).unwrap();
+        chain.apply_entry(&proposal("api-shape", 10)).unwrap();
+        let unsigned = LedgerEntry::GovernanceVote {
+            proposal_id: "api-shape".into(), voter: "alice".into(), approve: true,
+            epoch: 0, nonce: 0, signed_by: "alice".into(), signature: None,
+        };
+        let signature = sign(&test_key("alice"), &unsigned);
+        let mut api_shaped = unsigned.clone();
+        if let LedgerEntry::GovernanceVote { signature: embedded, .. } = &mut api_shaped {
+            *embedded = Some(signature.clone());
+        }
+        assert_ne!(
+            canonical_signing_message(&unsigned, "hone-testnet").unwrap(),
+            canonical_signing_message(&api_shaped, "hone-testnet").unwrap()
+        );
+        assert!(validate_and_apply(&chain, &api_shaped, Some(&signature)).is_err());
+    }
 }
