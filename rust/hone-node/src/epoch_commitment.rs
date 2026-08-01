@@ -36,6 +36,7 @@ pub const CONSENSUS_META_PREFIXES_V1: &[&str] = &[
     "account_api_key:",
     // Clock, governance, epoch evidence and activation parameters.
     "chain_param:",
+    "chain_param_v2:",
     "pending_param:",
     "clock_reg:",
     "epoch_validators:",
