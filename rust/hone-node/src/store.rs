@@ -145,17 +145,29 @@ impl Store {
         None
     }
 
-    /// Return finality records in ascending epoch order. The finality CF uses
-    /// fixed-width big-endian epoch keys, so this order is canonical.
-    pub fn finality_entries(&self) -> Result<Vec<(u64, Vec<u8>)>> {
+    /// Persist a v1 certificate under a namespace distinct from legacy finality
+    /// records, which use bare 8-byte epoch keys in this same column family.
+    pub fn write_finality_v1(&self, epoch: u64, data: &[u8]) -> Result<()> {
+        let cf = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        self.db.put_cf(&cf, finality_v1_key(epoch), data)?;
+        Ok(())
+    }
+
+    pub fn read_finality_v1(&self, epoch: u64) -> Result<Option<Vec<u8>>> {
+        let cf = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
+        Ok(self.db.get_cf(&cf, finality_v1_key(epoch))?)
+    }
+
+    /// Return only namespaced v1 records in ascending epoch order. Legacy bare
+    /// epoch keys and any future namespaces are ignored.
+    pub fn finality_v1_entries(&self) -> Result<Vec<(u64, Vec<u8>)>> {
         let cf = self.db.cf_handle(CF_FINALITY).context("finality CF")?;
         let mut out = Vec::new();
-        for item in self.db.iterator_cf(&cf, IteratorMode::Start) {
+        let prefix = b"cert-v1:";
+        for item in self.db.iterator_cf(&cf, IteratorMode::From(prefix, Direction::Forward)) {
             let (key, value) = item?;
-            if key.len() != 8 {
-                continue;
-            }
-            let epoch = u64::from_be_bytes(key[..8].try_into().expect("length checked"));
+            if key.len() != prefix.len() + 8 || !key.starts_with(prefix) { break; }
+            let epoch = u64::from_be_bytes(key[prefix.len()..].try_into().expect("length checked"));
             out.push((epoch, value.to_vec()));
         }
         Ok(out)
@@ -548,6 +560,12 @@ fn balance_key(account: &str, token: &str) -> Vec<u8> {
     k.push(0);
     k.extend_from_slice(token.as_bytes());
     k
+}
+
+fn finality_v1_key(epoch: u64) -> Vec<u8> {
+    let mut key = b"cert-v1:".to_vec();
+    key.extend_from_slice(&epoch.to_be_bytes());
+    key
 }
 
 // ── Merkle tree helpers ───────────────────────────────────────────────────────

@@ -7,8 +7,9 @@ base: 1399a5b50a20b516d2b982c651e503194d366f1d
 
 # Result
 
-This slice provides a deterministic, append-only certificate format using the
-existing `finality` RocksDB column family. It has no runtime caller and therefore
+This slice provides a deterministic, append-only certificate format using a
+`cert-v1:` namespace within the existing `finality` RocksDB column family. Bare
+8-byte epoch keys remain exclusively legacy finality records. It has no runtime caller and therefore
 cannot activate itself or write certificates in feature-OFF mode.
 
 # Exact current ordering
@@ -37,6 +38,7 @@ There is no safe one-line persistence hook in this sequence.
 - Signers sorted by node-id bytes; duplicates and non-canonical IDs rejected.
 - Strict decoder rejecting truncation, trailing bytes, bad digest, and unsorted
   signers.
+- Namespaced persistence coexists with legacy finality bytes at the same epoch.
 - Append-only persistence: identical writes are idempotent; conflicts,
   out-of-order epochs, wrong activation anchors, and broken parent links fail.
 - Full-chain restart loader verifies key epoch, ordering, encoding, and hash links.
@@ -71,9 +73,9 @@ Command:
 
 `CARGO_TARGET_DIR=/home/beastly/cargo-target-finality-v1 cargo +1.92.0 test -p hone-node certificate --no-fail-fast`
 
-Result: 12 passed, 0 failed (seven quorum tests plus five persistence tests).
+Result after compatibility review: 13 passed, 0 failed (seven quorum tests plus
+six persistence tests).
 Existing unrelated compiler warnings remain. `git diff --check` passed. Rustfmt
 is unavailable in the pinned local toolchain.
 
 Needs Shin + gate, not shipped. Nothing was deployed or run against live state.
-

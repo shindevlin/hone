@@ -713,10 +713,7 @@ impl ClockConsensus {
                 // outlier_count reported by get_scores(). Removed — score outliers exactly once.
 
                 let winner = winner_seals[0].clone();
-                if let Some(state) = inner.epoch_states.get_mut(&epoch) {
-                    state.resolved = true;
-                    state.winner = Some(winner.clone());
-                }
+                mark_resolved!();
                 info!(
                     "[clock] epoch {} sealed: quorum={}/{} registered, {} total seals, {} outliers",
                     epoch, winner_seals.len(), denominator, seals.len(), outliers.len()

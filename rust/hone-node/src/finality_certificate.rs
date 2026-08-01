@@ -152,12 +152,12 @@ pub fn persist_if_active(
     }
 
     let encoded = certificate.encode()?;
-    if let Some(existing) = store.read_finality(certificate.epoch)? {
+    if let Some(existing) = store.read_finality_v1(certificate.epoch)? {
         ensure!(existing == encoded, "conflicting certificate already persisted");
         return Ok(false);
     }
 
-    let entries = store.finality_entries()?;
+    let entries = store.finality_v1_entries()?;
     if let Some((latest_epoch, latest_bytes)) = entries.last() {
         ensure!(certificate.epoch > *latest_epoch, "out-of-order certificate persistence");
         let latest = FinalityCertificateV1::decode(latest_bytes)?;
@@ -167,7 +167,7 @@ pub fn persist_if_active(
         ensure!(certificate.previous_certificate_hash == anchor_hash,
             "first certificate does not extend activation anchor");
     }
-    store.write_finality(certificate.epoch, &encoded)?;
+    store.write_finality_v1(certificate.epoch, &encoded)?;
     Ok(true)
 }
 
@@ -178,7 +178,7 @@ pub fn load_chain(store: &Store, anchor_hash: [u8; HASH_LEN]) -> Result<Vec<Fina
     let mut expected_previous = anchor_hash;
     let mut previous_epoch = None;
     let mut out = Vec::new();
-    for (key_epoch, bytes) in store.finality_entries()? {
+    for (key_epoch, bytes) in store.finality_v1_entries()? {
         let cert = FinalityCertificateV1::decode(&bytes)?;
         ensure!(cert.epoch == key_epoch, "certificate epoch/key mismatch");
         if let Some(prev) = previous_epoch {
@@ -280,6 +280,22 @@ mod tests {
         let second = cert(22, first.certificate_hash().unwrap());
         assert!(persist_if_active(&store, Some(20), anchor, &second).unwrap());
         assert_eq!(load_chain(&store, anchor).unwrap(), vec![first, second]);
+    }
+
+    #[test]
+    fn v1_namespace_coexists_with_legacy_finality_bytes() {
+        let (store, _dir) = store();
+        let legacy = br#"{"legacy":true}"#;
+        store.write_finality(20, legacy).unwrap();
+
+        let anchor = [4; 32];
+        let certificate = cert(20, anchor);
+        assert!(persist_if_active(&store, Some(20), anchor, &certificate).unwrap());
+
+        assert_eq!(store.read_finality(20).unwrap().unwrap(), legacy);
+        assert_eq!(store.read_finality_v1(20).unwrap().unwrap(), certificate.encode().unwrap());
+        assert_eq!(load_chain(&store, anchor).unwrap(), vec![certificate]);
+        assert_eq!(store.latest_finality(), Some(20));
     }
 
     #[test]
