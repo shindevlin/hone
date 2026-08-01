@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Digest};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -46,6 +46,13 @@ pub struct EpochSeal {
     /// allowing node_id to be the account name for reward routing.
     #[serde(default)]
     pub pubkey: Option<String>,
+    /// Consensus wire version. Absent/zero is the legacy epoch-only vote.
+    #[serde(default)]
+    pub protocol_version: u8,
+    /// State-binding commitment digest for protocol v1. Kept separate from the
+    /// legacy field so dormant binaries preserve the old wire bytes.
+    #[serde(default)]
+    pub commitment_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +128,12 @@ struct Inner {
     /// Current registered clock node set — updated at each epoch seal via
     /// `set_registered_clocks()`. Used as the quorum denominator.
     registered_clocks: Vec<String>,
+    /// Frozen registry keys used by v1. A self-declared wire pubkey is never an
+    /// authority source once v1 is active.
+    registered_clock_keys: BTreeMap<String, String>,
+    /// First epoch using state-binding certificates. None is the default and
+    /// leaves legacy behavior unchanged.
+    v1_activation_epoch: Option<u64>,
 }
 
 // ── ClockConsensus ────────────────────────────────────────────────────────────
@@ -145,6 +158,8 @@ impl ClockConsensus {
                 current_epoch: 0,
                 observer_mode: false,
                 registered_clocks: Vec::new(),
+                registered_clock_keys: BTreeMap::new(),
+                v1_activation_epoch: None,
             })),
             sealed_tx,
             finalized_tx,
@@ -237,6 +252,52 @@ impl ClockConsensus {
             }
         };
 
+        let v1_key = {
+            let inner = self.inner.lock().unwrap();
+            if inner.v1_active(parsed.epoch_number) {
+                // v1 admits only the current epoch (or the immediately next epoch
+                // during a boundary race), and never buffers arbitrary future votes.
+                if parsed.epoch_number < inner.current_epoch
+                    || parsed.epoch_number > inner.current_epoch.saturating_add(1)
+                {
+                    warn!("[clock] rejected v1 seal from {} — epoch {} outside admission window {}..={}",
+                        parsed.node_id, parsed.epoch_number, inner.current_epoch,
+                        inner.current_epoch.saturating_add(1));
+                    return;
+                }
+                if parsed.protocol_version != 1
+                    || parsed.commitment_digest.as_deref() != Some(parsed.seal_hash.as_str())
+                    || !is_digest_hex(&parsed.seal_hash)
+                {
+                    warn!("[clock] rejected malformed v1 seal from {}", parsed.node_id);
+                    return;
+                }
+                match inner.registered_clock_keys.get(&parsed.node_id) {
+                    Some(key) => Some(key.clone()),
+                    None => {
+                        warn!("[clock] rejected v1 seal from {} — not in frozen registry", parsed.node_id);
+                        return;
+                    }
+                }
+            } else {
+                None
+            }
+        };
+
+        if let Some(key) = v1_key {
+            let sig = match parsed.signature.as_deref() {
+                Some(sig) => sig,
+                None => {
+                    warn!("[clock] rejected unsigned v1 seal from {}", parsed.node_id);
+                    return;
+                }
+            };
+            if !verify_seal_signature(&parsed, &key, sig) {
+                warn!("[clock] rejected v1 seal from {} — registry signature mismatch", parsed.node_id);
+                return;
+            }
+        // Legacy verification is deliberately unchanged before activation.
+        } else {
         // Verify ed25519 signature when a pubkey is available.
         // pubkey field takes priority; fall back to node_id if it looks like a raw pubkey hex.
         // Nodes without a posting key send signature=null — allowed.
@@ -249,6 +310,7 @@ impl ClockConsensus {
                     return;
                 }
             }
+        }
         }
 
         let epoch = parsed.epoch_number;
@@ -338,6 +400,19 @@ impl ClockConsensus {
         self.inner.lock().unwrap().registered_clocks = nodes;
     }
 
+    /// Install the frozen validator identities and registry-bound public keys.
+    /// The caller must derive this snapshot from canonical chain state.
+    pub fn set_registered_clock_keys(&self, keys: BTreeMap<String, String>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.registered_clocks = keys.keys().cloned().collect();
+        inner.registered_clock_keys = keys;
+    }
+
+    /// Configure dormant v1 activation. `None` (the default) is legacy-only.
+    pub fn set_v1_activation_epoch(&self, epoch: Option<u64>) {
+        self.inner.lock().unwrap().v1_activation_epoch = epoch;
+    }
+
     /// Return the current registered clock node list (for API/diagnostics).
     pub fn registered_clocks(&self) -> Vec<String> {
         self.inner.lock().unwrap().registered_clocks.clone()
@@ -416,6 +491,7 @@ impl ClockConsensus {
             // external_peer_count is a plain copy — read before the mut borrow on epoch_states.
             let external_peer_count = inner.external_peer_count;
             let registered_clocks = inner.registered_clocks.clone();
+            let v1_active = inner.v1_active(epoch);
 
             // Scope the mutable borrow of epoch_states so it is released before
             // we call inner.update_clock_score() which also needs &mut inner.
@@ -436,9 +512,9 @@ impl ClockConsensus {
                 .map(|v| v == "true" || v == "1")
                 .unwrap_or(false);
             let bootstrap_master = "shindevlin";
-            let bootstrap_seal = if bootstrap_isolation
+            let bootstrap_seal = if !v1_active && (bootstrap_isolation
                 || (registered_clocks.is_empty() && external_peer_count == 0)
-            {
+            ) {
                 seals.iter().find(|s| s.node_id == bootstrap_master).cloned()
             } else {
                 None
@@ -479,7 +555,7 @@ impl ClockConsensus {
                     winner: None,
                     signing_clocks: vec![],
                 })
-            } else if seals.len() == 1 {
+            } else if seals.len() == 1 && !v1_active {
                 if external_peer_count > 0 {
                     // Have live peers but only one seal — wait up to PEER_SEAL_WAIT_MS
                     // for a peer seal to arrive before self-sealing.
@@ -507,14 +583,28 @@ impl ClockConsensus {
                 })
             } else {
                 let tolerance_ms = OUTLIER_EPOCH_TOLERANCE * EPOCH_MS;
-                let mut timestamps: Vec<u64> = seals.iter().map(|s| s.timestamp).collect();
+                // v1 filters identities before the median. Otherwise unregistered
+                // senders can move the median and exclude honest registered votes.
+                let median_candidates: Vec<EpochSeal> = if v1_active {
+                    seals.iter()
+                        .filter(|s| registered_clocks.contains(&s.node_id))
+                        .cloned()
+                        .collect()
+                } else {
+                    seals.clone()
+                };
+                if median_candidates.is_empty() {
+                    warn!("[clock] epoch {}: no registered v1 votes", epoch);
+                    return;
+                }
+                let mut timestamps: Vec<u64> = median_candidates.iter().map(|s| s.timestamp).collect();
                 timestamps.sort_unstable();
                 let median = timestamps[timestamps.len() / 2];
 
-                let inliers: Vec<EpochSeal> = seals.iter()
+                let inliers: Vec<EpochSeal> = median_candidates.iter()
                     .filter(|s| (s.timestamp as i64 - median as i64).unsigned_abs() <= tolerance_ms)
                     .cloned().collect();
-                let outliers: Vec<EpochSeal> = seals.iter()
+                let outliers: Vec<EpochSeal> = median_candidates.iter()
                     .filter(|s| (s.timestamp as i64 - median as i64).unsigned_abs() > tolerance_ms)
                     .cloned().collect();
 
@@ -545,7 +635,7 @@ impl ClockConsensus {
                     1,
                     (denominator as f64 * MIN_QUORUM_FRACTION).ceil() as usize,
                 );
-                if voting_inliers.len() < quorum_needed {
+                if !v1_active && voting_inliers.len() < quorum_needed {
                     warn!(
                         "[clock] epoch {}: insufficient quorum ({} registered inliers / {} registered, need {}; {} total seals received)",
                         epoch, voting_inliers.len(), denominator, quorum_needed, seals.len()
@@ -554,15 +644,27 @@ impl ClockConsensus {
                 }
 
                 // Among voting inliers, pick the winning seal_hash (most common).
-                let mut hash_count: HashMap<&str, usize> = HashMap::new();
+                let mut hash_count: BTreeMap<&str, usize> = BTreeMap::new();
                 for s in &voting_inliers {
                     *hash_count.entry(s.seal_hash.as_str()).or_default() += 1;
                 }
-                let winner_hash = hash_count.iter().max_by_key(|(_, c)| *c)
+                // Stable tie-break: greatest support, then lexicographically
+                // smallest digest. Selection is evidence only until that digest
+                // independently reaches quorum.
+                let winner_hash = hash_count.iter()
+                    .max_by(|(ha, ca), (hb, cb)| ca.cmp(cb).then_with(|| hb.cmp(ha)))
                     .map(|(h, _)| *h).unwrap_or("");
 
                 let winner_seals: Vec<EpochSeal> = voting_inliers.iter()
                     .filter(|s| s.seal_hash == winner_hash).cloned().collect();
+
+                if v1_active && winner_seals.len() < quorum_needed {
+                    warn!(
+                        "[clock] epoch {}: no commitment reached quorum (best {}/{}, need {})",
+                        epoch, winner_seals.len(), denominator, quorum_needed
+                    );
+                    return;
+                }
 
                 for s in &winner_seals {
                     inner.update_clock_score(&s.node_id, true);
@@ -781,6 +883,10 @@ pub fn compute_storage_challenge(seal_hash: &str, node_id: &str, epoch: u64) -> 
 // ── Score helpers ─────────────────────────────────────────────────────────────
 
 impl Inner {
+    fn v1_active(&self, epoch: u64) -> bool {
+        self.v1_activation_epoch.map(|at| epoch >= at).unwrap_or(false)
+    }
+
     fn update_clock_score(&mut self, node_id: &str, agreed: bool) {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -808,6 +914,10 @@ impl Inner {
             s.score = (s.score - 10).max(0);
         }
     }
+}
+
+fn is_digest_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 // ── Seal signature verification ───────────────────────────────────────────────
@@ -908,5 +1018,105 @@ mod registered_clock_nodes_tests {
         let after_grace = hone_types::CLOCK_BOOTSTRAP_GRACE_END_EPOCH + 1;
         let nodes = registered_clock_nodes(&s, after_grace);
         assert!(nodes.contains(&"clocka".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod certificate_v1_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn keys() -> (BTreeMap<String, String>, BTreeMap<String, SigningKey>) {
+        let mut public = BTreeMap::new();
+        let mut secret = BTreeMap::new();
+        for (i, node) in ["a", "b", "c"].iter().enumerate() {
+            let sk = SigningKey::from_bytes(&[(i + 1) as u8; 32]);
+            public.insert((*node).to_string(), hex::encode(sk.verifying_key().to_bytes()));
+            secret.insert((*node).to_string(), sk);
+        }
+        (public, secret)
+    }
+
+    fn signed_v1(node: &str, epoch: u64, digest: &str, sk: &SigningKey) -> serde_json::Value {
+        let timestamp = 1_000;
+        let msg = format!("seal:{}:{}:{}:{}", epoch, digest, node, timestamp);
+        serde_json::json!({
+            "epoch_number": epoch,
+            "node_id": node,
+            "timestamp": timestamp,
+            "seal_hash": digest,
+            "signature": hex::encode(sk.sign(msg.as_bytes()).to_bytes()),
+            // An attacker-controlled wire key must not replace the registry key.
+            "pubkey": hex::encode([99u8; 32]),
+            "protocol_version": 1,
+            "commitment_digest": digest,
+        })
+    }
+
+    fn active() -> (ClockConsensus, BTreeMap<String, SigningKey>) {
+        let consensus = ClockConsensus::new();
+        let (public, secret) = keys();
+        consensus.set_current_epoch(10);
+        consensus.set_registered_clock_keys(public);
+        consensus.set_v1_activation_epoch(Some(10));
+        (consensus, secret)
+    }
+
+    #[test]
+    fn v1_requires_registry_key_not_wire_pubkey() {
+        let (consensus, secret) = active();
+        let digest = "11".repeat(32);
+        let attacker = SigningKey::from_bytes(&[88u8; 32]);
+        consensus.receive_seal(signed_v1("a", 10, &digest, &attacker));
+        assert!(consensus.get_epoch_state(10).is_none());
+        consensus.receive_seal(signed_v1("a", 10, &digest, &secret["a"]));
+        assert_eq!(consensus.get_epoch_state(10).unwrap()["seal_count"], 1);
+    }
+
+    #[test]
+    fn v1_rejects_unsigned_unregistered_and_far_future_votes() {
+        let (consensus, secret) = active();
+        let digest = "22".repeat(32);
+        let mut unsigned = signed_v1("a", 10, &digest, &secret["a"]);
+        unsigned["signature"] = serde_json::Value::Null;
+        consensus.receive_seal(unsigned);
+        consensus.receive_seal(signed_v1("outsider", 10, &digest, &secret["a"]));
+        consensus.receive_seal(signed_v1("a", 12, &digest, &secret["a"]));
+        assert!(consensus.get_epoch_state(10).is_none());
+        assert!(consensus.get_epoch_state(12).is_none());
+    }
+
+    #[test]
+    fn v1_requires_quorum_on_one_commitment() {
+        let (consensus, secret) = active();
+        for (node, byte) in [("a", "31"), ("b", "32"), ("c", "33")] {
+            consensus.receive_seal(signed_v1(node, 10, &byte.repeat(32), &secret[node]));
+        }
+        consensus.resolve_epoch(10);
+        assert!(!consensus.get_epoch_state(10).unwrap()["resolved"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn v1_finalizes_only_signers_of_quorum_digest() {
+        let (consensus, secret) = active();
+        let winning = "41".repeat(32);
+        let losing = "42".repeat(32);
+        consensus.receive_seal(signed_v1("a", 10, &winning, &secret["a"]));
+        consensus.receive_seal(signed_v1("b", 10, &winning, &secret["b"]));
+        consensus.receive_seal(signed_v1("c", 10, &losing, &secret["c"]));
+        consensus.resolve_epoch(10);
+        let state = consensus.get_epoch_state(10).unwrap();
+        assert!(state["resolved"].as_bool().unwrap());
+        assert_eq!(state["winner"]["seal_hash"], winning);
+    }
+
+    #[test]
+    fn legacy_wire_defaults_preserve_pre_activation_shape() {
+        let seal: EpochSeal = serde_json::from_value(serde_json::json!({
+            "epoch_number": 1, "node_id": "legacy", "timestamp": 7,
+            "seal_hash": "old", "signature": null
+        })).unwrap();
+        assert_eq!(seal.protocol_version, 0);
+        assert!(seal.commitment_digest.is_none());
     }
 }
