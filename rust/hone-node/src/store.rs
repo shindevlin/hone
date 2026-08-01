@@ -59,6 +59,18 @@ impl RewardCursor {
 }
 
 impl Store {
+    /// Byte-exact snapshot of a column family, sorted independently of RocksDB's
+    /// iterator implementation. Intended for deterministic commitment builders.
+    pub(crate) fn commitment_entries(&self, cf_name: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let Some(cf) = self.db.cf_handle(cf_name) else { return Vec::new() };
+        let mut entries: Vec<_> = self.db
+            .iterator_cf(&cf, IteratorMode::Start)
+            .filter_map(|item| item.ok().map(|(key, value)| (key.to_vec(), value.to_vec())))
+            .collect();
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
+        entries
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         std::fs::create_dir_all(path)?;
         let mut opts = Options::default();
