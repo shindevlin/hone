@@ -23,6 +23,8 @@ commitment, activate the protocol, deploy a binary, or change live state.
   The peer-supplied `pubkey` field is ignored as an authority source.
 - Unregistered identities are filtered before the timestamp median.
 - Votes are grouped deterministically by commitment digest.
+- A v1 clock that signs two digests is removed from both buckets; the signed
+  pair is retained as objective evidence rather than resolving by arrival order.
 - The selected digest must itself meet quorum. A quorum-sized mixture of
   different digests cannot seal.
 - Bootstrap and isolated single-clock bypasses do not apply to v1.
@@ -47,7 +49,7 @@ Needs Shin + gate, not shipped. Before activation the combined branch must prove
 
 # Local verification status
 
-Five focused unit tests were added. `git diff --check` passes. The focused test
+Seven focused unit tests were added. `git diff --check` passes. The focused test
 command entered a first native RocksDB build but was stopped before reaching the
 tests to avoid competing with the parallel commitment build. No test pass is
 claimed; the integration branch must run these tests after native compilation is
