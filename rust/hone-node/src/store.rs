@@ -184,6 +184,31 @@ impl Store {
         Ok(new_bal)
     }
 
+    /// Atomically persist a treasury debit, recipient credit, replay marker, and
+    /// public outcome record. Callers must validate authorization first and hold
+    /// the chain write lock across validation and this batch.
+    pub fn commit_treasury_disbursement_v1(
+        &self,
+        outcome: &hone_types::TreasuryAtomicOutcomeV1,
+    ) -> Result<()> {
+        let balances = self.db.cf_handle(CF_BALANCES).context("balances CF")?;
+        let meta = self.db.cf_handle(CF_META).context("meta CF")?;
+        let treasury_key = balance_key(&outcome.debit_account, hone_types::NATIVE_TOKEN);
+        let recipient_key = balance_key(&outcome.credit_account, hone_types::NATIVE_TOKEN);
+        let marker_hex = hex::encode(outcome.replay_marker);
+        let replay_key = format!("account_multisig_v1:replay:{}", marker_hex);
+        let outcome_key = format!("treasury_disbursement_v1:outcome:{}", marker_hex);
+        let outcome_bytes = serde_json::to_vec(outcome)?;
+
+        let mut batch = WriteBatch::default();
+        batch.put_cf(&balances, treasury_key, outcome.resulting_treasury_balance.to_le_bytes());
+        batch.put_cf(&balances, recipient_key, outcome.resulting_recipient_balance.to_le_bytes());
+        batch.put_cf(&meta, replay_key.as_bytes(), b"1");
+        batch.put_cf(&meta, outcome_key.as_bytes(), outcome_bytes);
+        self.db.write(batch)?;
+        Ok(())
+    }
+
     /// Scan all token balances for an account.
     pub fn scan_balances(&self, account: &str) -> Vec<(String, u64)> {
         let Some(cf) = self.db.cf_handle(CF_BALANCES) else { return vec![] };

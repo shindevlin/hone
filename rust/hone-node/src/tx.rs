@@ -2013,6 +2013,13 @@ pub fn validate_and_apply(
             let _ = bump_nonce(chain, account);
         }
 
+        // Authorization is embedded and rechecked inside apply_entry so sealed
+        // block replay and direct callers cannot bypass multisig validation.
+        LedgerEntry::TreasuryDisbursementV1 { .. }
+        | LedgerEntry::AccountMultisigPolicyInstallV1 { .. } => {
+            chain.apply_entry(entry)?;
+        }
+
         // ── Scientific compute / cross-chain (system-only) ───────────────────
         LedgerEntry::ScientificResult { .. } => {
             bail!("ScientificResult is emitted automatically by the ScientificEngine");

@@ -1,6 +1,6 @@
 //! Chain state machine — applies ledger entries and advances chain state.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use anyhow::{Context, Result};
 use parking_lot::{Mutex, RwLock};
@@ -705,6 +705,10 @@ impl Chain {
                 touched.push((to.clone(), "recipient"));
             }
             LedgerEntry::GenesisAlloc { account, .. } => touched.push((account.clone(), "genesis")),
+            LedgerEntry::TreasuryDisbursementV1 { proposal, .. } => {
+                touched.push((hone_types::TREASURY_ACCOUNT.into(), "treasury_debit"));
+                touched.push((proposal.recipient.clone(), "treasury_recipient"));
+            }
             LedgerEntry::MineReward { miner, .. } => touched.push((miner.clone(), "mine_reward")),
             LedgerEntry::ClockReward { node_id, .. } => touched.push((node_id.clone(), "clock_reward")),
             LedgerEntry::StorageReward { node_id, .. } => touched.push((node_id.clone(), "storage_reward")),
@@ -867,6 +871,128 @@ impl Chain {
                     chains = chain_proofs.iter().map(|p| p.chain.as_str()).collect::<Vec<_>>().join(","),
                     "account created with {} chain proof(s)", chain_proofs.len()
                 );
+            }
+
+            LedgerEntry::TreasuryDisbursementV1 { proposal, approvals, epoch } => {
+                // This check deliberately lives in apply_entry, not only HTTP/tx
+                // validation: block replay and every internal caller must obey it.
+                let activation = self.store.state_get("chain_param:account_multisig_v1_epoch")
+                    .and_then(|bytes| String::from_utf8(bytes.clone()).ok()
+                        .and_then(|s| s.trim_matches('"').parse::<u64>().ok())
+                        .or_else(|| serde_json::from_slice::<u64>(&bytes).ok()));
+                let first_epoch = activation.ok_or_else(|| anyhow::anyhow!(
+                    "account multisig v1 is disabled"
+                ))?;
+                anyhow::ensure!(*epoch >= first_epoch, "account multisig v1 is not active at epoch {}", epoch);
+                anyhow::ensure!(proposal.chain_id == self.chain_id, "treasury proposal chain_id mismatch");
+
+                let _guard = self.write_lock.lock();
+                anyhow::ensure!(
+                    self.store.get_account(&proposal.recipient)?.is_some(),
+                    "treasury recipient account does not exist"
+                );
+                let envelope = proposal.envelope().map_err(anyhow::Error::msg)?;
+                let marker = envelope.digest().map_err(anyhow::Error::msg)?;
+                let mut replay = BTreeSet::new();
+                if self.store.state_get(&format!(
+                    "account_multisig_v1:replay:{}", hex::encode(marker)
+                )).is_some() {
+                    replay.insert(marker);
+                }
+
+                // Account identities are not enough: two council accounts must
+                // not satisfy quorum with the same registered public key.
+                let mut distinct_registry_keys = BTreeSet::new();
+                for approval in approvals {
+                    let account = std::str::from_utf8(&approval.member)
+                        .map_err(|_| anyhow::anyhow!("invalid council account identity"))?;
+                    let state = self.store.get_account(account)?
+                        .ok_or_else(|| anyhow::anyhow!("council account does not exist"))?;
+                    let key_hex = state.get("keys")
+                        .and_then(|keys| keys.get("active")).and_then(|key| key.as_str())
+                        .filter(|key| !key.is_empty())
+                        .or_else(|| state.get("keys").and_then(|keys| keys.get("posting"))
+                            .and_then(|key| key.as_str()).filter(|key| !key.is_empty()))
+                        .ok_or_else(|| anyhow::anyhow!("council account has no active/posting key"))?;
+                    anyhow::ensure!(distinct_registry_keys.insert(key_hex.to_owned()),
+                        "multisig approvals must use distinct registry keys");
+                }
+
+                let outcome = hone_types::plan_treasury_disbursement_v1(
+                    proposal,
+                    approvals,
+                    *epoch,
+                    self.store.get_balance(hone_types::TREASURY_ACCOUNT, NATIVE_TOKEN),
+                    self.store.get_balance(&proposal.recipient, NATIVE_TOKEN),
+                    &replay,
+                    |member, message, signature| {
+                        let Ok(account) = std::str::from_utf8(member) else { return false };
+                        let Ok(Some(state)) = self.store.get_account(account) else { return false };
+                        let Some(key_hex) = state.get("keys")
+                            .and_then(|keys| keys.get("active")).and_then(|key| key.as_str())
+                            .filter(|key| !key.is_empty())
+                            .or_else(|| state.get("keys").and_then(|keys| keys.get("posting"))
+                                .and_then(|key| key.as_str()).filter(|key| !key.is_empty())) else { return false };
+                        let Ok(key_bytes) = hex::decode(key_hex) else { return false };
+                        let Ok(key_array) = <[u8; 32]>::try_from(key_bytes.as_slice()) else { return false };
+                        let Ok(key) = ed25519_dalek::VerifyingKey::from_bytes(&key_array) else { return false };
+                        let Ok(sig) = ed25519_dalek::Signature::from_slice(signature) else { return false };
+                        use ed25519_dalek::Verifier;
+                        key.verify(message, &sig).is_ok()
+                    },
+                ).map_err(anyhow::Error::msg)?;
+                self.store.commit_treasury_disbursement_v1(&outcome)?;
+                info!(recipient = proposal.recipient, amount = proposal.amount, "treasury disbursement v1 applied");
+            }
+
+            LedgerEntry::AccountMultisigPolicyInstallV1 { policy, owner_signature, epoch } => {
+                let activation = self.store.state_get("chain_param:account_multisig_v1_epoch")
+                    .and_then(|bytes| String::from_utf8(bytes.clone()).ok()
+                        .and_then(|s| s.trim_matches('"').parse::<u64>().ok())
+                        .or_else(|| serde_json::from_slice::<u64>(&bytes).ok()))
+                    .ok_or_else(|| anyhow::anyhow!("account multisig v1 is disabled"))?;
+                anyhow::ensure!(*epoch >= activation, "account multisig v1 is not active at epoch {}", epoch);
+                let _guard = self.write_lock.lock();
+                policy.validate().map_err(anyhow::Error::msg)?;
+                anyhow::ensure!(policy.account != hone_types::TREASURY_ACCOUNT,
+                    "treasury policy is protocol-defined");
+                let role = match policy.role {
+                    hone_types::AccountAuthorityRole::Owner => "owner",
+                    hone_types::AccountAuthorityRole::Active => "active",
+                };
+                let mut registry_keys = BTreeSet::new();
+                for member in &policy.members {
+                    let member_account = std::str::from_utf8(member)
+                        .map_err(|_| anyhow::anyhow!("multisig member must be an account identity"))?;
+                    let member_state = self.store.get_account(member_account)?
+                        .ok_or_else(|| anyhow::anyhow!("multisig member account does not exist"))?;
+                    let member_key = member_state.get("keys").and_then(|keys| keys.get(role))
+                        .and_then(|key| key.as_str()).filter(|key| !key.is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("multisig member lacks required registry key"))?;
+                    anyhow::ensure!(registry_keys.insert(member_key.to_owned()),
+                        "multisig members must have distinct registry keys");
+                }
+                let state = self.store.get_account(&policy.account)?
+                    .ok_or_else(|| anyhow::anyhow!("multisig account does not exist"))?;
+                let owner_hex = state.get("keys").and_then(|v| v.get("owner"))
+                    .and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("account has no owner key"))?;
+                let key_bytes = hex::decode(owner_hex)?;
+                let key_array: [u8; 32] = key_bytes.as_slice().try_into()
+                    .map_err(|_| anyhow::anyhow!("invalid owner key"))?;
+                let key = ed25519_dalek::VerifyingKey::from_bytes(&key_array)?;
+                let sig = ed25519_dalek::Signature::from_slice(owner_signature)?;
+                let policy_bytes = policy.canonical_bytes().map_err(anyhow::Error::msg)?;
+                let mut signed = b"HONE:ACCOUNT-MULTISIG-INSTALL:V1".to_vec();
+                signed.extend_from_slice(&(self.chain_id.len() as u32).to_be_bytes());
+                signed.extend_from_slice(self.chain_id.as_bytes());
+                signed.extend_from_slice(&policy_bytes);
+                use ed25519_dalek::Verifier;
+                key.verify(&signed, &sig).map_err(|_| anyhow::anyhow!("invalid owner authorization"))?;
+                let storage_key = format!("account_multisig_v1:policy:{}:{}", policy.account, role);
+                anyhow::ensure!(self.store.state_get(&storage_key).is_none(),
+                    "multisig policy already installed");
+                self.store.state_set(&storage_key, &serde_json::to_vec(policy)?)?;
             }
 
             LedgerEntry::Transfer { from, to, amount, token, epoch, nonce, .. } => {
@@ -6117,6 +6243,160 @@ mod tests {
         });
         assert!(result.is_err(),
             "double-award of same job to a second worker must be rejected");
+    }
+}
+
+#[cfg(test)]
+mod treasury_multisig_runtime_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use hone_types::{
+        initial_treasury_policy_v1, AccountMultisigApprovalV1, LedgerEntry,
+        TreasuryDisbursementV1, TREASURY_ACCOUNT,
+    };
+    use tempfile::TempDir;
+
+    fn chain() -> (Chain, TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        (Chain::new(store, "test".into(), "hone-testnet".into()), dir)
+    }
+
+    fn add_account(chain: &Chain, name: &str, key: Option<&SigningKey>) {
+        let mut keys = std::collections::BTreeMap::new();
+        if let Some(key) = key {
+            keys.insert("active".into(), hex::encode(key.verifying_key().to_bytes()));
+            keys.insert("owner".into(), hex::encode(key.verifying_key().to_bytes()));
+        }
+        chain.apply_entry(&LedgerEntry::AccountCreate {
+            account: name.into(), keys, chain_proofs: vec![], epoch: 0,
+            funded_by: None, machine_fingerprint: None,
+        }).unwrap();
+    }
+
+    fn proposal(recipient: &str, nonce: u64, amount: u64) -> TreasuryDisbursementV1 {
+        TreasuryDisbursementV1 {
+            chain_id: "hone-testnet".into(), recipient: recipient.into(), amount,
+            purpose: "approved public work".into(), nonce, expires_epoch: 50,
+            policy_root: initial_treasury_policy_v1().root().unwrap(),
+        }
+    }
+
+    fn approval(name: &str, key: &SigningKey, proposal: &TreasuryDisbursementV1) -> AccountMultisigApprovalV1 {
+        let bytes = proposal.envelope().unwrap().signing_bytes().unwrap();
+        AccountMultisigApprovalV1 {
+            member: name.as_bytes().to_vec(),
+            signature: key.sign(&bytes).to_bytes().to_vec(),
+        }
+    }
+
+    fn setup(enabled: bool) -> (Chain, TempDir, SigningKey, SigningKey) {
+        let (chain, dir) = chain();
+        let josh = SigningKey::from_bytes(&[1; 32]);
+        let shin = SigningKey::from_bytes(&[2; 32]);
+        let natoshi = SigningKey::from_bytes(&[3; 32]);
+        add_account(&chain, "josh", Some(&josh));
+        add_account(&chain, "shindevlin", Some(&shin));
+        add_account(&chain, "natoshisakamoto", Some(&natoshi));
+        add_account(&chain, "recipient", None);
+        add_account(&chain, TREASURY_ACCOUNT, None);
+        chain.store.set_balance(TREASURY_ACCOUNT, NATIVE_TOKEN, 100).unwrap();
+        if enabled {
+            chain.store.state_set("chain_param:account_multisig_v1_epoch", b"0").unwrap();
+        }
+        (chain, dir, josh, shin)
+    }
+
+    fn entry(p: TreasuryDisbursementV1, approvals: Vec<AccountMultisigApprovalV1>) -> LedgerEntry {
+        LedgerEntry::TreasuryDisbursementV1 { proposal: p, approvals, epoch: 1 }
+    }
+
+    #[test]
+    fn default_off_and_direct_apply_cannot_bypass_two_of_three() {
+        let (chain, _dir, josh, shin) = setup(false);
+        let p = proposal("recipient", 1, 10);
+        let both = vec![approval("josh", &josh, &p), approval("shindevlin", &shin, &p)];
+        assert!(chain.apply_entry(&entry(p.clone(), both)).unwrap_err().to_string().contains("disabled"));
+        chain.store.state_set("chain_param:account_multisig_v1_epoch", b"0").unwrap();
+        assert!(chain.apply_entry(&entry(p.clone(), vec![approval("shindevlin", &shin, &p)]))
+            .unwrap_err().to_string().contains("threshold"));
+        assert_eq!(chain.get_balance(TREASURY_ACCOUNT, NATIVE_TOKEN), 100);
+        assert_eq!(chain.get_balance("recipient", NATIVE_TOKEN), 0);
+    }
+
+    #[test]
+    fn any_valid_pair_can_pay_any_recipient_and_replay_is_rejected() {
+        let (chain, _dir, josh, shin) = setup(true);
+        let p = proposal("recipient", 7, 25);
+        let e = entry(p.clone(), vec![approval("josh", &josh, &p), approval("shindevlin", &shin, &p)]);
+        chain.apply_entry(&e).unwrap();
+        assert_eq!(chain.get_balance(TREASURY_ACCOUNT, NATIVE_TOKEN), 75);
+        assert_eq!(chain.get_balance("recipient", NATIVE_TOKEN), 25);
+        assert!(chain.apply_entry(&e).unwrap_err().to_string().contains("replay"));
+        assert_eq!(chain.get_balance(TREASURY_ACCOUNT, NATIVE_TOKEN), 75);
+    }
+
+    #[test]
+    fn atomic_outcome_and_replay_guard_survive_restart() {
+        let (chain, dir, josh, shin) = setup(true);
+        let p = proposal("recipient", 9, 40);
+        let marker = p.envelope().unwrap().digest().unwrap();
+        let e = entry(p.clone(), vec![approval("josh", &josh, &p), approval("shindevlin", &shin, &p)]);
+        chain.apply_entry(&e).unwrap();
+        let store = chain.store.clone();
+        drop(chain);
+        drop(store);
+        let restarted = Chain::new(Store::open(dir.path()).unwrap(), "restart".into(), "hone-testnet".into());
+        assert_eq!(restarted.get_balance(TREASURY_ACCOUNT, NATIVE_TOKEN), 60);
+        assert_eq!(restarted.get_balance("recipient", NATIVE_TOKEN), 40);
+        assert!(restarted.store.state_get(&format!("account_multisig_v1:replay:{}", hex::encode(marker))).is_some());
+        assert!(restarted.store.state_get(&format!("treasury_disbursement_v1:outcome:{}", hex::encode(marker))).is_some());
+        assert!(restarted.apply_entry(&e).unwrap_err().to_string().contains("replay"));
+    }
+
+    #[test]
+    fn failed_disbursement_changes_nothing() {
+        let (chain, _dir, josh, shin) = setup(true);
+        let p = proposal("recipient", 11, 101);
+        let marker = p.envelope().unwrap().digest().unwrap();
+        let e = entry(p.clone(), vec![approval("josh", &josh, &p), approval("shindevlin", &shin, &p)]);
+        assert!(chain.apply_entry(&e).unwrap_err().to_string().contains("insufficient"));
+        assert_eq!(chain.get_balance(TREASURY_ACCOUNT, NATIVE_TOKEN), 100);
+        assert_eq!(chain.get_balance("recipient", NATIVE_TOKEN), 0);
+        assert!(chain.store.state_get(&format!("account_multisig_v1:replay:{}", hex::encode(marker))).is_none());
+    }
+
+    #[test]
+    fn general_policy_install_is_owner_and_chain_bound_and_survives_restart() {
+        let (chain, dir) = chain();
+        let owner = SigningKey::from_bytes(&[8; 32]);
+        add_account(&chain, "alice", Some(&owner));
+        let member_a = SigningKey::from_bytes(&[9; 32]);
+        let member_b = SigningKey::from_bytes(&[10; 32]);
+        let member_c = SigningKey::from_bytes(&[11; 32]);
+        add_account(&chain, "alice-member-1", Some(&member_a));
+        add_account(&chain, "alice-member-2", Some(&member_b));
+        add_account(&chain, "alice-member-3", Some(&member_c));
+        chain.store.state_set("chain_param:account_multisig_v1_epoch", b"0").unwrap();
+        let policy = hone_types::AccountMultisigPolicyV1 {
+            account: "alice".into(), role: hone_types::AccountAuthorityRole::Active,
+            threshold: 2, members: [b"alice-member-1".to_vec(), b"alice-member-2".to_vec(), b"alice-member-3".to_vec()].into_iter().collect(),
+            policy_version: 1,
+        };
+        let mut bytes = b"HONE:ACCOUNT-MULTISIG-INSTALL:V1".to_vec();
+        bytes.extend_from_slice(&("hone-testnet".len() as u32).to_be_bytes());
+        bytes.extend_from_slice(b"hone-testnet");
+        bytes.extend_from_slice(&policy.canonical_bytes().unwrap());
+        let signature = owner.sign(&bytes).to_bytes().to_vec();
+        let entry = LedgerEntry::AccountMultisigPolicyInstallV1 {
+            policy: policy.clone(), owner_signature: signature, epoch: 1,
+        };
+        chain.apply_entry(&entry).unwrap();
+        assert!(chain.apply_entry(&entry).unwrap_err().to_string().contains("already installed"));
+        drop(chain);
+        let restarted = Chain::new(Store::open(dir.path()).unwrap(), "restart".into(), "hone-testnet".into());
+        let raw = restarted.store.state_get("account_multisig_v1:policy:alice:active").unwrap();
+        assert_eq!(serde_json::from_slice::<hone_types::AccountMultisigPolicyV1>(&raw).unwrap(), policy);
     }
 }
 

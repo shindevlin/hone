@@ -2,6 +2,7 @@
 //! No runtime path selects or persists these types.
 
 use sha2::{Digest, Sha256};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const INITIAL_TREASURY_COUNCIL: [&str; 3] = ["josh", "natoshisakamoto", "shindevlin"];
@@ -15,14 +16,15 @@ impl AccountMultisigV1Gate {
     pub fn enabled_at(self, epoch: u64) -> bool { matches!(self.first_epoch, Some(first) if epoch >= first) }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AccountAuthorityRole { Owner, Active }
 
 impl AccountAuthorityRole {
     fn tag(self) -> u8 { match self { Self::Owner => 1, Self::Active => 2 } }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountMultisigPolicyV1 {
     pub account: String,
     pub role: AccountAuthorityRole,
@@ -52,7 +54,7 @@ impl AccountMultisigPolicyV1 {
     pub fn root(&self) -> Result<[u8; 32], &'static str> { Ok(Sha256::digest(self.canonical_bytes()?).into()) }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountActionEnvelopeV1 {
     pub chain_id: String,
     pub account: String,
@@ -79,7 +81,7 @@ impl AccountActionEnvelopeV1 {
     pub fn digest(&self) -> Result<[u8; 32], &'static str> { Ok(Sha256::digest(self.signing_bytes()?).into()) }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountMultisigApprovalV1 { pub member: Vec<u8>, pub signature: Vec<u8> }
 
 pub fn verify_account_multisig_v1(
@@ -107,7 +109,7 @@ pub fn verify_account_multisig_v1(
     Ok(digest)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreasuryDisbursementV1 {
     pub chain_id: String,
     pub recipient: String,
@@ -120,7 +122,9 @@ pub struct TreasuryDisbursementV1 {
 
 impl TreasuryDisbursementV1 {
     pub fn payload_bytes(&self) -> Result<Vec<u8>, &'static str> {
-        if self.chain_id.is_empty() || self.recipient.is_empty() || self.amount == 0 { return Err("invalid treasury disbursement"); }
+        if self.chain_id.is_empty() || self.recipient.is_empty() || self.amount == 0 || self.recipient == TREASURY_V1_ACCOUNT {
+            return Err("invalid treasury disbursement");
+        }
         if self.purpose.trim().is_empty() || self.purpose.len() > 1024 { return Err("treasury purpose is required or too long"); }
         let mut out = Vec::new(); out.extend_from_slice(b"HONE:TREASURY-DISBURSEMENT:V1");
         put(&mut out, self.chain_id.as_bytes()); put(&mut out, self.recipient.as_bytes());
@@ -146,7 +150,7 @@ pub fn initial_treasury_owner_policy_v1() -> AccountMultisigPolicyV1 {
         threshold: 2, members: INITIAL_TREASURY_COUNCIL.iter().map(|s| s.as_bytes().to_vec()).collect(), policy_version: 1 }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreasuryAtomicOutcomeV1 {
     pub debit_account: String,
     pub credit_account: String,

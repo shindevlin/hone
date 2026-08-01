@@ -154,6 +154,22 @@ pub enum LedgerEntry {
         epoch: Epoch,
         signed_by: AccountId,
     },
+    /// Dormant until `chain_param:account_multisig_v1_epoch` is explicitly set.
+    /// Approvals are signatures by the registered active keys of distinct council
+    /// accounts over the fully-bound TreasuryDisbursementV1 envelope.
+    TreasuryDisbursementV1 {
+        proposal: crate::TreasuryDisbursementV1,
+        approvals: Vec<crate::AccountMultisigApprovalV1>,
+        epoch: Epoch,
+    },
+    /// Install an account's first immutable v1 owner/active multisig policy.
+    /// The existing owner key authorizes installation; policy replacement is
+    /// intentionally deferred to a separately gated transition protocol.
+    AccountMultisigPolicyInstallV1 {
+        policy: crate::AccountMultisigPolicyV1,
+        owner_signature: Vec<u8>,
+        epoch: Epoch,
+    },
     /// Declare another account as the primary identity for this account's wallet.
     /// Must be an existing account sharing the same posting key.
     /// Required before AccountTransfer — proves the owner won't go keyless.
@@ -2691,6 +2707,8 @@ impl LedgerEntry {
         match self {
             Self::AccountCreate { epoch, .. } => *epoch,
             Self::AccountUpdateKey { epoch, .. } => *epoch,
+            Self::TreasuryDisbursementV1 { epoch, .. } => *epoch,
+            Self::AccountMultisigPolicyInstallV1 { epoch, .. } => *epoch,
             Self::Transfer { epoch, .. } => *epoch,
             Self::Stake { epoch, .. } => *epoch,
             Self::Unstake { epoch, .. } => *epoch,
@@ -2918,6 +2936,8 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
 
         // ── Micro (1): lightweight single-field state transitions ─────────────
         LedgerEntry::Transfer { .. }
+        | LedgerEntry::TreasuryDisbursementV1 { .. }
+        | LedgerEntry::AccountMultisigPolicyInstallV1 { .. }
         | LedgerEntry::LivenessProof { .. }
         | LedgerEntry::EntropyWitness { .. }
         | LedgerEntry::WalletFamilyPublish { .. }

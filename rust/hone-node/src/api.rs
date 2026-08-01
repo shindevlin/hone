@@ -132,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/balances/:account", get(get_all_balances))
         .route("/api/account/:account", get(get_account))
         .route("/api/account/:account/history", get(get_account_history))
+        .route("/api/account/:account/multisig-v1/:role", get(get_account_multisig_policy_v1))
         .route("/api/block/:epoch", get(get_block))
         .route("/api/latest", get(get_latest))
         .route("/api/sync/snapshot", get(get_sync_snapshot))
@@ -153,6 +154,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/account/update-key", post(post_account_update_key))
         .route("/api/account/set-primary", post(post_account_set_primary))
         .route("/api/account/transfer", post(post_account_transfer))
+        .route("/api/account/multisig-v1/install", post(post_account_multisig_policy_install_v1))
+        .route("/api/treasury/disburse-v1", post(post_treasury_disbursement_v1))
         .route("/api/account/api-key", post(post_account_api_key_set))
         .route("/api/wallet/family/publish", post(post_wallet_family_publish))
         .route("/api/wallet/family/add", post(post_wallet_family_add))
@@ -600,6 +603,67 @@ async fn get_account(
                               data["account_id"].as_str().unwrap_or("")),
         "stake_legacy_account_field": data["stake"],
     })))
+}
+
+#[derive(serde::Deserialize)]
+struct TreasuryDisbursementV1Body {
+    proposal: hone_types::TreasuryDisbursementV1,
+    approvals: Vec<hone_types::AccountMultisigApprovalV1>,
+}
+
+#[derive(serde::Deserialize)]
+struct AccountMultisigPolicyInstallV1Body {
+    policy: hone_types::AccountMultisigPolicyV1,
+    owner_signature: Vec<u8>,
+}
+
+async fn post_account_multisig_policy_install_v1(
+    State(s): State<AppState>,
+    Json(body): Json<AccountMultisigPolicyInstallV1Body>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let entry = LedgerEntry::AccountMultisigPolicyInstallV1 {
+        policy: body.policy,
+        owner_signature: body.owner_signature,
+        epoch: s.chain.current_epoch(),
+    };
+    s.chain.apply_entry(&entry)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let entry_hash = entry.hash();
+    let _ = s.tx_broadcast.send((entry, None));
+    Ok(Json(serde_json::json!({"ok": true, "entry_hash": entry_hash})))
+}
+
+async fn get_account_multisig_policy_v1(
+    State(s): State<AppState>,
+    Path((account, role)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if role != "owner" && role != "active" { return Err(StatusCode::BAD_REQUEST); }
+    let key = format!("account_multisig_v1:policy:{}:{}", account, role);
+    let raw = s.chain.store.state_get(&key).ok_or(StatusCode::NOT_FOUND)?;
+    let policy: serde_json::Value = serde_json::from_slice(&raw)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"policy": policy})))
+}
+
+/// Submit a fully assembled treasury action. This endpoint never accepts secret
+/// material: each approval is only a council account identity and signature.
+/// The consensus gate and all authorization are repeated inside apply_entry so
+/// direct/replay callers cannot bypass them.
+async fn post_treasury_disbursement_v1(
+    State(s): State<AppState>,
+    Json(body): Json<TreasuryDisbursementV1Body>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let epoch = s.chain.current_epoch();
+    let entry = LedgerEntry::TreasuryDisbursementV1 {
+        proposal: body.proposal,
+        approvals: body.approvals,
+        epoch,
+    };
+    s.chain.apply_entry(&entry)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let entry_hash = entry.hash();
+    let _ = s.tx_broadcast.send((entry, None));
+    Ok(Json(serde_json::json!({"ok": true, "entry_hash": entry_hash})))
 }
 
 // GET /api/account/:account/history — full on-chain transaction history for an account.
