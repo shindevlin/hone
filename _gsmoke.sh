@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
-cd /mnt/x/hone/rust || exit 3
-rm -f /mnt/x/hone/_seed4.sh /mnt/x/hone/_verify4.ps1 2>/dev/null
+H="${HONE_HOME:-$(git rev-parse --show-toplevel)}"
+cd "$H/rust" || exit 3
+rm -f "$H/_seed4.sh" "$H/_verify4.ps1" 2>/dev/null
 NODE=./target/release/hone-node
 [ -x "$NODE" ] || { echo "NO_NODE_BINARY at $NODE"; ls -la target/release/hone-node 2>/dev/null; exit 1; }
 echo "node: $(ls -la $NODE | awk '{print $5, $6, $7, $8}')"

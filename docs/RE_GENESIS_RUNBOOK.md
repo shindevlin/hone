@@ -29,11 +29,11 @@ Keep it off `/mnt/*` (Linux ext4 avoids the SQLite/DrvFs issues).
 
 ### Step 2 — ★ THE GATE: verify-vault ★  **[YOU]** (needs the keystore password)
 ```
-HONE=/mnt/x/hone/rust/hone-cli/target/release/hone
+HONE=${HONE_HOME:-/mnt/x/ferry/repos/hone}/rust/hone-cli/target/release/hone
 $HONE wallet verify-vault \
   --vault ~/hone-genesis/wallets \
-  --genesis /mnt/x/hone/rust/hone-node/genesis.json \
-  --require-accounts /mnt/x/hone/rust/hone-node/genesis-required-accounts.txt
+  --genesis ${HONE_HOME:-/mnt/x/ferry/repos/hone}/rust/hone-node/genesis.json \
+  --require-accounts ${HONE_HOME:-/mnt/x/ferry/repos/hone}/rust/hone-node/genesis-required-accounts.txt
 ```
 - **Exit 0 / "Safe to launch"** → every required account has a recoverable keystore whose
   key matches genesis. Proceed.
@@ -47,9 +47,9 @@ $HONE wallet verify-vault \
 
 ### Step 4 — fresh-genesis smoke test + record block-0 hash  **[ME or YOU]**
 ```
-NODE=/mnt/x/hone/rust/target/release/hone-node
+NODE=${HONE_HOME:-/mnt/x/ferry/repos/hone}/rust/target/release/hone-node
 HONE_DATA_DIR=/tmp/regen-smoke HONE_CHAIN_ID=hone \
-  HONE_GENESIS_FILE=/mnt/x/hone/rust/hone-node/genesis.json \
+  HONE_GENESIS_FILE=${HONE_HOME:-/mnt/x/ferry/repos/hone}/rust/hone-node/genesis.json \
   HONE_GENESIS_TIMESTAMP=<new-ts> HONE_API_PORT=4299 HONE_P2P_PORT=6999 \
   $NODE &
 sleep 8

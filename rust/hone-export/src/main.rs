@@ -34,12 +34,13 @@ fn default_vault() -> String {
 fn default_genesis() -> String {
     // Best-effort guess; the field is editable and the button no-ops until the
     // file actually exists, so a wrong guess is harmless.
-    for c in ["X:\\hone\\rust\\hone-node\\genesis.json", "X:\\hone\\genesis.json"] {
-        if Path::new(c).is_file() {
-            return c.to_string();
+    let home = std::env::var("HONE_HOME").unwrap_or_else(|_| "X:\\ferry\\repos\\hone".to_string());
+    for c in [format!("{home}\\rust\\hone-node\\genesis.json"), format!("{home}\\genesis.json")] {
+        if Path::new(&c).is_file() {
+            return c;
         }
     }
-    "X:\\hone\\rust\\hone-node\\genesis.json".to_string()
+    format!("{home}\\rust\\hone-node\\genesis.json")
 }
 
 fn default_pubdir() -> String {
