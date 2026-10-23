@@ -198,6 +198,9 @@ struct EpochState {
     /// Extended deadline: if we have 1 seal and live peers, wait until this
     /// before self-sealing. Set to deadline + PEER_SEAL_WAIT_MS on first wait.
     peer_fallback_deadline: Option<Instant>,
+    /// Set after the first "insufficient quorum" warning for this epoch, so a
+    /// stuck epoch logs once instead of every tick.
+    quorum_warned: bool,
 }
 
 struct RewardState {
@@ -226,6 +229,16 @@ struct Inner {
     /// main.rs via `set_clock_weights(epoch, …)`, repopulated at startup for the pending epoch.
     /// Absent entry (or disabled / zero total weight) → flat count rule, byte-identical to pre-change.
     epoch_weights: HashMap<u64, (bool, HashMap<String, u128>)>,
+}
+
+impl Inner {
+    /// True the first time an epoch fails quorum; false on every retry after that.
+    fn first_quorum_warn(&mut self, epoch: u64) -> bool {
+        match self.epoch_states.get_mut(&epoch) {
+            Some(s) if !s.quorum_warned => { s.quorum_warned = true; true }
+            _ => false,
+        }
+    }
 }
 
 // ── ClockConsensus ────────────────────────────────────────────────────────────
@@ -381,6 +394,19 @@ impl ClockConsensus {
             }
         };
 
+        // Device clock seats ("{owner}@{pubkey}") are bound to their key: the seal
+        // must carry a signature that verifies against the pubkey in the id itself
+        // (the seal's own pubkey field is not trusted for this).
+        if let Some((_, dev_pk)) = hone_types::parse_device_clock_id(&parsed.node_id) {
+            let ok = parsed.signature.as_deref()
+                .map(|sig| verify_seal_signature(&parsed, dev_pk, sig))
+                .unwrap_or(false);
+            if !ok {
+                warn!("[clock] rejected device seal from {} — missing or bad signature", parsed.node_id);
+                return;
+            }
+        }
+
         // Verify ed25519 signature when a pubkey is available.
         // pubkey field takes priority; fall back to node_id if it looks like a raw pubkey hex.
         // Nodes without a posting key send signature=null — allowed.
@@ -408,6 +434,7 @@ impl ClockConsensus {
                     winner: None,
                     deadline: Instant::now() + Duration::from_millis(SEAL_COLLECT_MS),
                     peer_fallback_deadline: None,
+                    quorum_warned: false,
                 });
 
             if state.resolved {
@@ -426,6 +453,26 @@ impl ClockConsensus {
     /// Called every second from the main loop. Resolves any collection windows
     /// whose deadline has passed.
     pub fn tick(&self) {
+        // Abandon epochs that never reached quorum once they are more than 20 epochs
+        // behind the newest tracked epoch. Pruning used to run only after a SUCCESSFUL
+        // resolution, so a stuck epoch was retried (and logged) every second for up
+        // to 20 epochs, and an isolated node (nothing resolving) kept every unresolved
+        // epoch forever. Seals that late are already dropped as stale by the gossip
+        // handler, so nothing that could still resolve is lost.
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(newest) = inner.epoch_states.keys().max().copied() {
+                let mut abandoned: Vec<u64> = inner.epoch_states.iter()
+                    .filter(|(e, st)| **e + 20 < newest && !st.resolved)
+                    .map(|(e, _)| *e)
+                    .collect();
+                abandoned.sort_unstable();
+                for e in &abandoned {
+                    info!("[clock] epoch {}: abandoned unresolved (no quorum within 20 epochs)", e);
+                }
+                inner.epoch_states.retain(|e, _| *e + 20 >= newest);
+            }
+        }
         let epochs_to_resolve: Vec<u64> = {
             let inner = self.inner.lock().unwrap();
             inner
@@ -473,6 +520,7 @@ impl ClockConsensus {
             winner: None,
             deadline: Instant::now() + Duration::from_millis(SEAL_COLLECT_MS),
             peer_fallback_deadline: None,
+            quorum_warned: false,
         });
     }
 
@@ -741,10 +789,17 @@ impl ClockConsensus {
                             hash
                         }
                         None => {
+                            if inner.first_quorum_warn(epoch) {
                             warn!(
                                 "[clock] epoch {}: insufficient WEIGHTED quorum ({} registered inliers / {} registered, floor {}; {} total seals received)",
                                 epoch, voting_inliers.len(), denominator, quorum(), seals.len()
                             );
+                        } else {
+                            tracing::debug!(
+                                "[clock] epoch {}: insufficient WEIGHTED quorum ({} registered inliers / {} registered, floor {}; {} total seals received)",
+                                epoch, voting_inliers.len(), denominator, quorum(), seals.len()
+                            );
+                        }
                             return;
                         }
                     }
@@ -754,10 +809,17 @@ impl ClockConsensus {
                         (denominator as f64 * MIN_QUORUM_FRACTION).ceil() as usize,
                     );
                     if voting_inliers.len() < quorum_needed {
-                        warn!(
+                        if inner.first_quorum_warn(epoch) {
+                            warn!(
                             "[clock] epoch {}: insufficient quorum ({} registered inliers / {} registered, need {}; {} total seals received)",
                             epoch, voting_inliers.len(), denominator, quorum_needed, seals.len()
                         );
+                        } else {
+                            tracing::debug!(
+                            "[clock] epoch {}: insufficient quorum ({} registered inliers / {} registered, need {}; {} total seals received)",
+                            epoch, voting_inliers.len(), denominator, quorum_needed, seals.len()
+                        );
+                        }
                         return;
                     }
                     // Among voting inliers, pick the winning seal_hash (most common).
@@ -904,6 +966,12 @@ pub fn registered_clock_nodes(store: &Store, current_epoch: u64) -> Vec<String> 
             None => continue,
         };
         let node = rest[..sep].to_owned();
+        // Device seats: ignored before activation; afterwards only the owner's own
+        // stake counts toward the seat's minimum.
+        if let Some((owner, _)) = hone_types::parse_device_clock_id(&node) {
+            if current_epoch < hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH { continue; }
+            if &rest[sep + 1..] != owner { continue; }
+        }
         let j: serde_json::Value = match serde_json::from_slice(&val) {
             Ok(v) => v,
             Err(_) => continue,
@@ -1424,5 +1492,107 @@ mod registered_clock_nodes_tests {
         let after_grace = hone_types::CLOCK_BOOTSTRAP_GRACE_END_EPOCH + 1;
         let nodes = registered_clock_nodes(&s, after_grace);
         assert!(nodes.contains(&"clocka".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod device_clock_tests {
+    use super::*;
+
+    const PK: &str = "8848e0d2db7804aa1c15e500f7655cffcd84ff1635214ab55c0e2d46f66d4f25";
+
+    fn store() -> (crate::store::Store, tempfile::TempDir) {
+        let dir = tempfile::Builder::new().prefix("hone_dev_clock_").tempdir().unwrap();
+        let s = crate::store::Store::open(dir.path()).unwrap();
+        (s, dir)
+    }
+
+    fn stake(s: &crate::store::Store, node: &str, staker: &str, amount: u64) {
+        let rec = serde_json::json!({"node": node, "role": "clock", "staker": staker,
+            "amount": amount, "staked_epoch": 1});
+        s.state_set(&format!("role_stake:clock:{}:{}", node, staker),
+            &serde_json::to_vec(&rec).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn parses_device_ids() {
+        let id = format!("josh@{PK}");
+        assert_eq!(hone_types::parse_device_clock_id(&id), Some(("josh", PK)));
+        assert!(hone_types::parse_device_clock_id("josh").is_none());
+        assert!(hone_types::parse_device_clock_id("josh@abcd").is_none());
+        assert!(hone_types::parse_device_clock_id(&format!("@{PK}")).is_none());
+        assert!(hone_types::parse_device_clock_id(&format!("josh@{}", PK.to_uppercase())).is_none());
+        assert!(hone_types::parse_device_clock_id(&format!("a:b@{PK}")).is_none());
+    }
+
+    #[test]
+    fn device_seat_needs_activation_and_owner_stake() {
+        let (s, _d) = store();
+        let dev = format!("josh@{PK}");
+        let min = 5 * 10_000_000_000u64;
+        stake(&s, &dev, "josh", min);
+        let before = registered_clock_nodes(&s, hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH - 1);
+        assert!(!before.contains(&dev), "device seat must not count before activation");
+        let after = registered_clock_nodes(&s, hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH);
+        assert!(after.contains(&dev), "owner-staked device seat counts after activation");
+
+        let (s2, _d2) = store();
+        stake(&s2, &dev, "mallory", min);
+        let other = registered_clock_nodes(&s2, hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH);
+        assert!(!other.contains(&dev), "only the owner's stake counts for a device seat");
+    }
+
+    #[test]
+    fn two_devices_of_one_account_are_two_seats() {
+        let (s, _d) = store();
+        let min = 5 * 10_000_000_000u64;
+        let pk2 = "11".repeat(32);
+        let d1 = format!("josh@{PK}");
+        let d2 = format!("josh@{pk2}");
+        stake(&s, &d1, "josh", min);
+        stake(&s, &d2, "josh", min);
+        let nodes = registered_clock_nodes(&s, hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH);
+        assert!(nodes.contains(&d1) && nodes.contains(&d2));
+    }
+
+    fn seal(node: &str, epoch: u64, sk: Option<&ed25519_dalek::SigningKey>) -> serde_json::Value {
+        use ed25519_dalek::Signer;
+        let ts = 1_000u64;
+        let hash = "h".to_string();
+        let sig = sk.map(|k| hex::encode(k.sign(
+            format!("seal:{}:{}:{}:{}", epoch, hash, node, ts).as_bytes()).to_bytes()));
+        serde_json::json!({"epoch_number": epoch, "node_id": node, "timestamp": ts,
+            "seal_hash": hash, "signature": sig,
+            "pubkey": sk.map(|k| hex::encode(k.verifying_key().to_bytes()))})
+    }
+
+    fn seals_for(c: &ClockConsensus, epoch: u64) -> usize {
+        c.inner.lock().unwrap().epoch_states.get(&epoch).map(|s| s.seals.len()).unwrap_or(0)
+    }
+
+    #[test]
+    fn device_seal_must_be_signed_by_the_key_in_its_id() {
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+        let pk = hex::encode(sk.verifying_key().to_bytes());
+        let dev = format!("josh@{pk}");
+        let c = ClockConsensus::new();
+        c.receive_seal(seal(&dev, 10, None));
+        assert_eq!(seals_for(&c, 10), 0, "unsigned device seal rejected");
+        c.receive_seal(seal(&dev, 11, Some(&other)));
+        assert_eq!(seals_for(&c, 11), 0, "device seal signed by another key rejected");
+        c.receive_seal(seal(&dev, 12, Some(&sk)));
+        assert_eq!(seals_for(&c, 12), 1, "correctly signed device seal accepted");
+    }
+
+    #[test]
+    fn stale_unresolved_epochs_are_abandoned() {
+        let c = ClockConsensus::new();
+        c.ensure_epoch_tracked(100);
+        c.ensure_epoch_tracked(121);
+        c.tick();
+        let inner = c.inner.lock().unwrap();
+        assert!(!inner.epoch_states.contains_key(&100), "21 behind: abandoned");
+        assert!(inner.epoch_states.contains_key(&121));
     }
 }

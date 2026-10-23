@@ -2380,7 +2380,21 @@ impl Chain {
             }
 
             // ── Clock reward ──────────────────────────────────────────────────
-            LedgerEntry::ClockReward { node_id, amount, epoch } => {
+            LedgerEntry::ClockReward { node_id, amount, epoch } => 'clock_reward: {
+                // Device seat ("{owner}@{pubkey}", from DEVICE_CLOCK_ACTIVATION_EPOCH):
+                // the reward belongs to the owner account. No stake top-up — each
+                // device seat is staked explicitly by its owner via NodeRoleStake.
+                if *epoch >= hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH {
+                    if let Some((owner, _)) = hone_types::parse_device_clock_id(node_id) {
+                        let owner: AccountId = owner.to_string();
+                        self.ensure_account(&owner, *epoch)?;
+                        let credit = self.distribute_role_backer_reward("clock", node_id, *amount)?;
+                        if credit > 0 {
+                            self.store.credit(&owner, NATIVE_TOKEN, credit)?;
+                        }
+                        break 'clock_reward;
+                    }
+                }
                 self.ensure_account(node_id, *epoch)?;
                 let _ = CLOCK_REWARD_HUNITS;
                 let node_credit = self.distribute_role_backer_reward("clock", node_id, *amount)?;
@@ -4605,6 +4619,24 @@ mod tests {
     /// was retired deliberately — one rule at all heights removes an epoch-boundary
     /// conditional from consensus code, where two nodes disagreeing on the grace
     /// constant would credit differently at the boundary and fork.
+    /// Device seats: from DEVICE_CLOCK_ACTIVATION_EPOCH a ClockReward for
+    /// "{owner}@{pubkey}" pays the owner account (no stake top-up, no account is
+    /// created for the device id).
+    #[test]
+    fn test_device_clock_reward_pays_owner() {
+        let (chain, _dir) = make_chain("device-clock-reward");
+        seal_epoch(&chain, 0);
+        let dev = format!("josh@{}", "ab".repeat(32));
+        let reward = 3u64 * 10_000_000_000;
+        chain.apply_entry(&LedgerEntry::ClockReward {
+            node_id: dev.clone(), amount: reward, epoch: hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH,
+        }).expect("device clock reward");
+        assert_eq!(chain.get_balance("josh", NATIVE_TOKEN), reward, "owner is paid");
+        assert_eq!(chain.get_balance(&dev, NATIVE_TOKEN), 0, "device id holds nothing");
+        assert_eq!(chain.store.get_stake(&dev), 0, "no stake top-up for device seats");
+        assert!(chain.store.get_account(&dev).unwrap().is_none(), "no account for the device id");
+    }
+
     #[test]
     fn test_clock_reward_tops_up_stake_at_any_height() {
         let (chain, _dir) = make_chain("clock-postgrace");

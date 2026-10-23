@@ -1257,6 +1257,14 @@ pub fn validate_and_apply(
             if *amount == 0 {
                 bail!("stake amount must be positive");
             }
+            if let Some((owner, _)) = hone_types::parse_device_clock_id(node) {
+                if role.as_str() != "clock" {
+                    bail!("device ids ('{}') are only valid for the clock role", node);
+                }
+                if staker.as_str() != owner {
+                    bail!("only '{}' can stake on its device clock '{}'", owner, node);
+                }
+            }
             require_key(chain, signed_by)?;
             check_nonce(chain, staker, *nonce)?;
             check_signature(chain, signed_by, entry, sig_hex, "active")?;

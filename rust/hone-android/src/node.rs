@@ -140,9 +140,11 @@ pub async fn start(cfg: NodeConfig, status: Arc<PLMutex<String>>) -> anyhow::Res
     let (clock_arc, _) = ClockConsensus::new();
     {
         let clock_cfg = ClockConfig {
-            // node_id is the account name, exactly like hone-node (reward routing
-            // and registered-clock matching are by account name).
-            node_id:    cfg.account.clone(),
+            // A witness seals as a DEVICE SEAT of the account: "{account}@{device pubkey}"
+            // (hone_types::parse_device_clock_id). One account can run any number of
+            // devices; each seat is staked separately by the account and rewards go to
+            // the account. Full mode (explicit posting key) seals as the account itself.
+            node_id:    if witness { format!("{}@{}", cfg.account, pubkey) } else { cfg.account.clone() },
             chain_id:   cfg.chain_id.clone(),
             genesis_ts: cfg.genesis_ts,
             is_clock:   !read_only && (cfg.is_clock || witness),

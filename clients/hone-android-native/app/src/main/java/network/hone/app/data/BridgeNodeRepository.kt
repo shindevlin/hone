@@ -56,9 +56,11 @@ class BridgeNodeRepository(private val context: Context) : NodeRepository {
 
     override suspend fun start(isMiner: Boolean, isClock: Boolean) {
         withContext(Dispatchers.IO) {
-            // Witness clock: if hone-node/witness_account names an account, the core
-            // runs as a witness clock for it (device key in hone-node/witness.key,
-            // seals only). Without the file it stays a read-only observer.
+            // Witness clock: if hone-node/witness_account names an account (e.g. "josh"),
+            // the core runs as a witness clock seat of that account: node id
+            // "josh@<device pubkey>", device key in hone-node/witness.key, seals only.
+            // The seat counts toward quorum once the account stakes on it.
+            // Without the file it stays a read-only observer.
             val dataDir = context.filesDir.resolve("hone-node").apply { mkdirs() }
             val witnessAccount = runCatching {
                 dataDir.resolve("witness_account").readText().trim()
