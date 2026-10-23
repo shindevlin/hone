@@ -2370,7 +2370,25 @@ fn check_signature(
     sig_hex: Option<&str>,
     role: &str,
 ) -> Result<()> {
+    let strict = chain.current_epoch() >= hone_types::SIGNED_AUTH_ACTIVATION_EPOCH;
     let pubkey_hex = match chain.store.get_account(signed_by)? {
+        Some(state) if strict => {
+            let key = |r: &str| state.get("keys")
+                .and_then(|v| v.get(r))
+                .and_then(|v| v.as_str())
+                .filter(|k| !k.is_empty())
+                .map(str::to_owned);
+            match key(role).or_else(|| key("posting")) {
+                Some(pk) => pk,
+                // First-key bootstrap of a keyless account stays as before.
+                None if role == "owner" => return Ok(()),
+                None => bail!(
+                    "account '{}' has no '{}' or posting key registered — cannot authorise",
+                    signed_by, role
+                ),
+            }
+        }
+        None if strict => bail!("unknown account '{}' cannot sign", signed_by),
         Some(state) => {
             // For AccountUpdateKey bootstrap: prefer owner, fall back to posting.
             let key_val = if role == "owner" {
@@ -3115,6 +3133,74 @@ mod tests {
         assert!(!is_system_entry(&LedgerEntry::Stake {
             account: "a".into(), amount: 1, nonce: 1, epoch: 1, signed_by: "a".into(),
         }));
+    }
+
+    // ── Signed-authorisation fix (SIGNED_AUTH_ACTIVATION_EPOCH) ──────────────
+
+    fn at_strict_epoch(chain: &Chain) {
+        chain.apply_entry(&LedgerEntry::EpochSeal {
+            node_id: "test-node".into(), epoch: hone_types::SIGNED_AUTH_ACTIVATION_EPOCH,
+            timestamp: 0, seal_hash: "h".into(), signature: None, node_version: None,
+        }).unwrap();
+        assert!(chain.current_epoch() >= hone_types::SIGNED_AUTH_ACTIVATION_EPOCH);
+    }
+
+    fn xfer(from: &str, nonce: u64) -> LedgerEntry {
+        LedgerEntry::Transfer {
+            from: from.into(), to: "bob".into(), amount: 100_000_000_000,
+            token: NATIVE_TOKEN.into(), memo: None,
+            nonce, epoch: hone_types::SIGNED_AUTH_ACTIVATION_EPOCH,
+            signed_by: from.into(), twofactor: None,
+        }
+    }
+
+    #[test]
+    fn strict_unsigned_transfer_from_posting_only_account_rejected() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 1_000_000_000_000);
+        fund(&chain, "bob", 0);
+        at_strict_epoch(&chain);
+        assert!(validate_and_apply(&chain, &xfer("alice", 1), None).is_err(),
+            "no active key + no signature must be rejected");
+        assert_eq!(chain.get_balance("bob", NATIVE_TOKEN), 0);
+    }
+
+    #[test]
+    fn strict_transfer_signed_by_posting_key_accepted_when_no_active() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 1_000_000_000_000);
+        fund(&chain, "bob", 0);
+        at_strict_epoch(&chain);
+        let posting = SigningKey::from_bytes(&[b'a'; 32]); // fund() seed
+        let e = xfer("alice", 1);
+        let sig = sign(&posting, &e);
+        validate_and_apply(&chain, &e, Some(&sig)).unwrap();
+        assert_eq!(chain.get_balance("bob", NATIVE_TOKEN), 100_000_000_000);
+    }
+
+    #[test]
+    fn strict_transfer_from_unknown_account_rejected() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "bob", 0);
+        chain.apply_entry(&LedgerEntry::GenesisAlloc {
+            account: "__ghost__".into(), amount: 1_000_000_000_000, token: NATIVE_TOKEN.into(),
+        }).ok();
+        at_strict_epoch(&chain);
+        assert!(validate_and_apply(&chain, &xfer("__ghost__", 1), None).is_err());
+    }
+
+    #[test]
+    fn strict_active_key_still_required_when_registered() {
+        let (chain, _dir) = make_chain();
+        fund(&chain, "alice", 1_000_000_000_000);
+        fund(&chain, "bob", 0);
+        let active = register_key(&chain, "alice", "active", 42);
+        at_strict_epoch(&chain);
+        let posting = SigningKey::from_bytes(&[b'a'; 32]);
+        let e = xfer("alice", 1);
+        assert!(validate_and_apply(&chain, &e, Some(&sign(&posting, &e))).is_err(),
+            "posting key must not stand in for a registered active key");
+        validate_and_apply(&chain, &e, Some(&sign(&active, &e))).unwrap();
     }
 
     // ── Transfer — no registered key ─────────────────────────────────────────

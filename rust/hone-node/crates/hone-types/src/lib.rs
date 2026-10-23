@@ -48,6 +48,16 @@ pub const STAKE_EXEMPT_ACCOUNTS: &[&str] = &["shindevlin", "__testnet_fund__", "
 // and stake before fees and the stake gate take effect.
 pub const CLOCK_BOOTSTRAP_GRACE_END_EPOCH: u64 = 250_000;
 
+/// Signed-authorisation fix (security). Before this epoch, `check_signature` SKIPPED
+/// verification when the signer had no key registered for the required role (e.g. no
+/// "active" key — true for nearly every account), and when the signer had no account
+/// record at all (e.g. protocol funds). That let anyone submit an UNSIGNED Transfer,
+/// stake, etc. for such accounts. From this epoch: a missing role key falls back to the
+/// account's posting key, and a signer with no usable key (or no account) is rejected.
+/// The owner-role bootstrap for a keyless account (first AccountUpdateKey) is unchanged.
+/// Consensus-critical (tx acceptance): every node MUST use this exact value.
+pub const SIGNED_AUTH_ACTIVATION_EPOCH: u64 = 320_200;
+
 /// Device clocks: one account, many devices, each staked separately.
 ///
 /// A device clock seat is the node id `"{owner}@{pubkey}"`, where `pubkey` is the
