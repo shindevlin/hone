@@ -102,7 +102,7 @@ Flipper sensors → sign with ed25519 sk → BLE frame → phone app → chain e
 | `NFC_SCAN`        | Tech, UID, ATQA, SAK                       |
 | `IBUTTON`         | 64-bit ROM code, family byte               |
 | `HEARTBEAT`       | Battery %, uptime (s), firmware version    |
-| `IR_CAPTURE`      | (TODO) raw IR pulse data                   |
+| `IR_CAPTURE`      | (planned, Phase 9) raw IR pulse data                   |
 
 ### Messages phone sends (no signature required)
 

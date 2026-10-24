@@ -402,7 +402,7 @@ bot.on('callback_query', async (query) => {
     return;
   }
 
-  // TODO: POST /api/bot/export-mnemonic does not exist on the server yet — needs server-side implementation
+  // Intentional stub: POST /api/bot/export-mnemonic is not implemented server-side; see docs/marker-triage.md
   if (action === 'EXPORT_DO') {
     await bot.sendMessage(chatId,
       '⚠️ Mnemonic export is not available via Telegram yet. Use the CLI (`hone-cli export`) to export your backup phrase.',
@@ -557,7 +557,7 @@ bot.on('message', async (msg) => {
   }
 
   // ── IMPORT: waiting for mnemonic ──
-  // TODO: POST /api/bot/import does not exist on the server yet — needs server-side implementation
+  // Intentional stub: POST /api/bot/import is not implemented server-side; see docs/marker-triage.md
   if (s.step === 'IMPORT_PHRASE') {
     await safeDelete(chatId, msgId);
     await bot.sendMessage(chatId,
@@ -706,7 +706,7 @@ bot.on('message', async (msg) => {
   }
 
   // ── SEND: waiting for amount ──
-  // TODO: POST /api/bot/send does not exist on the server yet — needs server-side implementation
+  // Intentional stub: POST /api/bot/send is not implemented server-side; see docs/marker-triage.md
   if (s.step === 'SEND_AMOUNT') {
     const amount = parseFloat(text);
     if (isNaN(amount) || amount <= 0) {
