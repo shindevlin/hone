@@ -9,9 +9,8 @@
  * This registry tracks which shards are registered and assembles ShardGroups
  * when all layers of a model are covered.
  *
- * The actual tensor serialization / shard-to-shard RPC calls are stubbed
- * with TODO comments — only the registry and grouping logic is fully
- * implemented here.
+ * Activation (de)serialization is implemented here; the shard-to-shard RPC
+ * transport itself lives elsewhere.
  *
  * All state is in-memory (no Mongo).
  */
@@ -222,32 +221,49 @@ function computeShardWorkValue(groupId, nodeId, tokensGenerated) {
 }
 
 // ---------------------------------------------------------------------------
-// Shard-to-shard activation passing (stub)
+// Shard-to-shard activation passing
 // ---------------------------------------------------------------------------
+
+// Wire format: 1 tag byte, then payload.
+//   0x01 → little-endian float32 array (flat numeric arrays / typed arrays)
+//   0x00 → UTF-8 JSON (anything else)
+// ponytail: float32, not float16/bfloat16 (no native JS half type); switch
+// when the llama.cpp RPC / exo transport dictates its own encoding.
+const TAG_JSON = 0;
+const TAG_F32 = 1;
 
 /**
  * Serialize activations for passing between shard nodes.
- * TODO: Replace JSON round-trip with a proper float16/bfloat16 tensor
- *       encoding once we integrate llama.cpp RPC or exo transport.
  *
  * @param {any} activations   — activation tensor (array of floats)
  * @returns {Buffer}
  */
 function serializeActivations(activations) {
-  // TODO: real tensor serialization (float16 / bfloat16)
-  return Buffer.from(JSON.stringify(activations));
+  const flat =
+    ArrayBuffer.isView(activations) ||
+    (Array.isArray(activations) && activations.every((x) => typeof x === "number"));
+  if (!flat) {
+    return Buffer.concat([Buffer.from([TAG_JSON]), Buffer.from(JSON.stringify(activations))]);
+  }
+  const f32 = Float32Array.from(activations);
+  return Buffer.concat([Buffer.from([TAG_F32]), Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength)]);
 }
 
 /**
  * Deserialize activations received from the previous shard node.
- * TODO: Mirror serializeActivations once real encoding is in place.
  *
  * @param {Buffer} buf
  * @returns {any}
  */
 function deserializeActivations(buf) {
-  // TODO: mirror real encoding
-  return JSON.parse(buf.toString());
+  const body = buf.subarray(1);
+  if (buf[0] === TAG_JSON) return JSON.parse(body.toString());
+  if (buf[0] !== TAG_F32 || body.length % 4 !== 0) {
+    throw new Error("invalid activation encoding");
+  }
+  // copy to an aligned buffer; Buffer slices may be at odd offsets
+  const aligned = new Uint8Array(body).buffer;
+  return Array.from(new Float32Array(aligned));
 }
 
 /**
@@ -265,7 +281,6 @@ function buildActivatePayload(groupId, requestId, layerIndex, activations) {
     group_id: groupId,
     request_id: requestId,
     layer_index: layerIndex,
-    // TODO: replace with real tensor encoding
     activations_b64: serializeActivations(activations).toString("base64"),
   };
 }

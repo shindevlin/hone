@@ -83,3 +83,26 @@ test("re-registering a shard updates last_seen but preserves registered_at", () 
   expect(second.last_seen).toBeGreaterThanOrEqual(first.last_seen);
   expect(second.registered_at).toBe(first.registered_at);
 });
+
+describe("activation serialization", () => {
+  const { serializeActivations, deserializeActivations, buildActivatePayload } = require("../src/inference/shardRegistry");
+
+  test("float array round-trips via float32 binary", () => {
+    const buf = serializeActivations([0.5, -1.25, 3]);
+    expect(buf.length).toBe(1 + 3 * 4);
+    expect(deserializeActivations(buf)).toEqual([0.5, -1.25, 3]);
+  });
+
+  test("non-numeric payloads fall back to JSON", () => {
+    expect(deserializeActivations(serializeActivations({ a: [1, "x"] }))).toEqual({ a: [1, "x"] });
+  });
+
+  test("rejects corrupt buffers", () => {
+    expect(() => deserializeActivations(Buffer.from([1, 0, 0]))).toThrow();
+  });
+
+  test("payload carries base64 encoding", () => {
+    const p = buildActivatePayload("g", "r", 3, [1, 2]);
+    expect(deserializeActivations(Buffer.from(p.activations_b64, "base64"))).toEqual([1, 2]);
+  });
+});
