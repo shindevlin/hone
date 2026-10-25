@@ -1,62 +1,96 @@
-# Key Authorization — the hard-coded role model
+# Key Authorization — capabilities + an extensible key-type registry
 
-**Status: PROPOSED / NORMATIVE (2026-10-25).** One source of truth for which key
-authorizes which entry. Today `check_signature(role)` is called ad-hoc per entry
-arm and falls back to `posting` when a higher key is missing — this spec replaces
-that with a single, exhaustive, hard-coded table and a strict no-downgrade rule.
+**Status: PROPOSED / NORMATIVE (2026-10-25).** The one source of truth for which
+key may authorize which action. Designed so new key types can be added later **by
+governance, not by a chain fork** (Josh, 2026-10-25). Keys are **not per-app** —
+every key type works anywhere, each in its own specific way.
 
-## The six roles (exhaustive — these are all of them)
+## Two layers
 
-| Role | Purpose | May sign | May NEVER |
-|---|---|---|---|
-| **owner** | highest authority: key rotation, policy, un-permalock | `AccountCreate`, `AccountUpdateKey`, `SetKeyPolicy`, `OwnerAuth`, `AccountTransfer` | — |
-| **active** | **moves value** (HONE *and* name-NFTs) | `Transfer`, `Stake`/`Unstake`, `NodeRoleStake`/`Unstake`, `DeviceClaimStake`, token value moves, **all IdentityNft transfer/mint/accept/reject/soulbound-set**, auction bid/settle | key rotation, policy |
-| **posting** | daily operational + display | mine, sensor, storage, service, mempool, clock seals, commerce, LinkGit, `HardwareClaim`, `LivenessProof`, **set-primary-name** | **move any value — HONE or a name** |
-| **memo** | encrypted direct messages | memo entries | authorize value or keys |
-| **hide** | private-content / private-repo encryption (LinkGit) | `LinkGitRepoRegister` hide key | authorize value or keys |
-| **seek** | discovery/read counterpart to hide | discovery reads | authorize value or keys |
+**1. Capabilities — the fixed vocabulary (hard-coded).** The atomic things a
+signature can authorize. Every ledger entry declares exactly one required
+capability, via a single exhaustive `required_capability(entry) -> Capability`
+match (no catch-all → a new entry type cannot compile without a capability).
 
-## The value ladder and the no-downgrade rule
+**2. Key types — the extensible registry (governance data).** A key type is a
+named row mapping to *which capabilities it grants*, its *authority rank*, and
+*which key type may rotate it*. The registry lives in chain state. Authorization
+asks: does the signing key's type grant the capability this entry requires?
+Adding a key type is an `AddKeyType` governance entry — **no binary release.**
 
-Only three roles sit on the authority ladder: **posting < active < owner.**
-`memo` / `hide` / `seek` are specialized crypto keys — they authorize **nothing**
-on the value or key-management paths.
+Separating the two is what makes it extensible: the capability set is small and
+stable; key types are data that map onto it.
 
-An entry declares one **required role**. A signature is accepted from that role
-**or a strictly higher ladder role**, never a lower one:
+## Capabilities (fixed set)
 
-| Entry class | Required | Accepted from | Rejected |
-|---|---|---|---|
-| key management | owner | owner | active, posting |
-| **value (incl. name-NFT transfer)** | active | active, owner | **posting** |
-| operational / display | posting | posting, active, owner | — |
+| Capability | Authorizes | Example entries |
+|---|---|---|
+| `ROTATE` | change keys / key policy — highest | `AccountUpdateKey`, `SetKeyPolicy`, `AddKeyType` |
+| `VALUE` | move value — HONE **and** name-NFTs | `Transfer`, `Stake`, `NodeRoleStake`, `IdentityNftTransfer`, escrow lock/release |
+| `OPERATE` | everyday account operations | mine, storefront, git push, `SensorRegister`, set-primary-name |
+| `DELIVER` | fulfill / deliver + release escrow after fulfillment | `OrderFulfill`, `EscrowRelease` |
+| `SERVICE` | liveness only — proves a node runs | `*Heartbeat`, clock seals, service logs, `SensorDataCommit` |
+| `MESSAGE` | encrypted messaging / purchase intent | `OrderPlace`, reputation memos |
+| `DECRYPT` | *(not an entry signer)* holds the key others encrypt **to** | inbound private content (goods, repo keys) |
 
-This deletes the current `posting → active` fallback. **A posting key can never
-move HONE or a name.** (The HONE Bible already documents active=value /
-posting=operational; this makes the code match the Bible.)
+No-downgrade rule: an entry requiring capability X is signed only by a key type
+that grants X **or** a strictly higher-ranked type; never a lower one. In
+particular **no key short of `VALUE` can ever move HONE or a name** — posting,
+service, fulfill, etc. cannot touch value.
 
-## Implementation mandate (the "hard-code it" requirement)
+## Key-type registry (extensible — governance data)
 
-One function, one place:
+Built-in genesis rows (derived from the one BIP-39 seed at `m/44'/6942'/idx'/0'`,
+except device keys which are generated per device and registered):
 
-```
-fn required_role(entry: &LedgerEntry) -> Role   // exhaustive match, NO `_ =>`
-```
+| Key type | idx | Grants | Rank | Rotatable by | Status |
+|---|---|---|---|---|---|
+| `owner` | 0 | ROTATE (root — subsumes all) | 100 | founder 2-of-3 multisig | built |
+| `active` | 1 | VALUE | 80 | owner | built |
+| `posting` | 2 | OPERATE (+ rotates delegated keys) | 60 | owner | built |
+| `memo` | 3 | MESSAGE | 40 | posting | built |
+| `hide` | 4 | DECRYPT | 40 | posting | built |
+| `seek` | 5 | DELIVER | 40 | posting | built |
+| `fulfill` | — | DELIVER | 30 | posting | **to add** (today folded into `seek`) |
+| `service` | — | SERVICE | 20 | posting | **to add** (today: device keys) |
+| `device` | n/a | SERVICE | 20 | posting | built (`SensorKeyRegister`/`DeviceKeyRegister`) |
 
-- Exhaustive over every `LedgerEntry` variant. Adding a new entry type **fails to
-  compile** until its role is assigned — a key decision can never be forgotten or
-  left to a catch-all.
-- `validate_and_apply` authorizes **only** through `required_role` → the
-  no-downgrade check above. No per-arm ad-hoc `check_signature(.., "active")`
-  strings scattered through `tx.rs`.
-- A companion exhaustive test asserts every variant maps to a role and that no
-  value/key entry is reachable from `posting`.
+- `fulfill` and `service` become first-class, general key types that **work for
+  any account, any app** — a fulfill key signs any `DELIVER`, a service key signs
+  any `SERVICE` liveness, not scoped to Freeport.
+- Delegated keys (`memo`/`hide`/`seek`/`fulfill`/`service`/`device`) are
+  **safely losable** — they live on service nodes and the `posting` key rotates
+  them. Losing one never risks funds or identity. (This is exactly how the HyFix
+  and phone device keys already work.)
+
+## Extensibility — adding a key type with no fork
+
+`AddKeyType { name, grants: [Capability], rank, rotatable_by, keying }`, signed by
+the founder multisig, writes a new registry row. `UpdateKeyType` / `RevokeKeyType`
+likewise. Because it maps onto the **existing** capability vocabulary, no node
+binary changes — every node already knows how to check capabilities.
+
+- Adding a *key type* over existing capabilities → **data only** (governance entry).
+- Adding a *new capability* → needs a release (a new capability only exists because
+  some new entry type requires it). Kept rare and deliberate.
+
+`keying` says how the type is held: a SLIP-10 role index (derived from the seed) or
+`registered` (a per-instance pubkey enrolled on-chain, like device keys).
+
+## Implementation mandate
+
+- `required_capability(&LedgerEntry) -> Capability` — exhaustive match, no `_ =>`.
+- `authorize(account, signer_type, cap)` reads the registry, applies rank +
+  no-downgrade. One path; no scattered `check_signature(.., "active")` strings.
+- Registry in chain state, seeded at genesis with the built-in rows above.
+- A test asserts every entry maps to a capability and no `VALUE`/`ROTATE` entry is
+  reachable from an `OPERATE`-or-lower key type.
 
 ## Rollout
 
-1. Register real **active** (and **owner**) keys for the accounts that hold value
-   — today only `josh` and `shindevlin` lack them; `natoshisakamoto` already has a
-   full set, the ~1,163 reserved names hold nothing.
-2. Then ship `required_role` + the no-downgrade rule behind an **activation
-   epoch**, after all four nodes upgrade. Before the epoch, behaviour is
-   unchanged; after it, posting-moves-value is impossible chain-wide.
+1. Register real `active` (+`owner`) keys for the value-holding accounts (`josh`,
+   `shindevlin`; `natoshisakamoto` already has them).
+2. Ship the capability table + registry + no-downgrade rule behind an **activation
+   epoch**, after all nodes upgrade. Before it, behaviour is unchanged.
+3. `fulfill` / `service` added as registry rows at or after activation — no second
+   release needed for later key types.
