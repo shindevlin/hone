@@ -646,6 +646,36 @@ Each key slot can independently carry a 2FA policy backed by a *different* exter
 
 `AccountTransfer` rotates an identity to a new owner's full key set, but **requires `AccountSetPrimary` first** — the stored primary (an existing account sharing the same posting key) receives any balance before keys rotate, proving the owner won't be stranded keyless [BUILT `entry.rs:125,144`, `tx.rs:402–419`].
 
+### Identity NFTs — names as transferable assets [PROPOSED] `docs/IDENTITY_NFT.md`
+
+HONE's **first NFT type**, and the evolution of the account model above. Today a
+name *is* an account (keys live on the name); selling a name means rotating its
+keys (`AccountTransfer`). The Identity NFT splits the two: the **keypair account**
+is the durable identity that signs and holds value, and the **name becomes a
+transferable asset that a keypair account holds**. Shin holds the reserved-name
+inventory and sells names; a buyer resells or **soulbounds** a name to lock it.
+
+- **Transfer requires the `active` key** — a name is value, so it moves on the
+  same key as HONE. `posting` can never move a name (consistent with the key
+  table above). Soulbound names cannot be transferred at all.
+- **Permissive receipt:** transfer is pending until the recipient `Accept`s (or
+  `Reject`s), reusing the token model (`TokenAccept`/`TokenReject`); a name can't
+  be dumped on an unwilling account.
+- **Soulbound** is holder-set with `active`, cleared only with `owner` — a stolen
+  active key can annoy but can never *steal* a locked name. Generalizes
+  `AmberPill` (the per-hardware soulbound NFT) to per-name.
+- **`NameAuction*`** becomes price discovery that settles into an identity-NFT
+  transfer; `AccountTransfer` stays as keypair rotation/recovery only.
+- **Migration:** the ~1,162 empty reserved names (all on Shin's posting key today)
+  mint into a Shin holder account as sale inventory and stop being keyed accounts;
+  the live identities keep their keypairs and hold their own name-NFT. One-time,
+  activation-epoch'd, dry-run-verified — never a hot change.
+
+Depends on the key-hierarchy rule this Part already documents (active moves value,
+posting never does); the live `check_signature` posting-fallback for `active`
+actions is a migration-era deviation to be removed first. Proposed entry set and
+open questions: `docs/IDENTITY_NFT.md`.
+
 ### Hardware Anti-Sybil [BUILT `src/hardware.rs`]
 
 One physical machine = one HONE account.
