@@ -122,3 +122,48 @@ NFT sits on top of that corrected rule.
    exactly one primary + a tradeable inventory?
 4. Fee/escrow model for a sale — flat entry fee, or a `freeport`-style escrowed
    sale with the human-intent gate?
+
+## Decisions (2026-10-25, Josh)
+
+**Key authorization is hard-coded and exhaustive** — see `docs/KEY_AUTHORIZATION.md`.
+All six roles are enumerated there; every entry maps to exactly one required role
+via a single exhaustive `required_role()` match, and posting can never move value.
+
+### 1. Soulbound — two modes
+- **Soft lock:** set with the holder's `active` key, cleared with the `owner` key.
+  Anti-theft: a stolen active key can lock but never *steal*; the owner recovers.
+- **Permalock:** the holder can never move the name again. Unlockable **only via a
+  founder multisig** (triumvirate 2-of-3: shindevlin / natoshisakamoto / josh) —
+  an authority above any single owner key. For flagship identities.
+
+### 2. Name issuance — phased
+- **Phase 1 (now):** all names are **open, free, first-come**, EXCEPT reserved
+  names. Shin also reserves a block of **large / trademarked names up front**
+  (held as Shin inventory, soulbound) to avoid trademark disputes later.
+- **Phase 2 (at 1,000 real registrations):** once `registered_count ≥ 1000`, all
+  new names issue through **Namebase-style auctions** (`NameAuction*`). Reserved +
+  trademark names stay Shin's regardless.
+- `name_issuance` is a chain param: `open` → `auction` at the 1,000 threshold.
+
+### 3. Primary name + tradeable inventory
+- A keypair account holds an **inventory** of name-NFTs and designates **one
+  primary** (its display identity). Multiple names per account are allowed.
+- **Setting / changing the primary = `posting` key** — it is a display choice, not
+  a value move. Doable from a dashboard, or by an agent holding only the posting
+  key. (`IdentityNftSetPrimary`, posting-signed.)
+- **Transferring a name-NFT = `active` key** — it is value. (`IdentityNftTransfer`.)
+- **Client deliverable:** a primary-management dashboard (pick primary, view
+  inventory, list/transfer). Agent can drive set-primary with the posting key.
+
+### 4. Sale fee / escrow — recommendation
+Reuse the **Freeport escrow** pattern for atomic, trustless sales:
+- Seller **lists** a name at a fixed price (`active`-signed) **or** opens a
+  `NameAuction`.
+- Buyer's HONE **locks in escrow**; on the buyer's `Accept`, the name moves to the
+  buyer and the HONE releases to the seller **atomically** — neither side can be
+  cheated.
+- The **"Never Auto-Sign Transfers" human-intent gate** applies to the seller's
+  transfer.
+- Cost: just the standard entry fee, unless Shin wants a small **marketplace fee
+  to `__treasury__`** on each settled sale (open question — a flat bps cut is easy
+  to add and funds the DAO; default none).
