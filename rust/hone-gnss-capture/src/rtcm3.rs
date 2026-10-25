@@ -13,7 +13,7 @@ pub fn extract_1005_position(frame: &Frame) -> Option<(i64, i64, i64)> {
     if frame.msg_type != 1005 { return None; }
     // Payload starts at byte 3. After 12-bit msg_type, the ECEF fields are:
     // bits 12-23: ref station id (12 bits), then reserved/itrf/gps/glo/gal flags
-    // ECEF X: bits 34-68 (35 bits, signed), Y: 70-104, Z: 106-140
+    // ECEF X: bits 34-71, Y: 74-111, Z: 114-151 (38-bit signed, 0.1 mm)
     // For simplicity parse the known bit offsets from the spec.
     let p = &frame.raw[3..]; // raw payload (without framing bytes and CRC)
     if p.len() < 19 { return None; }
@@ -21,7 +21,8 @@ pub fn extract_1005_position(frame: &Frame) -> Option<(i64, i64, i64)> {
     // Read as big-endian bits. ECEF X starts at bit 34 of payload (0-indexed from bit 0 = MSB of p[0]).
     let x = read_signed_bits(p, 34, 38);
     let y = read_signed_bits(p, 74, 38);
-    let z = read_signed_bits(p, 112, 38);
+    // DF025 Z follows the 2-bit quarter-cycle indicator (bits 112-113), so it starts at 114.
+    let z = read_signed_bits(p, 114, 38);
     Some((x, y, z))
 }
 

@@ -23,10 +23,29 @@ async fn main() -> Result<()> {
 
     let config = Config::from_env();
 
+    // Subcommands:
+    //   hone-gnss-capture pubkey                         print sensor id + device pubkey
+    //   hone-gnss-capture enroll --owner-key-file PATH   register sensor + enroll device key
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("pubkey") => {
+            let key = chain::load_or_create_device_key(&chain::device_key_path(&config))?;
+            println!("sensor {}  device pubkey {}", chain::sensor_id_for(&config), chain::pubkey_hex(&key));
+            return Ok(());
+        }
+        Some("enroll") => {
+            let path = args.iter().position(|a| a == "--owner-key-file")
+                .and_then(|i| args.get(i + 1))
+                .ok_or_else(|| anyhow::anyhow!("usage: hone-gnss-capture enroll --owner-key-file PATH"))?;
+            return chain::enroll(&config, path).await;
+        }
+        _ => {}
+    }
+
     info!("HONE GNSS Capture v0.1.0");
     info!("device: {}  geodnet: {}:{}", config.device_ip, config.geodnet_ip, config.geodnet_port);
-    info!("listen port: {}  miner: {}  chain interval: {} frames",
-        config.listen_port, config.miner, config.chain_interval);
+    info!("listen port: {}  miner: {}  signed chain commit every {} s",
+        config.listen_port, config.miner, config.commit_secs);
     if config.forward { info!("caster forwarding: enabled"); }
 
     let arp_procs: Arc<Mutex<Vec<tokio::process::Child>>> = Arc::new(Mutex::new(Vec::new()));
@@ -150,7 +169,7 @@ async fn handle_connection(
 
     loop {
         match socket.read(&mut raw).await {
-            Ok(0) => { info!("NTRIP client disconnected"); break; }
+            Ok(0) => { info!("NTRIP client disconnected"); recorder.flush().await; break; }
             Ok(n) => {
                 buf.extend_from_slice(&raw[..n]);
 
@@ -233,13 +252,14 @@ async fn handle_connection(
                         let _ = tx.try_send(frame.raw.clone());
                     }
 
+                    // Every frame goes into the signed batch (committed once per window).
+                    recorder.add_frame(&frame.raw).await;
                     if frame_count % config.chain_interval as u64 == 0 {
                         info!("frames={} bytes={} type={}", frame_count, total_bytes, frame.msg_type);
-                        recorder.record(frame.msg_type, frame.payload_bytes).await;
                     }
                 }
             }
-            Err(e) => { warn!("socket read: {}", e); break; }
+            Err(e) => { warn!("socket read: {}", e); recorder.flush().await; break; }
         }
     }
 }

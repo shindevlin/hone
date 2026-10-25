@@ -13,10 +13,10 @@ path = "src/main.rs"
 [workspace]
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }  # must match hone-node canonical_signing_message key order
 base64 = "0.22"
 urlencoding = "2"
 anyhow = "1"

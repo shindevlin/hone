@@ -27,6 +27,12 @@ pub struct Config {
     pub forward:        bool,
     pub chain_interval: u32,
     pub casters:        Vec<Caster>,
+    /// Seconds per signed chain commit (one batch of frames). Default 30 = one epoch.
+    pub commit_secs:    u64,
+    /// Chain id included in signed messages.
+    pub chain_id:       String,
+    /// Device key file (hex ed25519 seed) used to sign sensor commits.
+    pub key_file:       String,
 }
 
 impl Config {
@@ -71,6 +77,12 @@ impl Config {
         let chain_interval: u32 = env::var("HONE_GNSS_CHAIN_INTERVAL")
             .ok().and_then(|s| s.parse().ok()).unwrap_or(30);
 
+        let commit_secs: u64 = env::var("HONE_GNSS_COMMIT_SECS")
+            .ok().and_then(|s| s.parse().ok()).filter(|n: &u64| *n >= 5).unwrap_or(30);
+        let chain_id = env::var("HONE_CHAIN_ID").unwrap_or_else(|_| "hone".to_string());
+        let key_file = env::var("HONE_GNSS_KEY_FILE")
+            .unwrap_or_else(|_| "/var/lib/hone-gnss-capture/device.key".to_string());
+
         let casters = vec![
             Caster {
                 name:       "onocoy".to_string(),
@@ -95,7 +107,7 @@ impl Config {
         Self {
             device_ip, device_sn, geodnet_ip, geodnet_port, listen_port,
             iface, arp_spoof, gateway_ip, miner, api_port, auth_token,
-            forward, chain_interval, casters,
+            forward, chain_interval, casters, commit_secs, chain_id, key_file,
         }
     }
 }
