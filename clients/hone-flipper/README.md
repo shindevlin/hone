@@ -102,7 +102,7 @@ Flipper sensors → sign with ed25519 sk → BLE frame → phone app → chain e
 | `NFC_SCAN`        | Tech, UID, ATQA, SAK                       |
 | `IBUTTON`         | 64-bit ROM code, family byte               |
 | `HEARTBEAT`       | Battery %, uptime (s), firmware version    |
-| `IR_CAPTURE`      | (TODO) raw IR pulse data                   |
+| `IR_CAPTURE`      | (not yet implemented) raw IR pulse data                   |
 
 ### Messages phone sends (no signature required)
 
@@ -143,9 +143,9 @@ clients/hone-flipper/
     hone_wallet.c           — archived hardware wallet prototype (v0.2)
 ```
 
-## Phase 9 TODOs
+## Phase 9 roadmap (unimplemented)
 
-- Wire BLE NUS peripheral (see `scenes/hone_scene_ble.c` TODOs)
+- Wire BLE NUS peripheral (see the "Planned" notes in `scenes/hone_scene_ble.c`)
 - Sub-GHz scan loop posting `SUBGHZ_OBS` frames
 - RFID/NFC scan callbacks
 - iButton scan callbacks

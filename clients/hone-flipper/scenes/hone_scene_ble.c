@@ -5,7 +5,7 @@
  * how to pair. The actual BLE NUS peripheral is managed in hone.c;
  * this scene is display-only.
  *
- * TODO (Phase 9 wiring):
+ * Planned (Phase 9 wiring, tracked in README):
  *   - Start BLE NUS peripheral via furi_hal_bt_start_advertising()
  *     or profiles/serial_profile.h (matches hone_ble_relay pattern)
  *   - Register RX callback to receive HONE_MSG_ENTRY_HASH /
@@ -52,7 +52,7 @@ bool hone_scene_ble_on_event(void* context, SceneManagerEvent event) {
     UNUSED(context);
     UNUSED(event);
     /*
-     * TODO: handle HoneEventBlePaired / HoneEventBleDisconnected custom
+     * Planned: handle HoneEventBlePaired / HoneEventBleDisconnected custom
      * events posted from the BLE RX callback, and refresh the text_box.
      */
     return false;
@@ -62,7 +62,7 @@ void hone_scene_ble_on_exit(void* context) {
     HoneApp* app = context;
     text_box_reset(app->text_box);
     /*
-     * TODO: stop advertising / disconnect if user navigates away
+     * Planned: stop advertising / disconnect if user navigates away
      * while not yet paired (optional — auto-reconnect is preferred).
      */
 }
