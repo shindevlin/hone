@@ -22,6 +22,15 @@ npx jest --testPathPatterns='bridge'   # pattern match
 
 All tests must pass before submitting a PR. Current count: 1,151+.
 
+## TODO/FIXME count
+
+```bash
+scripts/todo-count.sh          # project-owned count (currently 17)
+scripts/todo-count.sh --list   # each matching line
+```
+
+Excludes vendored `ludicrous/` (Warp fork), retired `_archived/` (Node prototype), and `reports/` prose, so the number tracks hone's own markers.
+
 ## Commit format
 
 We use atomic, versioned commits:
