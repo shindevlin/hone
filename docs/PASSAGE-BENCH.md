@@ -18,6 +18,8 @@ puck-sim --scenario container-rain --model seal --out rain.psg --device-out rain
 passage-bench --log rain.psg --device rain.json --measured-ua 95
 puck-sim --scenario clean --corrupt edit --out bad.psg --device-out bad.json
 passage-bench --log bad.psg --device bad.json     # must FAIL: signature + hash chain
+puck-sim --scenario dry-box --out box.psg --device-out box.json
+passage-bench --log box.psg --device box.json     # must FAIL: "wall" puck never on steel
 ```
 
 `passage-bench` exit codes: 0 pass, 1 warnings, 2 failures, 3 bad input. Add `--json` for a machine-readable report.
@@ -26,7 +28,8 @@ passage-bench --log bad.psg --device bad.json     # must FAIL: signature + hash 
 
 | Item | For | Rough cost |
 |---|---|---|
-| Device under test, or a stand-in: RAK4631 WisBlock starter kit, or a Heltec V4, plus SHT45, BME688 and SCD41 breakouts | everything | $40–80 |
+| Device under test, or a stand-in: RAK4631 WisBlock starter kit, or a Heltec V4, plus SHT45, BME688, SCD41, LIS2DW12 accelerometer and NTC or TMP117 wall-probe breakouts, a reed switch and a pot magnet | everything | $50–90 |
+| A sheet of bare steel (at least 30 × 30 cm) or a steel shelf | mount and wall-probe tests | — |
 | Nordic Power Profiler Kit II (PPK2) | battery life | ~$100 |
 | 3 small airtight jars + table salt (NaCl), magnesium chloride (MgCl₂), potassium chloride (KCl), distilled water | RH calibration | ~$20 |
 | Reference thermometer/hygrometer (±0.2 °C) | temperature check | ~$30 |
@@ -41,8 +44,9 @@ passage-bench --log bad.psg --device bad.json     # must FAIL: signature + hash 
    - set `sensor_id` and `pubkey_hex`;
    - delete `expect` and `calibration`;
    - check `tick_s`, `gas_every`, `co2_every` and `battery_mah` against the real build.
-3. To get a log, connect USB, send `dump`, and save the terminal output to a file. That file is the bench log; noise lines are ignored.
-4. Run `passage-bench --log log.txt --device device.json`.
+3. Set the placement over BLE: `wall` for the mount tests, `bench` for the jar and fridge tests. It shows in the bench report under `mount`.
+4. To get a log, connect USB, send `dump`, and save the terminal output to a file. That file is the bench log; noise lines are ignored.
+5. Run `passage-bench --log log.txt --device device.json`.
 
 Chain registration (`SensorRegister` + `SensorKeyRegister`) is not needed on the bench.
 
@@ -57,7 +61,7 @@ Pass / fail:
 | Check | Seal | Live |
 |---|---|---|
 | Target | ≥ 5 years on 7,700 mAh (85 % usable) | ≥ 365 trip-days per charge on 3,000 mAh (90 % usable) |
-| Average current to pass | ≤ ~149 µA (design budget ~92 µA, ≈ 2.2 mAh/day) | ≤ ~308 µA (budget ~325 µA, ≈ 7.8 mAh/day) |
+| Average current to pass | ≤ ~149 µA (design budget ~92 µA, ≈ 2.2 mAh/day, plus a few µA for the accelerometer and wall probe) | ≤ ~308 µA (budget ~325 µA, ≈ 7.8 mAh/day) |
 | Sleep floor, all sensors off | ≤ 5 µA | ≤ 10 µA |
 
 - The bench warns between 60 % and 100 % of target and fails below that.
@@ -138,11 +142,25 @@ Notes:
 - **Vent response:** move from the MgCl₂ jar to the NaCl jar. RH reaches 63 % of the step within 30 min. Slower means the vent or membrane is restricting air.
 - Run the bench after each step. `events` lists the counts; tamper shows as a warning by design.
 
+## 8b. Magnet mount, wall probe, motion (placement `wall`)
+
+1. **Mount switch.** Stick the puck on the steel sheet for 2 h, pull it off for 30 min, then put it back. Expect:
+   - `MOUNTED` on the stuck periods;
+   - `mount` WARN with 1 removal, about 0.5 h unmounted;
+   - the passport shows `removals 1`.
+
+   Then never mount it at all for 2 h with placement `wall`: the bench must FAIL `mount`.
+2. **Wall probe.** On the steel sheet, chill one spot with an ice pack behind the steel. The wall temperature drops while the air doesn't.
+   - Compare against the reference thermometer taped to the steel: within ±0.5 °C.
+   - With a cold enough spot (below the room's dew point, ~13 °C at 22 °C / 50 %), the passport should count wall-wet time and a condensation event.
+3. **Motion.** Log 1 h still on a desk (motion under 5 mg), then 1 h on a running washing machine or in a car (well above 15 mg). The passport's moving hours should match the moving hour.
+4. **Hold strength.** The puck must stay on a vertical steel sheet through the drop and shock test (§8) when stuck to it, and must not slide under its own weight at 60 °C (sun-heated wall). Test with a heat gun or warm oven, puck switched off.
+
 ## 9. Radio
 
 - **BLE:** a full flash dump to a phone or laptop; the bench passes on the dumped log.
-- **LoRa:** Meshtastic client-mute to a Heltec V4 or Hone Max. Frames of ≤ 6 records arrive and verify.
-- **In a container:** use the antenna test in the hardware-tiers doc §11 (vent, door seam, middle; 10 / 50 / 200 m).
+- **LoRa:** Meshtastic client-mute to a Heltec V4 or Hone Max. Frames of ≤ 5 records arrive and verify.
+- **In a container:** use the antenna test in the hardware-tiers doc §11 (vent, door seam, middle; 10 / 50 / 200 m). The door puck sits on the door frame by its magnet, with the coupler variants across the gasket gap.
 
 ## 10. Results sheet
 

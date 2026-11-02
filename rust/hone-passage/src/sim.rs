@@ -1,4 +1,4 @@
-//! Puck simulator: produces signed PSG1 logs that look like a real puck's, for scenarios
+//! Puck simulator: produces signed PSG2 logs that look like a real puck's, for scenarios
 //! the scorer and the bench checker must handle. Deterministic for a given seed.
 //!
 //! Sampling follows the firmware contract (docs/PASSAGE-DEVICE.md): one record per tick,
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::bench::{CalWindow, DeviceProfile, Expect};
-use crate::wire::{hdr, rec, Frame, Header, Record};
+use crate::wire::{hdr, placement, rec, Frame, Header, Record};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,10 +44,12 @@ pub enum Scenario {
     SensorFault,
     SaltCal,
     FridgeCondensation,
+    RemovedMidway,
+    DryBox,
 }
 
 impl Scenario {
-    pub const ALL: [Scenario; 8] = [
+    pub const ALL: [Scenario; 10] = [
         Scenario::Clean,
         Scenario::HumidWarehouse,
         Scenario::ContainerRain,
@@ -56,6 +58,8 @@ impl Scenario {
         Scenario::SensorFault,
         Scenario::SaltCal,
         Scenario::FridgeCondensation,
+        Scenario::RemovedMidway,
+        Scenario::DryBox,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -67,6 +71,8 @@ impl Scenario {
             Scenario::SensorFault => "sensor-fault",
             Scenario::SaltCal => "salt-cal",
             Scenario::FridgeCondensation => "fridge-condensation",
+            Scenario::RemovedMidway => "removed-midway",
+            Scenario::DryBox => "dry-box",
         }
     }
     pub fn parse(s: &str) -> Option<Scenario> {
@@ -82,6 +88,8 @@ impl Scenario {
             Scenario::SensorFault => "Calm voyage, but T/RH freezes for 3 days with no fault flag. The bench must warn.",
             Scenario::SaltCal => "Bench calibration: salt jars NaCl 75.3%, MgCl2 32.8%, KCl 84.3%, then fresh air (CO2 ~420). Calibration windows included.",
             Scenario::FridgeCondensation => "Bench test: room, 4 h in a fridge, back to the room. Expect at least 1 condensation event.",
+            Scenario::RemovedMidway => "Wall puck taken off the steel for 6 h on day 10 (sits in a dry box), then put back. The passport shows 1 removal; the bench warns.",
+            Scenario::DryBox => "Fraud attempt: a 'wall' puck that never touches steel and never moves, kept in a dry box. The bench must fail it.",
         }
     }
     /// Default length in days.
@@ -92,6 +100,22 @@ impl Scenario {
             Scenario::SensorFault => 15.0,
             Scenario::SaltCal => 2.0,
             Scenario::FridgeCondensation => 0.5,
+            Scenario::RemovedMidway | Scenario::DryBox => 20.0,
+        }
+    }
+    /// Install placement written into every header.
+    pub fn placement(self) -> u8 {
+        match self {
+            Scenario::SaltCal | Scenario::FridgeCondensation => placement::BENCH,
+            _ => placement::WALL,
+        }
+    }
+    /// Days spent parked in a warehouse before trucking to port.
+    fn stationary_days(self) -> f64 {
+        match self {
+            Scenario::Clean | Scenario::ContainerRain => 2.0,
+            Scenario::HumidWarehouse => 5.0,
+            _ => 0.0,
         }
     }
 }
@@ -252,6 +276,14 @@ fn env(s: Scenario, h: f64) -> Env {
             let co2 = if h >= 36.0 { 420.0 } else { 600.0 }; // jars trap breath CO₂
             Env { temp: 25.0, rh, co2, gas: 10.0, flags: 0, stuck: false }
         }
+        Scenario::RemovedMidway => {
+            if (240.0..246.0).contains(&h) {
+                Env { temp: 22.0, rh: 45.0, ..base }
+            } else {
+                base
+            }
+        }
+        Scenario::DryBox => Env { temp: 22.0 + 0.3 * (TAU * h / 24.0).sin(), rh: 45.0, ..base },
         Scenario::FridgeCondensation => {
             // Room 26 °C / 60 % for 4 h, fridge 4 °C / 85 % for 4 h, room again.
             if h < 4.0 {
@@ -268,6 +300,39 @@ fn env(s: Scenario, h: f64) -> Env {
             }
         }
     }
+}
+
+/// Wall-probe temperature, motion (RMS milli-g) and whether the magnet is on steel.
+fn wall_motion(s: Scenario, h: f64, e: &Env) -> (f64, f64, bool) {
+    let d = h / 24.0;
+    let free = |motion: f64| (e.temp, motion, false); // probe in air, not on steel
+    match s {
+        Scenario::SaltCal | Scenario::FridgeCondensation | Scenario::DryBox => return free(1.0),
+        Scenario::RemovedMidway if (240.0..246.0).contains(&h) => return free(1.0),
+        _ => {}
+    }
+    let stat = s.stationary_days();
+    if d < stat {
+        // Parked in a warehouse: wall close to the air, almost no motion.
+        return (e.temp - 0.5, 2.0, true);
+    }
+    let motion = if stat > 0.0 && d < stat + 0.1 {
+        150.0 // truck to port
+    } else {
+        40.0 + 15.0 * (TAU * h / 37.0).sin() // ship roll and swell
+    };
+    let wall = if s == Scenario::ContainerRain {
+        let hod = h % 24.0;
+        if hod < 6.0 {
+            30.0 - 14.0 * (0.5 - 0.5 * (TAU * hod / 6.0).cos())
+        } else {
+            30.0 + 4.0 * (std::f64::consts::PI * (hod - 6.0) / 18.0).sin()
+        }
+    } else {
+        // Steel follows sun and night much more than the air inside.
+        25.0 + 6.0 * (TAU * h / 24.0).sin()
+    };
+    (wall, motion, true)
 }
 
 /// Small calibration offset the simulated sensor carries (within SHT45 tolerance).
@@ -299,6 +364,7 @@ pub fn simulate(cfg: &SimConfig, sk: &SigningKey) -> Vec<Frame> {
             prev_hash: *prev_hash,
             fw_build: cfg.fw_build,
             boot_count: 1,
+            placement: cfg.scenario.placement(),
         };
         let f = Frame::sign(header, std::mem::take(records), sk);
         *prev_hash = f.batch_hash();
@@ -339,6 +405,12 @@ pub fn simulate(cfg: &SimConfig, sk: &SigningKey) -> Vec<Frame> {
         } + rng.noise(2.0);
         r.vbat_mv = vbat.round() as u16;
         r.flags = e.flags;
+        let (wall, motion, mounted) = wall_motion(cfg.scenario, h, &e);
+        r.wall_temp_c_x100 = ((wall + rng.noise(0.05)) * 100.0).round() as i16;
+        r.motion_mg = (motion + rng.noise(3.0)).round().max(0.0) as u16;
+        if mounted {
+            r.flags |= rec::MOUNTED;
+        }
         if cfg.scenario == Scenario::SensorFault && (i == 900 || i == 901) {
             r.co2_ppm = crate::wire::NONE_U16;
             r.flags |= rec::FAULT_CO2;
@@ -360,6 +432,14 @@ pub fn profile_for(cfg: &SimConfig, sensor_id: &str, sk: &SigningKey) -> DeviceP
         Scenario::Clean => {
             ex.risk_band = Some("low".into());
             ex.condensation_max = Some(0);
+        }
+        Scenario::RemovedMidway => {
+            ex.risk_band = Some("low".into());
+            ex.removals_min = Some(1);
+        }
+        Scenario::DryBox => {
+            ex.risk_band = Some("low".into());
+            ex.moving_hours_max = Some(0.0);
         }
         Scenario::HumidWarehouse => {
             ex.risk_band = Some("watch".into());
@@ -400,6 +480,13 @@ pub fn profile_for(cfg: &SimConfig, sensor_id: &str, sk: &SigningKey) -> DeviceP
         }
         Scenario::FridgeCondensation => {
             ex.condensation_min = Some(1);
+        }
+    }
+    if cfg.scenario.placement() == placement::WALL && cfg.scenario != Scenario::DryBox {
+        // A real voyage moves for days; a wall puck stays on the steel unless removed.
+        ex.moving_hours_min = Some(100.0);
+        if cfg.scenario != Scenario::RemovedMidway {
+            ex.removals_max = Some(0);
         }
     }
     p.expect = Some(ex);

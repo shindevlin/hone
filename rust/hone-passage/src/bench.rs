@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::sim::{cadence, Model};
-use crate::wire::{pubkey_from_hex, rec, Frame};
+use crate::wire::{placement, pubkey_from_hex, rec, Frame};
 use crate::{build_passport, passport_hash, Passport, Thresholds};
 
 /// What the bench knows about the device under test (device.json).
@@ -101,6 +101,14 @@ pub struct Expect {
     pub co2_rise_max: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gas_anomalies_min: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving_hours_min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving_hours_max: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removals_min: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removals_max: Option<u32>,
 }
 
 /// Calibration tolerances (SHT45 is ±1.0 %RH / ±0.1 °C typical; SCD41 ±(50 ppm + 5 %)).
@@ -310,10 +318,23 @@ pub fn run(profile: &DeviceProfile, frames: &[Frame], opts: &RunOptions) -> Repo
     }
 
     // ── 5. Plausible ranges ──
+    let place = ordered.first().map(|f| f.header.placement).unwrap_or(placement::UNKNOWN);
     let mut out_of_range = Vec::new();
     let mut missing_trh = 0usize;
+    let mut missing_wall = 0usize;
+    let mut missing_motion = 0usize;
     for x in &rows {
         let r = &x.r;
+        match r.wall_temp_c() {
+            Some(w) if !(-40.0..=85.0).contains(&w) => out_of_range.push(format!("wall {w} °C")),
+            None if placement::magnet_mounted(place) && r.flags & rec::FAULT_WALL == 0 => missing_wall += 1,
+            _ => {}
+        }
+        match r.motion_mg() {
+            Some(m) if m > 16000.0 => out_of_range.push(format!("motion {m} mg")),
+            None if r.flags & rec::FAULT_MOTION == 0 => missing_motion += 1,
+            _ => {}
+        }
         match (r.temp_c(), r.rh()) {
             (Some(t), Some(h)) => {
                 if !(-40.0..=85.0).contains(&t) {
@@ -345,13 +366,19 @@ pub fn run(profile: &DeviceProfile, frames: &[Frame], opts: &RunOptions) -> Repo
             }
         }
     }
-    if !out_of_range.is_empty() || missing_trh > 0 {
+    if !out_of_range.is_empty() || missing_trh > 0 || missing_wall > 0 || missing_motion > 0 {
         let mut d = Vec::new();
         if !out_of_range.is_empty() {
             d.push(format!("{} values out of range (e.g. {})", out_of_range.len(), out_of_range[..out_of_range.len().min(3)].join(", ")));
         }
         if missing_trh > 0 {
             d.push(format!("{missing_trh} records lack T/RH without a fault flag"));
+        }
+        if missing_wall > 0 {
+            d.push(format!("{missing_wall} records lack wall temperature on a magnet-mounted puck"));
+        }
+        if missing_motion > 0 {
+            d.push(format!("{missing_motion} records lack motion without a fault flag"));
         }
         c.add("ranges", Level::Fail, d.join("; "));
     } else {
@@ -404,6 +431,34 @@ pub fn run(profile: &DeviceProfile, frames: &[Frame], opts: &RunOptions) -> Repo
         if tamper > 0 { Level::Warn } else { Level::Pass },
         format!("door/light on {door} records, tamper on {tamper}, shock on {shock}"),
     );
+
+    // ── 7b. Magnet mount ──
+    let placements: std::collections::BTreeSet<u8> = ordered.iter().map(|f| f.header.placement).collect();
+    let mounted = rows.iter().filter(|x| x.r.mounted()).count();
+    let mut removals = 0usize;
+    let mut unmounted_s = 0u64;
+    for w in rows.windows(2) {
+        if w[0].r.mounted() && !w[1].r.mounted() {
+            removals += 1;
+        }
+        if mounted > 0 && !w[0].r.mounted() {
+            unmounted_s += w[1].t.saturating_sub(w[0].t);
+        }
+    }
+    let pname = placement::name(place);
+    if placements.len() > 1 {
+        c.add("mount", Level::Warn, format!("placement changes within the log: {:?}", placements.iter().map(|p| placement::name(*p)).collect::<Vec<_>>()));
+    } else if place == placement::UNKNOWN {
+        c.add("mount", Level::Warn, "placement not set at install (wall, door, cargo or bench)");
+    } else if !placement::magnet_mounted(place) {
+        c.add("mount", Level::Pass, format!("{pname} placement, not magnet-mounted"));
+    } else if mounted == 0 {
+        c.add("mount", Level::Fail, format!("claims {pname} placement but was never held to steel (mount switch never closed)"));
+    } else if removals > 0 || mounted < rows.len() {
+        c.add("mount", Level::Warn, format!("{pname} puck taken off the steel {removals} time(s); {} unmounted", fmt_hours(unmounted_s)));
+    } else {
+        c.add("mount", Level::Pass, format!("{pname} puck held to steel on every record"));
+    }
 
     // ── 8. Battery ──
     let vb: Vec<u16> = rows.iter().filter_map(|x| x.r.vbat_mv()).collect();
@@ -499,8 +554,11 @@ pub fn run(profile: &DeviceProfile, frames: &[Frame], opts: &RunOptions) -> Repo
         bound("condensation events", s.condensation_events as i64, ex.condensation_min.map(i64::from), ex.condensation_max.map(i64::from));
         bound("CO2 rise", s.co2_rise_ppm as i64, ex.co2_rise_min.map(i64::from), ex.co2_rise_max.map(i64::from));
         bound("gas anomalies", s.gas_anomalies as i64, ex.gas_anomalies_min.map(i64::from), None);
+        bound("removals", s.removals as i64, ex.removals_min.map(i64::from), ex.removals_max.map(i64::from));
+        let x10 = |h: f32| (h * 10.0).round() as i64;
+        bound("moving hours ×10", s.moving_hours_x10 as i64, ex.moving_hours_min.map(x10), ex.moving_hours_max.map(x10));
         if misses.is_empty() {
-            c.add("expected results", Level::Pass, format!("score {} ({}), condensation {}, CO2 rise {}, gas anomalies {}", passport.score, passport.risk_band, s.condensation_events, s.co2_rise_ppm, s.gas_anomalies));
+            c.add("expected results", Level::Pass, format!("score {} ({}), condensation {}, CO2 rise {}, gas anomalies {}, removals {}, moving {:.1} h", passport.score, passport.risk_band, s.condensation_events, s.co2_rise_ppm, s.gas_anomalies, s.removals, s.moving_hours_x10 as f64 / 10.0));
         } else {
             c.add("expected results", Level::Fail, misses.join("; "));
         }
@@ -550,13 +608,18 @@ pub fn render(r: &Report) -> String {
     }
     let p = &r.passport;
     s.push_str(&format!(
-        "\nPassport: score {} ({}), humid {:.1} h, condensation {}, CO2 rise {} ppm, gas anomalies {}\nPassport hash (PassageClose.passport_hash): {}\nBatches ready for SensorDataCommit: {}\n\nVERDICT: {}\n",
+        "\nPassport: score {} ({}), humid {:.1} h, condensation {} (wall wet {:.1} h), CO2 rise {} ppm, gas anomalies {}\nIntegrity: moving {:.1} h, removals {}, door {}, tamper {}\nPassport hash (PassageClose.passport_hash): {}\nBatches ready for SensorDataCommit: {}\n\nVERDICT: {}\n",
         p.score,
         p.risk_band,
         p.summary.humid_hours_x10 as f64 / 10.0,
         p.summary.condensation_events,
+        p.summary.wall_wet_hours_x10 as f64 / 10.0,
         p.summary.co2_rise_ppm,
         p.summary.gas_anomalies,
+        p.summary.moving_hours_x10 as f64 / 10.0,
+        p.summary.removals,
+        p.summary.door_events,
+        p.summary.tamper_events,
         r.passport_hash,
         r.commits.len(),
         r.verdict.label()
@@ -582,7 +645,8 @@ mod tests {
     }
 
     /// Every scenario on both models gives the expected verdict. The only Warn on a good
-    /// simulated device is "battery life not measured"; SensorFault must add a health warning.
+    /// simulated device is "battery life not measured"; SensorFault must add a health warning,
+    /// RemovedMidway a mount warning, and DryBox (never on steel) must fail.
     #[test]
     fn every_scenario_gives_the_expected_verdict() {
         for model in [Model::Seal, Model::Live] {
@@ -594,6 +658,14 @@ mod tests {
                     assert!(problems.iter().any(|p| p.starts_with("sensor health")), "{:?}", problems);
                     assert!(problems.iter().any(|p| p.starts_with("fault flags")), "{:?}", problems);
                     assert!(!problems.iter().any(|p| p.contains("[FAIL]")), "{:?}", problems);
+                } else if s == Scenario::RemovedMidway {
+                    assert_eq!(problems.len(), 1, "{:?}", problems);
+                    assert!(problems[0].starts_with("mount [WARN]"), "{:?}", problems);
+                    assert_eq!(r.passport.summary.removals, 1);
+                } else if s == Scenario::DryBox {
+                    assert_eq!(r.verdict, Level::Fail);
+                    assert_eq!(problems.len(), 1, "{:?}", problems);
+                    assert!(problems[0].starts_with("mount [FAIL]"), "{:?}", problems);
                 } else {
                     assert!(problems.is_empty(), "{} {}: {:?}", s.name(), model.name(), problems);
                     assert_eq!(r.verdict, Level::Warn, "only the unmeasured battery warns");

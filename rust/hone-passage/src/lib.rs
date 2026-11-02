@@ -21,7 +21,10 @@ pub mod sim;
 pub mod wire;
 
 /// Bump when the scoring rules change; it is part of the passport (and so of its hash).
-pub const MODEL_VERSION: &str = "passage-risk-0.1";
+pub const MODEL_VERSION: &str = "passage-risk-0.2";
+
+/// Motion (RMS milli-g) at or above this counts as moving (truck, ship roll, handling).
+pub const MOVING_MG: f32 = 15.0;
 
 /// One puck reading.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -38,6 +41,15 @@ pub struct Reading {
     /// Mold-gas index from the gas sensor's classifier (0–100), if fitted.
     #[serde(default)]
     pub gas_index: Option<f32>,
+    /// Container wall temperature from the contact probe in the magnet base.
+    #[serde(default)]
+    pub wall_temp_c: Option<f32>,
+    /// Motion over the sample interval, RMS milli-g.
+    #[serde(default)]
+    pub motion_mg: Option<f32>,
+    /// Record flags (`wire::rec`): door, tamper, mounted, faults.
+    #[serde(default)]
+    pub flags: u16,
 }
 
 /// Scoring thresholds. Defaults are conservative starting points for green coffee.
@@ -87,6 +99,15 @@ pub struct Summary {
     /// Largest sustained CO₂ rise over baseline, ppm (0 if none qualified).
     pub co2_rise_ppm: i32,
     pub gas_anomalies: u32,
+    /// Hours the wall sat at or below the air's dew point (water forming on it), ×10, per puck.
+    pub wall_wet_hours_x10: u32,
+    /// Hours spent moving (motion ≥ MOVING_MG), ×10, per puck.
+    pub moving_hours_x10: u32,
+    /// Integrity (not scored): door/light openings, case openings, and times a
+    /// magnet-mounted puck was taken off the steel.
+    pub door_events: u32,
+    pub tamper_events: u32,
+    pub removals: u32,
 }
 
 /// The condition passport for one passage.
@@ -128,6 +149,29 @@ struct PuckFindings {
     condensation: u32,
     co2_rise: f32,
     gas_anomalies: u32,
+    wall_wet_s: u64,
+    moving_s: u64,
+    door: u32,
+    tamper: u32,
+    removals: u32,
+}
+
+fn wall_wet(r: &Reading) -> bool {
+    matches!(r.wall_temp_c, Some(w) if w <= dew_point_c(r.temp_c, r.rh))
+}
+
+/// Rising edges of a per-reading condition.
+fn edges(rs: &[&Reading], f: impl Fn(&Reading) -> bool) -> u32 {
+    let mut n = 0;
+    let mut prev = false;
+    for r in rs {
+        let now = f(r);
+        if now && !prev {
+            n += 1;
+        }
+        prev = now;
+    }
+    n
 }
 
 fn score_puck(rs: &[&Reading], th: &Thresholds) -> PuckFindings {
@@ -135,15 +179,28 @@ fn score_puck(rs: &[&Reading], th: &Thresholds) -> PuckFindings {
     // Humid time: sum the gaps between consecutive readings while RH is high (gaps capped
     // at 2 h so a puck that slept does not count missing time).
     for w in rs.windows(2) {
+        let gap = (w[1].t.saturating_sub(w[0].t)).min(2 * 3600);
         if w[0].rh >= th.rh_risk {
-            f.humid_s += (w[1].t.saturating_sub(w[0].t)).min(2 * 3600);
+            f.humid_s += gap;
+        }
+        if wall_wet(w[0]) {
+            f.wall_wet_s += gap;
+        }
+        if matches!(w[0].motion_mg, Some(m) if m >= MOVING_MG) {
+            f.moving_s += gap;
         }
     }
-    // Condensation: rising edges of (RH at the condensation threshold) or (temperature at or
-    // below the dew point of any reading in the preceding window).
+    use crate::wire::rec;
+    f.door = edges(rs, |r| r.flags & rec::DOOR != 0);
+    f.tamper = edges(rs, |r| r.flags & rec::TAMPER != 0);
+    // A removal is mounted -> not mounted; a puck that was never mounted has none.
+    f.removals = edges(rs, |r| r.flags & rec::MOUNTED == 0).saturating_sub(u32::from(rs.first().is_some_and(|r| r.flags & rec::MOUNTED == 0)));
+    // Condensation: rising edges of (RH at the condensation threshold) or (the container wall
+    // at or below the air's dew point) or (temperature at or below the dew point of any
+    // reading in the preceding window).
     let mut in_event = false;
     for (i, r) in rs.iter().enumerate() {
-        let mut condensing = r.rh >= th.rh_condense;
+        let mut condensing = r.rh >= th.rh_condense || wall_wet(r);
         if !condensing {
             for prev in rs[..i].iter().rev() {
                 if r.t.saturating_sub(prev.t) > th.condense_window_s { break; }
@@ -208,17 +265,27 @@ pub fn build_passport(
     }
 
     let mut humid_s_total = 0u64;
+    let mut wall_wet_s_total = 0u64;
+    let mut moving_s_total = 0u64;
     let mut co2_rise = 0.0_f32;
     for p in &pucks {
         let rs: Vec<&Reading> = sorted.iter().copied().filter(|r| &r.puck == p).collect();
         let f = score_puck(&rs, th);
         humid_s_total += f.humid_s;
+        wall_wet_s_total += f.wall_wet_s;
+        moving_s_total += f.moving_s;
+        s.door_events += f.door;
+        s.tamper_events += f.tamper;
+        s.removals += f.removals;
         s.condensation_events += f.condensation;
         s.gas_anomalies += f.gas_anomalies;
         co2_rise = co2_rise.max(f.co2_rise);
     }
     let per_puck_humid_h = if pucks.is_empty() { 0.0 } else { humid_s_total as f64 / 3600.0 / pucks.len() as f64 };
     s.humid_hours_x10 = (per_puck_humid_h * 10.0).round() as u32;
+    let per_puck_x10 = |secs: u64| if pucks.is_empty() { 0 } else { (secs as f64 / 360.0 / pucks.len() as f64).round() as u32 };
+    s.wall_wet_hours_x10 = per_puck_x10(wall_wet_s_total);
+    s.moving_hours_x10 = per_puck_x10(moving_s_total);
     s.co2_rise_ppm = co2_rise.round() as i32;
 
     // Score: humid time up to 40, condensation up to 30, CO₂ up to 20, gas up to 10.
@@ -262,7 +329,7 @@ mod tests {
             .map(|i| {
                 let t = 1_800_000_000 + i * 900;
                 let (temp_c, rh, co2_ppm, gas_index) = f(i * 900 / H);
-                Reading { t, puck: puck.into(), temp_c, rh, co2_ppm, gas_index }
+                Reading { t, puck: puck.into(), temp_c, rh, co2_ppm, gas_index, wall_temp_c: None, motion_mg: None, flags: 0 }
             })
             .collect()
     }
@@ -336,5 +403,41 @@ mod tests {
         let pc = build_passport("lot-1", "ICO-1", &c, &hashes, &Thresholds::default());
         assert_ne!(passport_hash(&pa), passport_hash(&pc), "changed readings change the hash");
         assert_eq!(passport_hash(&pa).len(), 64);
+    }
+
+    #[test]
+    fn cold_wall_counts_as_condensation() {
+        // Air never reaches 95 % and never cools, but the wall drops below the air's dew point
+        // (25 °C / 70 % -> ~19.1 °C) every night.
+        let mut rs = trip("puck-1", 5 * 24, |_| (25.0, 70.0, None, None));
+        for r in rs.iter_mut() {
+            let hod = (r.t - 1_800_000_000) / 3600 % 24;
+            r.wall_temp_c = Some(if (2..5).contains(&hod) { 17.0 } else { 26.0 });
+        }
+        let p = build_passport("a", "l", &rs, &[], &Thresholds::default());
+        assert_eq!(p.summary.condensation_events, 5);
+        assert_eq!(p.summary.wall_wet_hours_x10, 150, "3 h a night for 5 nights");
+    }
+
+    #[test]
+    fn integrity_events_and_motion_are_counted_not_scored() {
+        use crate::wire::rec;
+        let mut rs = trip("puck-1", 48, |_| (24.0, 55.0, None, None));
+        for (i, r) in rs.iter_mut().enumerate() {
+            r.motion_mg = Some(if i < 96 { 2.0 } else { 40.0 });
+            r.flags = rec::MOUNTED;
+            if (100..108).contains(&i) { r.flags = 0; } // taken off the wall for 2 h
+            if i == 150 { r.flags |= rec::DOOR | rec::TAMPER; }
+        }
+        let p = build_passport("a", "l", &rs, &[], &Thresholds::default());
+        assert_eq!(p.summary.removals, 1);
+        assert_eq!(p.summary.door_events, 1);
+        assert_eq!(p.summary.tamper_events, 1);
+        assert_eq!(p.summary.moving_hours_x10, 238, "95 moving intervals of 15 min");
+        assert_eq!(p.risk_band, "low");
+        // Never mounted is not a removal.
+        let mut never = rs.clone();
+        for r in never.iter_mut() { r.flags = 0; }
+        assert_eq!(build_passport("a", "l", &never, &[], &Thresholds::default()).summary.removals, 0);
     }
 }

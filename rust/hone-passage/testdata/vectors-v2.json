@@ -1,0 +1,59 @@
+{
+  "batch_hash_hex": "bcc07148b9bd3842dd8b13e59810595c5e95fbbc4bee5124ba1913a3282a4e53",
+  "body_hex": "5053473202020300fe812c12f3ab4ce60500000000d2496babababababababababababababababababababababababababababababababab040302010900010000007f09e817c401680094273a0e0002c3072a0058026aff9326ffffffffffff390e0502cafe2607b0040080ffffffffe803ffff0000100400800000",
+  "format": "PSG2",
+  "frame_hex": "5053473202020300fe812c12f3ab4ce60500000000d2496babababababababababababababababababababababababababababababababab040302010900010000007f09e817c401680094273a0e0002c3072a0058026aff9326ffffffffffff390e0502cafe2607b0040080ffffffffe803ffff0000100400800000ba4727fa4fa418414635523b0df9214b860cfce33007df25d403c6c8565e682311c723fba6031ce0764ca22e7b95f33132bacbcc07a5a0ac739dc0c6eaf4d106",
+  "header": {
+    "boot_count": 9,
+    "flags": 2,
+    "fw_build": 16909060,
+    "placement": 1,
+    "prev_hash_hex": "abababababababababababababababababababababababababababababababab",
+    "seq": 5,
+    "start_t": 1800000000
+  },
+  "key_id_hex": "fe812c12f3ab4ce6",
+  "note": "Golden vector for the Passage puck wire format v2. Firmware must reproduce body_hex, batch_hash_hex and signature_hex exactly from these inputs. The secret key is a TEST key (32 bytes of 0x07); never use it on a device.",
+  "public_key_hex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "records": [
+    {
+      "co2_ppm": 452,
+      "dt_s": 0,
+      "flags": 512,
+      "gas_x10": 104,
+      "motion_mg": 42,
+      "pressure_hpa_x10": 10132,
+      "rh_x100": 6120,
+      "temp_c_x100": 2431,
+      "vbat_mv": 3642,
+      "wall_temp_c_x100": 1987
+    },
+    {
+      "co2_ppm": 65535,
+      "dt_s": 600,
+      "flags": 517,
+      "gas_x10": 65535,
+      "motion_mg": 1830,
+      "pressure_hpa_x10": 65535,
+      "rh_x100": 9875,
+      "temp_c_x100": -150,
+      "vbat_mv": 3641,
+      "wall_temp_c_x100": -310
+    },
+    {
+      "co2_ppm": 65535,
+      "dt_s": 1200,
+      "flags": 1040,
+      "gas_x10": 1000,
+      "motion_mg": 0,
+      "pressure_hpa_x10": 65535,
+      "rh_x100": 65535,
+      "temp_c_x100": -32768,
+      "vbat_mv": 0,
+      "wall_temp_c_x100": -32768
+    }
+  ],
+  "signature_hex": "ba4727fa4fa418414635523b0df9214b860cfce33007df25d403c6c8565e682311c723fba6031ce0764ca22e7b95f33132bacbcc07a5a0ac739dc0c6eaf4d106",
+  "signing_message_hex": "484f4e452d504153534147452d42415443482d5632bcc07148b9bd3842dd8b13e59810595c5e95fbbc4bee5124ba1913a3282a4e53",
+  "test_secret_key_hex": "0707070707070707070707070707070707070707070707070707070707070707"
+}

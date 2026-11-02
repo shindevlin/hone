@@ -59,10 +59,10 @@ See the project spec `hone-passage-vertical` for the business model and the puck
 
 ## Device pre-work (ready for the first puck)
 
-- `docs/PASSAGE-DEVICE.md`: firmware contract. Device key, sampling, the PSG1 signed batch format, hash chain, clock, data out, chain mapping.
-- `docs/PASSAGE-BENCH.md`: bench protocol with pass/fail limits (power, desk soak and power cut, salt-jar calibration, fridge condensation, mold signals, events, radio).
+- `docs/PASSAGE-DEVICE.md`: firmware contract (v2). Hone-locked production pucks, magnet mount and placement, sampling (incl. wall temperature and motion), the PSG2 signed batch format, hash chain, clock, data out, chain mapping.
+- `docs/PASSAGE-BENCH.md`: bench protocol with pass/fail limits (power, desk soak and power cut, salt-jar calibration, fridge condensation, mold signals, events, magnet mount / wall probe / motion, radio).
 - `rust/hone-passage`:
-  - `wire`: encodes and verifies PSG1 frames;
-  - `testdata/vectors-v1.json`: golden vector firmware must match byte for byte;
-  - `puck-sim`: simulated pucks, 8 scenarios, and corrupted logs;
+  - `wire`: encodes and verifies PSG2 frames;
+  - `testdata/vectors-v2.json`: golden vector firmware must match byte for byte;
+  - `puck-sim`: simulated pucks, 10 scenarios (incl. removed-midway and dry-box), and corrupted logs;
   - `passage-bench`: checks a real or simulated log and builds the passport.

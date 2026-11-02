@@ -3,7 +3,7 @@
 //!   passage-bench --log FILE --device device.json [--passage-id ID] [--lot LOT]
 //!                 [--now UNIX] [--measured-ua N] [--json]
 //!
-//! FILE is a binary PSG1 stream or a serial capture with one `PSG <hex>` line per batch.
+//! FILE is a binary PSG2 stream or a serial capture with one `PSG <hex>` line per batch.
 //! Exit code: 0 pass, 1 warnings, 2 failures, 3 usage or input error.
 
 use std::collections::HashMap;

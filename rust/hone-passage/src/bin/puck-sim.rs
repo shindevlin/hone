@@ -1,4 +1,4 @@
-//! puck-sim: write a simulated Passage puck log (signed PSG1 frames) plus the matching
+//! puck-sim: write a simulated Passage puck log (signed PSG2 frames) plus the matching
 //! device.json for passage-bench.
 //!
 //!   puck-sim --scenario container-rain [--model seal|live] [--days N] [--seed N]

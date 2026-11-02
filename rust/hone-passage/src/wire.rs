@@ -1,21 +1,22 @@
-//! Puck wire format v1 ("PSG1"): what a Passage puck writes to flash and sends.
+//! Puck wire format v2 ("PSG2"): what a Passage puck writes to flash and sends.
+//! (v1 was never deployed and is not supported.)
 //!
 //! A puck groups its samples into **batches** (one per hour by default). Each batch is one
 //! signed frame:
 //!
 //! ```text
-//! frame  = header (64 bytes) || records (n × 16 bytes) || signature (64 bytes)
+//! frame  = header (64 bytes) || records (n × 20 bytes) || signature (64 bytes)
 //! body   = header || records
 //! batch_hash = SHA-256(body)                       -> SensorDataCommit.batch_hash
-//! signature  = Ed25519(device key, "HONE-PASSAGE-BATCH-V1" || batch_hash)
+//! signature  = Ed25519(device key, "HONE-PASSAGE-BATCH-V2" || batch_hash)
 //! ```
 //!
 //! Header (all integers little-endian):
 //!
 //! | offset | size | field | notes |
 //! |---|---|---|---|
-//! | 0  | 4  | magic        | `PSG1` |
-//! | 4  | 1  | version      | 1 |
+//! | 0  | 4  | magic        | `PSG2` |
+//! | 4  | 1  | version      | 2 |
 //! | 5  | 1  | flags        | bit0 LIVE model, bit1 clock synced |
 //! | 6  | 2  | record_count | 0..=1024 |
 //! | 8  | 8  | key_id       | first 8 bytes of SHA-256(device public key) |
@@ -24,9 +25,10 @@
 //! | 24 | 32 | prev_hash    | batch_hash of batch `seq-1`; zeros for seq 0 |
 //! | 56 | 4  | fw_build     | firmware build id (allow-list) |
 //! | 60 | 2  | boot_count   | increments each boot |
-//! | 62 | 2  | reserved     | must be 0 |
+//! | 62 | 1  | placement    | 0 unknown, 1 wall, 2 door, 3 cargo, 4 bench (set at install) |
+//! | 63 | 1  | reserved     | must be 0 |
 //!
-//! Record (16 bytes, one sample instant):
+//! Record (20 bytes, one sample instant):
 //!
 //! | offset | size | field | missing value |
 //! |---|---|---|---|
@@ -38,9 +40,11 @@
 //! | 10 | 2 | pressure hPa ×10 (u16) | `0xFFFF` |
 //! | 12 | 2 | battery mV (u16) | `0` |
 //! | 14 | 2 | flags (u16), see [`rec`] | — |
+//! | 16 | 2 | wall temp °C ×100 (i16), contact probe in the magnet base | `0x8000` |
+//! | 18 | 2 | motion: RMS of |accel| − 1 g over the interval, milli-g (u16) | `0xFFFF` |
 //!
 //! The hash chain (`prev_hash`) makes a deleted, edited or re-ordered batch detectable.
-//! Firmware must match `testdata/vectors-v1.json` byte for byte.
+//! Firmware must match `testdata/vectors-v2.json` byte for byte.
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -48,13 +52,13 @@ use sha2::{Digest, Sha256};
 
 use crate::Reading;
 
-pub const MAGIC: &[u8; 4] = b"PSG1";
-pub const VERSION: u8 = 1;
+pub const MAGIC: &[u8; 4] = b"PSG2";
+pub const VERSION: u8 = 2;
 pub const HEADER_LEN: usize = 64;
-pub const RECORD_LEN: usize = 16;
+pub const RECORD_LEN: usize = 20;
 pub const SIG_LEN: usize = 64;
 pub const MAX_RECORDS: usize = 1024;
-pub const SIGN_DOMAIN: &[u8] = b"HONE-PASSAGE-BATCH-V1";
+pub const SIGN_DOMAIN: &[u8] = b"HONE-PASSAGE-BATCH-V2";
 
 pub const NONE_U16: u16 = 0xFFFF;
 pub const NONE_I16: i16 = i16::MIN;
@@ -63,6 +67,32 @@ pub const NONE_I16: i16 = i16::MIN;
 pub mod hdr {
     pub const LIVE: u8 = 1 << 0;
     pub const CLOCK_SYNCED: u8 = 1 << 1;
+}
+
+/// Where the puck was installed (header byte 62, set over BLE at install).
+pub mod placement {
+    pub const UNKNOWN: u8 = 0;
+    /// Magnet on a container wall, corner post or top rail.
+    pub const WALL: u8 = 1;
+    /// Magnet on the door frame, at the seam (relay / antenna puck).
+    pub const DOOR: u8 = 2;
+    /// Inside the cargo (between bags); not magnet-mounted.
+    pub const CARGO: u8 = 3;
+    /// Bench or lab test; not magnet-mounted.
+    pub const BENCH: u8 = 4;
+    pub fn name(p: u8) -> &'static str {
+        match p {
+            WALL => "wall",
+            DOOR => "door",
+            CARGO => "cargo",
+            BENCH => "bench",
+            _ => "unknown",
+        }
+    }
+    /// Placements where the puck must be held to steel by its magnet.
+    pub fn magnet_mounted(p: u8) -> bool {
+        p == WALL || p == DOOR
+    }
 }
 
 /// Record flag bits.
@@ -80,7 +110,11 @@ pub mod rec {
     pub const FAULT_GAS: u16 = 1 << 6;
     pub const FAULT_PRESSURE: u16 = 1 << 7;
     pub const LOW_BATTERY: u16 = 1 << 8;
-    pub const FAULTS: u16 = FAULT_TRH | FAULT_CO2 | FAULT_GAS | FAULT_PRESSURE;
+    /// Held to steel by the magnet at this sample (mount switch closed). State, not an edge.
+    pub const MOUNTED: u16 = 1 << 9;
+    pub const FAULT_WALL: u16 = 1 << 10;
+    pub const FAULT_MOTION: u16 = 1 << 11;
+    pub const FAULTS: u16 = FAULT_TRH | FAULT_CO2 | FAULT_GAS | FAULT_PRESSURE | FAULT_WALL | FAULT_MOTION;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,14 +134,14 @@ impl std::fmt::Display for WireError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             WireError::Short { need, have } => write!(f, "frame truncated: need {need} bytes, have {have}"),
-            WireError::BadMagic => write!(f, "not a PSG1 frame (bad magic)"),
+            WireError::BadMagic => write!(f, "not a PSG2 frame (bad magic)"),
             WireError::BadVersion(v) => write!(f, "unsupported frame version {v}"),
             WireError::TooManyRecords(n) => write!(f, "record_count {n} exceeds {MAX_RECORDS}"),
             WireError::ReservedNotZero => write!(f, "reserved header bytes are not zero"),
             WireError::KeyIdMismatch => write!(f, "key_id does not match the device public key"),
             WireError::BadSignature => write!(f, "signature does not verify"),
             WireError::BadHex(l) => write!(f, "bad hex line: {l}"),
-            WireError::NoFrames => write!(f, "no PSG1 frames found"),
+            WireError::NoFrames => write!(f, "no PSG2 frames found"),
         }
     }
 }
@@ -124,6 +158,8 @@ pub struct Record {
     pub pressure_hpa_x10: u16,
     pub vbat_mv: u16,
     pub flags: u16,
+    pub wall_temp_c_x100: i16,
+    pub motion_mg: u16,
 }
 
 impl Record {
@@ -138,7 +174,18 @@ impl Record {
             pressure_hpa_x10: NONE_U16,
             vbat_mv: 0,
             flags: 0,
+            wall_temp_c_x100: NONE_I16,
+            motion_mg: NONE_U16,
         }
+    }
+    pub fn wall_temp_c(&self) -> Option<f32> {
+        (self.wall_temp_c_x100 != NONE_I16).then(|| self.wall_temp_c_x100 as f32 / 100.0)
+    }
+    pub fn motion_mg(&self) -> Option<f32> {
+        (self.motion_mg != NONE_U16).then(|| self.motion_mg as f32)
+    }
+    pub fn mounted(&self) -> bool {
+        self.flags & rec::MOUNTED != 0
     }
     pub fn temp_c(&self) -> Option<f32> {
         (self.temp_c_x100 != NONE_I16).then(|| self.temp_c_x100 as f32 / 100.0)
@@ -168,6 +215,8 @@ impl Record {
         out.extend_from_slice(&self.pressure_hpa_x10.to_le_bytes());
         out.extend_from_slice(&self.vbat_mv.to_le_bytes());
         out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.wall_temp_c_x100.to_le_bytes());
+        out.extend_from_slice(&self.motion_mg.to_le_bytes());
     }
 
     fn read(b: &[u8]) -> Self {
@@ -181,6 +230,8 @@ impl Record {
             pressure_hpa_x10: u(10),
             vbat_mv: u(12),
             flags: u(14),
+            wall_temp_c_x100: i16::from_le_bytes([b[16], b[17]]),
+            motion_mg: u(18),
         }
     }
 }
@@ -195,6 +246,7 @@ pub struct Header {
     pub prev_hash: [u8; 32],
     pub fw_build: u32,
     pub boot_count: u16,
+    pub placement: u8,
 }
 
 /// One signed batch.
@@ -233,7 +285,8 @@ fn body_bytes(h: &Header, records: &[Record]) -> Vec<u8> {
     out.extend_from_slice(&h.prev_hash);
     out.extend_from_slice(&h.fw_build.to_le_bytes());
     out.extend_from_slice(&h.boot_count.to_le_bytes());
-    out.extend_from_slice(&[0, 0]);
+    out.push(h.placement);
+    out.push(0);
     for r in records {
         r.write(&mut out);
     }
@@ -283,7 +336,7 @@ impl Frame {
         if n > MAX_RECORDS {
             return Err(WireError::TooManyRecords(n));
         }
-        if b[62] != 0 || b[63] != 0 {
+        if b[63] != 0 {
             return Err(WireError::ReservedNotZero);
         }
         let total = HEADER_LEN + n * RECORD_LEN + SIG_LEN;
@@ -303,6 +356,7 @@ impl Frame {
             prev_hash,
             fw_build: u32_at(56),
             boot_count: u16::from_le_bytes([b[60], b[61]]),
+            placement: b[62],
         };
         let records = (0..n)
             .map(|i| Record::read(&b[HEADER_LEN + i * RECORD_LEN..HEADER_LEN + (i + 1) * RECORD_LEN]))
@@ -340,6 +394,9 @@ impl Frame {
                     rh: r.rh()?,
                     co2_ppm: r.co2(),
                     gas_index: r.gas(),
+                    wall_temp_c: r.wall_temp_c(),
+                    motion_mg: r.motion_mg(),
+                    flags: r.flags,
                 })
             })
             .collect()
@@ -367,7 +424,7 @@ pub fn encode_hex_lines(frames: &[Frame]) -> String {
     frames.iter().map(|f| format!("PSG {}\n", hex::encode(f.encode()))).collect()
 }
 
-/// Read a device log: either a binary stream (starts with `PSG1`) or text where each frame
+/// Read a device log: either a binary stream (starts with `PSG2`) or text where each frame
 /// is one line of hex, optionally prefixed by `PSG `. Other text lines (boot messages,
 /// debug output) are ignored, so a raw serial capture works as is.
 pub fn parse_log(bytes: &[u8]) -> Result<Vec<Frame>, WireError> {
@@ -416,6 +473,7 @@ pub fn vector_inputs() -> (SigningKey, Header, Vec<Record>) {
         prev_hash: [0xAB; 32],
         fw_build: 0x0102_0304,
         boot_count: 9,
+        placement: placement::WALL,
     };
     let mut r0 = Record::empty(0);
     r0.temp_c_x100 = 2431;
@@ -424,25 +482,31 @@ pub fn vector_inputs() -> (SigningKey, Header, Vec<Record>) {
     r0.gas_x10 = 104;
     r0.pressure_hpa_x10 = 10132;
     r0.vbat_mv = 3642;
+    r0.flags = rec::MOUNTED;
+    r0.wall_temp_c_x100 = 1987;
+    r0.motion_mg = 42;
     let mut r1 = Record::empty(600);
     r1.temp_c_x100 = -150;
     r1.rh_x100 = 9875;
     r1.vbat_mv = 3641;
-    r1.flags = rec::DOOR | rec::SHOCK;
+    r1.flags = rec::DOOR | rec::SHOCK | rec::MOUNTED;
+    r1.wall_temp_c_x100 = -310;
+    r1.motion_mg = 1830;
     let mut r2 = Record::empty(1200);
-    r2.flags = rec::FAULT_TRH;
+    r2.flags = rec::FAULT_TRH | rec::FAULT_WALL;
     r2.gas_x10 = 1000;
+    r2.motion_mg = 0;
     (sk, header, vec![r0, r1, r2])
 }
 
-/// The golden vector as JSON (written to `testdata/vectors-v1.json`).
+/// The golden vector as JSON (written to `testdata/vectors-v2.json`).
 pub fn golden_vector_json() -> serde_json::Value {
     let (sk, header, records) = vector_inputs();
     let f = Frame::sign(header, records.clone(), &sk);
     let hash = f.batch_hash();
     serde_json::json!({
-        "format": "PSG1",
-        "note": "Golden vector for the Passage puck wire format v1. Firmware must reproduce body_hex, batch_hash_hex and signature_hex exactly from these inputs. The secret key is a TEST key (32 bytes of 0x07); never use it on a device.",
+        "format": "PSG2",
+        "note": "Golden vector for the Passage puck wire format v2. Firmware must reproduce body_hex, batch_hash_hex and signature_hex exactly from these inputs. The secret key is a TEST key (32 bytes of 0x07); never use it on a device.",
         "test_secret_key_hex": hex::encode(sk.to_bytes()),
         "public_key_hex": hex::encode(sk.verifying_key().as_bytes()),
         "key_id_hex": hex::encode(f.header.key_id),
@@ -453,6 +517,7 @@ pub fn golden_vector_json() -> serde_json::Value {
             "prev_hash_hex": hex::encode(f.header.prev_hash),
             "fw_build": f.header.fw_build,
             "boot_count": f.header.boot_count,
+            "placement": f.header.placement,
         },
         "records": records,
         "body_hex": hex::encode(f.body()),
@@ -478,7 +543,7 @@ mod tests {
         let (_, f) = sample();
         assert_eq!(f.body().len(), HEADER_LEN + 3 * RECORD_LEN);
         assert_eq!(f.encode().len(), HEADER_LEN + 3 * RECORD_LEN + SIG_LEN);
-        assert_eq!(&f.encode()[0..4], b"PSG1");
+        assert_eq!(&f.encode()[0..4], b"PSG2");
     }
 
     #[test]
@@ -491,6 +556,11 @@ mod tests {
         assert_eq!(g.records[1].temp_c(), Some(-1.5));
         assert_eq!(g.records[2].rh(), None);
         assert_eq!(g.records[2].gas(), Some(100.0));
+        assert_eq!(g.records[1].wall_temp_c(), Some(-3.1));
+        assert_eq!(g.records[1].motion_mg(), Some(1830.0));
+        assert!(g.records[0].mounted() && !g.records[2].mounted());
+        assert_eq!(g.records[2].wall_temp_c(), None);
+        assert_eq!(g.header.placement, placement::WALL);
     }
 
     #[test]
@@ -508,8 +578,8 @@ mod tests {
         let (_, f) = sample();
         let mut b = f.encode();
         assert!(matches!(Frame::decode(&b[..70]), Err(WireError::Short { .. })));
-        b[4] = 2;
-        assert_eq!(Frame::decode(&b).unwrap_err(), WireError::BadVersion(2));
+        b[4] = 1;
+        assert_eq!(Frame::decode(&b).unwrap_err(), WireError::BadVersion(1));
         let mut b = f.encode();
         b[0] = b'X';
         assert_eq!(Frame::decode(&b).unwrap_err(), WireError::BadMagic);
@@ -535,6 +605,8 @@ mod tests {
         assert_eq!(rs.len(), 2);
         assert_eq!(rs[1].t, 1_800_000_600);
         assert_eq!(rs[0].co2_ppm, Some(452.0));
+        assert_eq!(rs[0].wall_temp_c, Some(19.87));
+        assert_eq!(rs[1].flags & rec::DOOR, rec::DOOR);
     }
 
     /// The committed golden vector must match the encoder. If this fails after an
@@ -542,7 +614,7 @@ mod tests {
     #[test]
     fn golden_vector_matches() {
         let committed: serde_json::Value =
-            serde_json::from_str(include_str!("../testdata/vectors-v1.json")).unwrap();
+            serde_json::from_str(include_str!("../testdata/vectors-v2.json")).unwrap();
         assert_eq!(committed, golden_vector_json());
     }
 }
