@@ -91,6 +91,7 @@ mod memory_service;
 mod amber_pill;
 mod identity_nft;
 mod soulbound;
+mod passage;
 mod blob_bandwidth;
 mod blob_serve;
 mod hive_replica;

@@ -75,6 +75,11 @@ pub const LIVENESS_HALF_LIFE_EPOCHS: u64 = 2 * 1_051_920;
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-
 /// critical: every node MUST use this exact value and be upgraded before it.
 /// PLACEHOLDER â€” confirm against the upgrade rollout before activation.
+/// Passage (condition passports for goods in transit) entries are rejected before this
+/// epoch. `u64::MAX` = inert: PROPOSED vertical, not yet scheduled for any rollout.
+/// Consensus-critical once set: every node must run code with the same value.
+pub const PASSAGE_ACTIVATION_EPOCH: u64 = u64::MAX;
+
 pub const IDENTITY_NFT_ACTIVATION_EPOCH: u64 = 400_000;
 
 /// Founder set for the permalock 2-of-3 multisig that can lift a permanent soulbound.

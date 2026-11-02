@@ -186,7 +186,10 @@ pub fn required_capability(entry: &LedgerEntry) -> Capability {
         | E::IdentityNftMint { .. } | E::IdentityNftAccept { .. } | E::IdentityNftReject { .. }
         | E::IdentityNftSetPrimary { .. }
         | E::SoulboundIssue { .. } | E::SoulboundAccept { .. }
-        | E::SoulboundReject { .. } | E::SoulboundRevoke { .. } => Operate,
+        | E::SoulboundReject { .. } | E::SoulboundRevoke { .. }
+        // Passage (condition passports): custody records, no value moves.
+        | E::PassageOpen { .. } | E::PassageHandoff { .. }
+        | E::PassageAccept { .. } | E::PassageClose { .. } => Operate,
     }
 }
 

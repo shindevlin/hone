@@ -1912,6 +1912,47 @@ pub fn validate_and_apply(
             let _ = bump_nonce(chain, account);
         }
         // â”€â”€ Identity NFTs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Passage (condition passports; PROPOSED, gated) ──────────────────────
+        // Custody records move no value on chain, so the posting key (OPERATE) signs.
+        LedgerEntry::PassageOpen { operator, signed_by, nonce, .. } => {
+            let _guard = chain.write_lock.lock();
+            ensure_passage_active(chain)?;
+            if signed_by != operator { bail!("signed_by '{}' must equal operator '{}'", signed_by, operator); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
+            let _ = bump_nonce(chain, signed_by);
+        }
+        LedgerEntry::PassageHandoff { from, signed_by, nonce, .. } => {
+            let _guard = chain.write_lock.lock();
+            ensure_passage_active(chain)?;
+            if signed_by != from { bail!("signed_by '{}' must equal from '{}'", signed_by, from); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
+            let _ = bump_nonce(chain, signed_by);
+        }
+        LedgerEntry::PassageAccept { to, signed_by, nonce, .. } => {
+            let _guard = chain.write_lock.lock();
+            ensure_passage_active(chain)?;
+            if signed_by != to { bail!("signed_by '{}' must equal recipient '{}'", signed_by, to); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
+            let _ = bump_nonce(chain, signed_by);
+        }
+        LedgerEntry::PassageClose { signed_by, nonce, .. } => {
+            let _guard = chain.write_lock.lock();
+            ensure_passage_active(chain)?;
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
+            let _ = bump_nonce(chain, signed_by);
+        }
         LedgerEntry::IdentityNftMint { name, to, signed_by, nonce, .. } => {
             let _guard = chain.write_lock.lock();
             ensure_identity_active(chain)?;
@@ -2249,6 +2290,10 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::NodeRoleStake   { epoch, .. }             => Some(*epoch),
         LedgerEntry::NodeRoleUnstake { epoch, .. }             => Some(*epoch),
         LedgerEntry::TonActivationIntent { epoch, .. }         => Some(*epoch),
+        LedgerEntry::PassageOpen { epoch, .. } => Some(*epoch),
+        LedgerEntry::PassageHandoff { epoch, .. } => Some(*epoch),
+        LedgerEntry::PassageAccept { epoch, .. } => Some(*epoch),
+        LedgerEntry::PassageClose { epoch, .. } => Some(*epoch),
         LedgerEntry::IdentityNftMint { epoch, .. } => Some(*epoch),
         LedgerEntry::IdentityNftTransfer { epoch, .. } => Some(*epoch),
         LedgerEntry::IdentityNftAccept { epoch, .. } => Some(*epoch),
@@ -2640,6 +2685,21 @@ fn check_value_signature(chain: &Chain, signed_by: &str, entry: &LedgerEntry, si
 
 
 /// Require the identity-NFT activation epoch before any IdentityNft* entry is valid.
+/// The epoch from which Passage entries are accepted. Tests use a small fixed epoch so
+/// the gated paths can be exercised; real builds use the (inert) hone-types constant.
+fn passage_activation_epoch() -> u64 {
+    if cfg!(test) { 1_000 } else { hone_types::PASSAGE_ACTIVATION_EPOCH }
+}
+
+fn ensure_passage_active(chain: &Chain) -> Result<()> {
+    let act = passage_activation_epoch();
+    let cur = chain.current_epoch();
+    if cur < act {
+        bail!("passage entries are not active until epoch {} (current {})", act, cur);
+    }
+    Ok(())
+}
+
 fn ensure_identity_active(chain: &Chain) -> Result<()> {
     let cur = chain.current_epoch();
     if cur < hone_types::IDENTITY_NFT_ACTIVATION_EPOCH {
@@ -3185,6 +3245,14 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "gas": gas,
                 "nonce": nonce,
             }),
+        LedgerEntry::PassageOpen { passage_id, operator, shipper, lot_ref, commodity, pucks, origin_cell, destination, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "PASSAGE_OPEN", "passage_id": passage_id, "operator": operator, "shipper": shipper, "lot_ref": lot_ref, "commodity": commodity, "pucks": pucks, "origin_cell": origin_cell, "destination": destination, "nonce": nonce }),
+        LedgerEntry::PassageHandoff { passage_id, from, to, location_cell, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "PASSAGE_HANDOFF", "passage_id": passage_id, "from": from, "to": to, "location_cell": location_cell, "nonce": nonce }),
+        LedgerEntry::PassageAccept { passage_id, to, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "PASSAGE_ACCEPT", "passage_id": passage_id, "to": to, "nonce": nonce }),
+        LedgerEntry::PassageClose { passage_id, verdict, passport_hash, signed_by, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "PASSAGE_CLOSE", "passage_id": passage_id, "verdict": verdict, "passport_hash": passport_hash, "signed_by": signed_by, "nonce": nonce }),
         LedgerEntry::IdentityNftMint { name, to, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "IDENTITY_NFT_MINT", "name": name, "to": to, "nonce": nonce }),
         LedgerEntry::IdentityNftTransfer { name, from, to, nonce, .. } =>
@@ -3974,6 +4042,175 @@ mod tests {
 
         assert!(validate_and_apply(&chain, &entry, Some(&bad_sig)).is_err(),
             "a forged-signature contract call must be rejected at seal");
+    }
+
+    // ── Passage (condition passports) ────────────────────────────────────────
+
+    const PASSAGE_ACT: u64 = 1_000;
+
+    fn at_passage_epoch(chain: &Chain) {
+        chain.apply_entry(&LedgerEntry::EpochSeal {
+            node_id: "test-node".into(), epoch: PASSAGE_ACT,
+            timestamp: 0, seal_hash: "h".into(), signature: None, node_version: None,
+        }).unwrap();
+        assert!(chain.current_epoch() >= PASSAGE_ACT);
+    }
+
+    fn register_puck(chain: &Chain, sensor_id: &str, owner: &str) {
+        chain.apply_entry(&LedgerEntry::SensorRegister {
+            sensor_id: sensor_id.into(), owner: owner.into(), sensor_type: "continuous".into(),
+            location: None, metadata: None, epoch: 0, signed_by: owner.into(),
+        }).unwrap();
+    }
+
+    fn posting_key(account: &str) -> SigningKey {
+        SigningKey::from_bytes(&[account.bytes().next().unwrap(); 32])
+    }
+
+    fn passage_open(id: &str, operator: &str, pucks: &[&str], nonce: u64) -> LedgerEntry {
+        LedgerEntry::PassageOpen {
+            passage_id: id.into(), operator: operator.into(), shipper: "fincaexport".into(),
+            lot_ref: "ICO-14-1234-0567".into(), commodity: "green coffee".into(),
+            pucks: pucks.iter().map(|p| p.to_string()).collect(),
+            origin_cell: Some("89283082837ffff".into()), destination: Some("JPYOK".into()),
+            epoch: PASSAGE_ACT, nonce, signed_by: operator.into(), signature: None,
+        }
+    }
+
+    fn passage_handoff(id: &str, from: &str, to: &str, nonce: u64) -> LedgerEntry {
+        LedgerEntry::PassageHandoff {
+            passage_id: id.into(), from: from.into(), to: to.into(),
+            location_cell: Some("8928308280fffff".into()),
+            epoch: PASSAGE_ACT, nonce, signed_by: from.into(), signature: None,
+        }
+    }
+
+    fn passage_accept(id: &str, to: &str, nonce: u64) -> LedgerEntry {
+        LedgerEntry::PassageAccept {
+            passage_id: id.into(), to: to.into(),
+            epoch: PASSAGE_ACT, nonce, signed_by: to.into(), signature: None,
+        }
+    }
+
+    fn passage_close(id: &str, by: &str, verdict: &str, nonce: u64) -> LedgerEntry {
+        LedgerEntry::PassageClose {
+            passage_id: id.into(), verdict: verdict.into(), passport_hash: "ab".repeat(32),
+            epoch: PASSAGE_ACT, nonce, signed_by: by.into(), signature: None,
+        }
+    }
+
+    fn submit(chain: &Chain, e: &LedgerEntry, signer: &str) -> anyhow::Result<String> {
+        validate_and_apply(chain, e, Some(&sign(&posting_key(signer), e)))
+    }
+
+    #[test]
+    fn passage_is_inert_in_real_builds() {
+        assert_eq!(hone_types::PASSAGE_ACTIVATION_EPOCH, u64::MAX,
+            "Passage must stay inert until a rollout deliberately sets its activation epoch");
+    }
+
+    #[test]
+    fn passage_entries_rejected_before_activation() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "operator", 1_000_000_000_000);
+        register_puck(&chain, "puck-1", "operator");
+        let e = passage_open("lot-1", "operator", &["puck-1"], 1);
+        assert!(submit(&chain, &e, "operator").is_err(), "passage entries must wait for activation");
+        assert!(crate::passage::get(&chain, "lot-1").is_none());
+    }
+
+    #[test]
+    fn passage_full_custody_lifecycle_and_puck_reuse() {
+        let (chain, _d) = make_chain();
+        for a in ["operator", "carrier", "importer"] { fund(&chain, a, 1_000_000_000_000); }
+        register_puck(&chain, "puck-1", "operator");
+        register_puck(&chain, "puck-2", "operator");
+        at_passage_epoch(&chain);
+
+        submit(&chain, &passage_open("lot-1", "operator", &["puck-1", "puck-2"], 1), "operator").unwrap();
+        assert_eq!(crate::passage::passage_for_puck(&chain, "puck-1").as_deref(), Some("lot-1"));
+
+        submit(&chain, &passage_handoff("lot-1", "operator", "carrier", 2), "operator").unwrap();
+        assert_eq!(crate::passage::get(&chain, "lot-1").unwrap().custodian, "operator",
+            "custody must not move until the recipient accepts");
+        submit(&chain, &passage_accept("lot-1", "carrier", 1), "carrier").unwrap();
+        submit(&chain, &passage_handoff("lot-1", "carrier", "importer", 2), "carrier").unwrap();
+        submit(&chain, &passage_accept("lot-1", "importer", 1), "importer").unwrap();
+
+        let p = crate::passage::get(&chain, "lot-1").unwrap();
+        assert_eq!(p.custodian, "importer");
+        assert_eq!(p.custody.len(), 2);
+        assert_eq!((p.custody[0].from.as_str(), p.custody[0].to.as_str()), ("operator", "carrier"));
+
+        submit(&chain, &passage_close("lot-1", "importer", "clean", 2), "importer").unwrap();
+        let p = crate::passage::get(&chain, "lot-1").unwrap();
+        assert_eq!(p.status, "closed");
+        assert_eq!(p.verdict.as_deref(), Some("clean"));
+        assert!(crate::passage::passage_for_puck(&chain, "puck-1").is_none(), "pucks are released on close");
+
+        // Released pucks can watch the next lot.
+        submit(&chain, &passage_open("lot-2", "operator", &["puck-1"], 3), "operator").unwrap();
+    }
+
+    #[test]
+    fn passage_pucks_must_belong_to_the_operator() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "operator", 1_000_000_000_000);
+        register_puck(&chain, "puck-x", "stranger");
+        at_passage_epoch(&chain);
+        assert!(submit(&chain, &passage_open("lot-1", "operator", &["puck-x"], 1), "operator").is_err());
+        assert!(submit(&chain, &passage_open("lot-1", "operator", &["unregistered"], 1), "operator").is_err());
+    }
+
+    #[test]
+    fn passage_puck_watches_one_open_passage_at_a_time() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "operator", 1_000_000_000_000);
+        register_puck(&chain, "puck-1", "operator");
+        at_passage_epoch(&chain);
+        submit(&chain, &passage_open("lot-1", "operator", &["puck-1"], 1), "operator").unwrap();
+        assert!(submit(&chain, &passage_open("lot-2", "operator", &["puck-1"], 2), "operator").is_err());
+    }
+
+    #[test]
+    fn passage_handoff_and_accept_need_the_right_parties() {
+        let (chain, _d) = make_chain();
+        for a in ["operator", "carrier", "stranger"] { fund(&chain, a, 1_000_000_000_000); }
+        register_puck(&chain, "puck-1", "operator");
+        at_passage_epoch(&chain);
+        submit(&chain, &passage_open("lot-1", "operator", &["puck-1"], 1), "operator").unwrap();
+
+        // A stranger cannot hand off custody they do not hold.
+        assert!(submit(&chain, &passage_handoff("lot-1", "stranger", "carrier", 1), "stranger").is_err());
+        // Nor can anyone sign a hand-off on the custodian's behalf.
+        assert!(submit(&chain, &passage_handoff("lot-1", "operator", "carrier", 2), "stranger").is_err());
+
+        submit(&chain, &passage_handoff("lot-1", "operator", "carrier", 2), "operator").unwrap();
+        // Only the named recipient can accept.
+        assert!(submit(&chain, &passage_accept("lot-1", "stranger", 1), "stranger").is_err());
+        submit(&chain, &passage_accept("lot-1", "carrier", 1), "carrier").unwrap();
+        assert_eq!(crate::passage::get(&chain, "lot-1").unwrap().custodian, "carrier");
+    }
+
+    #[test]
+    fn passage_close_rules() {
+        let (chain, _d) = make_chain();
+        for a in ["operator", "stranger"] { fund(&chain, a, 1_000_000_000_000); }
+        register_puck(&chain, "puck-1", "operator");
+        at_passage_epoch(&chain);
+        submit(&chain, &passage_open("lot-1", "operator", &["puck-1"], 1), "operator").unwrap();
+
+        assert!(submit(&chain, &passage_close("lot-1", "stranger", "clean", 1), "stranger").is_err(),
+            "only the operator or custodian may close");
+        assert!(submit(&chain, &passage_close("lot-1", "operator", "fine", 2), "operator").is_err(),
+            "unknown verdicts are rejected");
+        let mut bad_hash = passage_close("lot-1", "operator", "flagged", 2);
+        if let LedgerEntry::PassageClose { passport_hash, .. } = &mut bad_hash { *passport_hash = "nothex".into(); }
+        assert!(submit(&chain, &bad_hash, "operator").is_err(), "passport hash must be SHA-256 hex");
+
+        submit(&chain, &passage_close("lot-1", "operator", "flagged", 2), "operator").unwrap();
+        assert!(submit(&chain, &passage_close("lot-1", "operator", "clean", 3), "operator").is_err(),
+            "a closed passage cannot be closed again");
     }
 
     fn at_identity_epoch(chain: &Chain) {

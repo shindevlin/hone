@@ -2813,6 +2813,65 @@ pub enum LedgerEntry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signature: Option<String>,
     },
+
+    // ── Passage: condition passports for goods in transit (PROPOSED, gated) ──
+    /// Open a passage: one lot of goods watched by registered pucks (sensors) owned by
+    /// `operator`. Custody starts with the operator. Signed by the operator.
+    PassageOpen {
+        passage_id: String,
+        operator: AccountId,
+        /// Party that owns or ships the goods (e.g. the exporter).
+        shipper: AccountId,
+        /// Shipper's lot reference (e.g. ICO mark / lot number).
+        lot_ref: String,
+        commodity: String,
+        /// sensor_ids of the pucks (registered sensors owned by `operator`).
+        pucks: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin_cell: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        destination: Option<String>,
+        epoch: Epoch,
+        nonce: u64,
+        signed_by: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    /// The current custodian offers custody to `to`. Signed by `from`.
+    PassageHandoff {
+        passage_id: String,
+        from: AccountId,
+        to: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location_cell: Option<String>,
+        epoch: Epoch,
+        nonce: u64,
+        signed_by: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    /// The offered recipient accepts custody. Signed by `to`.
+    PassageAccept {
+        passage_id: String,
+        to: AccountId,
+        epoch: Epoch,
+        nonce: u64,
+        signed_by: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    /// Close a passage with a verdict and the SHA-256 of its condition passport.
+    /// Signed by the operator or the current custodian.
+    PassageClose {
+        passage_id: String,
+        verdict: String,
+        passport_hash: String,
+        epoch: Epoch,
+        nonce: u64,
+        signed_by: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
 }
 
 /// A single chain address within a wallet family.
@@ -3022,6 +3081,10 @@ impl LedgerEntry {
             Self::AgentTaskVerifierCommit { epoch, .. } => *epoch,
             Self::AgentTaskVerifierReveal { epoch, .. } => *epoch,
             Self::AgentTaskSettle { epoch, .. } => *epoch,
+            Self::PassageOpen { epoch, .. }
+            | Self::PassageHandoff { epoch, .. }
+            | Self::PassageAccept { epoch, .. }
+            | Self::PassageClose { epoch, .. } => *epoch,
             Self::IdentityNftMint { epoch, .. } => *epoch,
             Self::IdentityNftTransfer { epoch, .. } => *epoch,
             Self::IdentityNftAccept { epoch, .. } => *epoch,
@@ -3289,6 +3352,11 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::AgentTaskSettle { .. } => ENTRY_WEIGHT_SYSTEM,
 
         // â”€â”€ Identity NFTs â”€â”€
+        // Passage (condition passports)
+        LedgerEntry::PassageOpen { .. } => ENTRY_WEIGHT_REGISTRATION,
+        LedgerEntry::PassageHandoff { .. }
+        | LedgerEntry::PassageAccept { .. }
+        | LedgerEntry::PassageClose { .. } => ENTRY_WEIGHT_REGISTRATION,
         LedgerEntry::IdentityNftMint { .. } => ENTRY_WEIGHT_REGISTRATION,
         LedgerEntry::IdentityNftTransfer { .. }
         | LedgerEntry::IdentityNftAccept { .. }

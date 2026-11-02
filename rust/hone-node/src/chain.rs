@@ -3632,6 +3632,26 @@ impl Chain {
                 crate::amber_pill::apply_mint(self, account, pill_id, *epoch)?;
             }
             // â”€â”€ Identity NFTs (names as transferable assets) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Passage (condition passports) ───────────────────────────────────
+            LedgerEntry::PassageOpen { passage_id, operator, shipper, lot_ref, commodity, pucks, origin_cell, destination, epoch, .. } => {
+                self.touch_alive(operator, *epoch);
+                self.ensure_account(operator, *epoch)?;
+                crate::passage::apply_open(self, passage_id, operator, shipper, lot_ref, commodity, pucks,
+                    origin_cell.as_deref(), destination.as_deref(), *epoch)?;
+            }
+            LedgerEntry::PassageHandoff { passage_id, from, to, location_cell, epoch, .. } => {
+                self.touch_alive(from, *epoch);
+                crate::passage::apply_handoff(self, passage_id, from, to, location_cell.as_deref(), *epoch)?;
+            }
+            LedgerEntry::PassageAccept { passage_id, to, epoch, .. } => {
+                self.touch_alive(to, *epoch);
+                self.ensure_account(to, *epoch)?;
+                crate::passage::apply_accept(self, passage_id, to, *epoch)?;
+            }
+            LedgerEntry::PassageClose { passage_id, verdict, passport_hash, signed_by, epoch, .. } => {
+                self.touch_alive(signed_by, *epoch);
+                crate::passage::apply_close(self, passage_id, signed_by, verdict, passport_hash, *epoch)?;
+            }
             LedgerEntry::IdentityNftMint { name, to, epoch, signed_by, .. } => {
                 self.touch_alive(signed_by, *epoch);
                 self.ensure_account(signed_by, *epoch)?;

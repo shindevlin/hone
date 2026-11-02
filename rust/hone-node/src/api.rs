@@ -254,6 +254,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sensor/vouch", post(post_sensor_vouch))
         .route("/api/coverage/report", post(post_coverage_report))
         .route("/api/sensor/:id", get(get_sensor))
+        // Passage: condition passports (PROPOSED vertical; entries gated until activation)
+        .route("/api/passage/open", post(post_passage_open))
+        .route("/api/passage/handoff", post(post_passage_handoff))
+        .route("/api/passage/accept", post(post_passage_accept))
+        .route("/api/passage/close", post(post_passage_close))
+        .route("/api/passage/puck/:sensor_id", get(get_passage_by_puck))
+        .route("/api/passage/:id", get(get_passage))
         .route("/api/sensors/:sensor_id/consensus/:epoch", get(get_sensor_consensus))
         .route("/api/sensors/:sensor_id/strikes", get(get_sensor_strikes))
         .route("/api/gateway/heartbeat", post(post_gateway_heartbeat))
@@ -4357,6 +4364,161 @@ async fn post_gateway_heartbeat(
 }
 
 /// GET /api/sensor/:id
+// ── Passage: condition passports for goods in transit (PROPOSED vertical) ────────
+// Every POST builds a signed ledger entry and goes through apply_and_broadcast; the
+// entries are rejected by tx.rs until PASSAGE_ACTIVATION_EPOCH.
+
+#[derive(Debug, Deserialize)]
+struct PassageOpenBody {
+    passage_id: String,
+    operator: String,
+    shipper: String,
+    lot_ref: String,
+    commodity: String,
+    pucks: Vec<String>,
+    #[serde(default)]
+    origin_cell: Option<String>,
+    #[serde(default)]
+    destination: Option<String>,
+    nonce: u64,
+    #[serde(default)]
+    signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PassageHandoffBody {
+    passage_id: String,
+    from: String,
+    to: String,
+    #[serde(default)]
+    location_cell: Option<String>,
+    nonce: u64,
+    #[serde(default)]
+    signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PassageAcceptBody {
+    passage_id: String,
+    to: String,
+    nonce: u64,
+    #[serde(default)]
+    signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PassageCloseBody {
+    passage_id: String,
+    signed_by: String,
+    verdict: String,
+    passport_hash: String,
+    nonce: u64,
+    #[serde(default)]
+    signature: String,
+}
+
+/// POST /api/passage/open
+async fn post_passage_open(
+    State(s): State<AppState>,
+    Json(body): Json<PassageOpenBody>,
+) -> Json<serde_json::Value> {
+    let epoch = s.chain.current_epoch();
+    let entry = LedgerEntry::PassageOpen {
+        passage_id: body.passage_id,
+        operator: body.operator.clone(),
+        shipper: body.shipper,
+        lot_ref: body.lot_ref,
+        commodity: body.commodity,
+        pucks: body.pucks,
+        origin_cell: body.origin_cell,
+        destination: body.destination,
+        epoch,
+        nonce: body.nonce,
+        signed_by: body.operator,
+        signature: non_empty(&body.signature).map(str::to_owned),
+    };
+    apply_and_broadcast(&s, entry, non_empty(&body.signature))
+}
+
+/// POST /api/passage/handoff
+async fn post_passage_handoff(
+    State(s): State<AppState>,
+    Json(body): Json<PassageHandoffBody>,
+) -> Json<serde_json::Value> {
+    let epoch = s.chain.current_epoch();
+    let entry = LedgerEntry::PassageHandoff {
+        passage_id: body.passage_id,
+        from: body.from.clone(),
+        to: body.to,
+        location_cell: body.location_cell,
+        epoch,
+        nonce: body.nonce,
+        signed_by: body.from,
+        signature: non_empty(&body.signature).map(str::to_owned),
+    };
+    apply_and_broadcast(&s, entry, non_empty(&body.signature))
+}
+
+/// POST /api/passage/accept
+async fn post_passage_accept(
+    State(s): State<AppState>,
+    Json(body): Json<PassageAcceptBody>,
+) -> Json<serde_json::Value> {
+    let epoch = s.chain.current_epoch();
+    let entry = LedgerEntry::PassageAccept {
+        passage_id: body.passage_id,
+        to: body.to.clone(),
+        epoch,
+        nonce: body.nonce,
+        signed_by: body.to,
+        signature: non_empty(&body.signature).map(str::to_owned),
+    };
+    apply_and_broadcast(&s, entry, non_empty(&body.signature))
+}
+
+/// POST /api/passage/close
+async fn post_passage_close(
+    State(s): State<AppState>,
+    Json(body): Json<PassageCloseBody>,
+) -> Json<serde_json::Value> {
+    let epoch = s.chain.current_epoch();
+    let entry = LedgerEntry::PassageClose {
+        passage_id: body.passage_id,
+        verdict: body.verdict,
+        passport_hash: body.passport_hash,
+        epoch,
+        nonce: body.nonce,
+        signed_by: body.signed_by,
+        signature: non_empty(&body.signature).map(str::to_owned),
+    };
+    apply_and_broadcast(&s, entry, non_empty(&body.signature))
+}
+
+/// GET /api/passage/:id — the passage record plus any pending custody offer.
+async fn get_passage(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    match crate::passage::get(&s.chain, &id) {
+        Some(p) => Ok(Json(serde_json::json!({
+            "passage": p,
+            "pending_handoff": crate::passage::get_pending(&s.chain, &id),
+        }))),
+        None => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+/// GET /api/passage/puck/:sensor_id — the open passage a puck is watching, if any.
+async fn get_passage_by_puck(
+    State(s): State<AppState>,
+    Path(sensor_id): Path<String>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "sensor_id": sensor_id,
+        "passage_id": crate::passage::passage_for_puck(&s.chain, &sensor_id),
+    }))
+}
+
 async fn get_sensor(
     State(s): State<AppState>,
     Path(id): Path<String>,
