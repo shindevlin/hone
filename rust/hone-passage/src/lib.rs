@@ -16,6 +16,10 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod bench;
+pub mod sim;
+pub mod wire;
+
 /// Bump when the scoring rules change; it is part of the passport (and so of its hash).
 pub const MODEL_VERSION: &str = "passage-risk-0.1";
 

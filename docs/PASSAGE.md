@@ -56,3 +56,13 @@ against lab tests (e.g. ochratoxin A) on real shipments.
 3. Pick an activation epoch and ship it in a coordinated node release.
 
 See the project spec `hone-passage-vertical` for the business model and the puck hardware.
+
+## Device pre-work (ready for the first puck)
+
+- `docs/PASSAGE-DEVICE.md`: firmware contract. Device key, sampling, the PSG1 signed batch format, hash chain, clock, data out, chain mapping.
+- `docs/PASSAGE-BENCH.md`: bench protocol with pass/fail limits (power, desk soak and power cut, salt-jar calibration, fridge condensation, mold signals, events, radio).
+- `rust/hone-passage`:
+  - `wire`: encodes and verifies PSG1 frames;
+  - `testdata/vectors-v1.json`: golden vector firmware must match byte for byte;
+  - `puck-sim`: simulated pucks, 8 scenarios, and corrupted logs;
+  - `passage-bench`: checks a real or simulated log and builds the passport.
