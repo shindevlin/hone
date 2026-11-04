@@ -79,6 +79,7 @@ class NodeService : Service() {
         network.hone.app.sightings.SightingsEngine.start(applicationContext)
         // Sound sensing (bird check + ambient noise), only if the user accepted the notice.
         network.hone.app.sound.SoundSensing.start(applicationContext)
+        network.hone.app.decide.JurorEngine.start(applicationContext)
         // Bring the witness clock seat back after a reboot or app update.
         if (File(dataDir(), "witness_account").exists()) scope.launch {
             (network.hone.app.data.NodeRepositories.get(applicationContext)
@@ -193,6 +194,7 @@ class NodeService : Service() {
     override fun onDestroy() {
         network.hone.app.sightings.SightingsEngine.stop()
         network.hone.app.sound.SoundSensing.stop()
+        network.hone.app.decide.JurorEngine.stop()
         capture.stop()
         loop?.cancel()
         scope.cancel()
