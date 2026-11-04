@@ -37,11 +37,16 @@ class JurorChain(private val ctx: Context, private val port: Int, private val cf
     private val stateFile = File(dir, "chain_state.json")
     private val logFile = File(dir, "juror_log.jsonl")
     private var lastEpoch = -1L
-    private var declared = -1L     // capacity_per_100 last committed (-1 = never)
+    private var declared = -1L     // capacity_per_100 last committed on chain (-1 = never)
+    private var pendingHash = ""   // capacity commit submitted, not yet committed or rejected
+    private var pendingCap = -1L
+    private var pendingTicks = 0
+    private var retryAfter = -1L   // after a rejected capacity commit, wait 20 epochs
 
     init {
         runCatching { JSONObject(stateFile.readText()) }.getOrNull()?.let {
             lastEpoch = it.optLong("last_epoch", -1); declared = it.optLong("declared", -1)
+            pendingHash = it.optString("pending_hash", ""); pendingCap = it.optLong("pending_cap", -1)
         }
     }
 
@@ -57,6 +62,7 @@ class JurorChain(private val ctx: Context, private val port: Int, private val cf
     /** One pass; call every ~15 s. [eligible] is the gate JurorEngine just wrote. */
     fun tick(eligible: Boolean, sidecarUp: Boolean) {
         val (node, sk) = seat() ?: return
+        checkPending(lastEpoch)
         val work = ChainHttp.get("/api/decide/work/$node")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
         val e = work.optLong("epoch", -1)
         if (e <= lastEpoch) return
@@ -66,7 +72,7 @@ class JurorChain(private val ctx: Context, private val port: Int, private val cf
 
         var root = "0".repeat(64); var nVotes = 0L; var mh = cfgModelHash
         var sealed = false
-        val needCommit = items.length() > 0 || cap != declared
+        val needCommit = items.length() > 0 || (cap != declared && pendingHash.isEmpty() && e >= retryAfter)
         if (voting && items.length() > 0) {
             val t0 = System.nanoTime(); val b0 = battery()
             val r = local("POST", "/vote", JSONObject().put("epoch", e).put("items", items).toString(), 30_000L * items.length() + 30_000)
@@ -86,14 +92,33 @@ class JurorChain(private val ctx: Context, private val port: Int, private val cf
                 .put("model_hash", mh).put("capacity_per_100", cap).put("signature", sign(sk, canon)).toString()
             val res = ChainHttp.postJson("/api/decide/commit", body)
             val ok = res?.second?.contains("\"accepted\":true") == true
-            if (ok) declared = cap
+            // Accepted only means queued: the seal can still reject it, so the capacity
+            // counts as declared once /api/entry/{hash}/status says committed.
+            if (ok) runCatching { JSONObject(res!!.second).optString("hash") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+                pendingHash = it; pendingCap = cap; pendingTicks = 0
+            }
             log(JSONObject().put("kind", "commit").put("epoch", e).put("n_votes", nVotes).put("cap", cap)
                 .put("eligible", eligible).put("http", res?.first ?: 0).put("accepted", ok)
                 .put("resp", res?.second?.take(200) ?: ""))
         }
         if (sidecarUp) reveals(node, sk, e)
         lastEpoch = e
-        runCatching { stateFile.writeText(JSONObject().put("last_epoch", lastEpoch).put("declared", declared).toString()) }
+        runCatching { stateFile.writeText(JSONObject().put("last_epoch", lastEpoch).put("declared", declared)
+            .put("pending_hash", pendingHash).put("pending_cap", pendingCap).toString()) }
+    }
+
+    private fun checkPending(epoch: Long) {
+        if (pendingHash.isEmpty()) return
+        val st = ChainHttp.get("/api/entry/$pendingHash/status")?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val s = st?.optString("status") ?: ""
+        pendingTicks++
+        when {
+            s == "committed" -> { declared = pendingCap; pendingHash = "" }
+            s == "rejected" || pendingTicks > 40 -> {
+                log(JSONObject().put("kind", "commit_rejected").put("hash", pendingHash).put("error", st?.optString("error") ?: "timeout"))
+                pendingHash = ""; retryAfter = epoch + 20
+            }
+        }
     }
 
     private fun reveals(node: String, sk: ByteArray, e: Long) {
