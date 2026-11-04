@@ -41,7 +41,7 @@ data class JurorStatus(
  * reveals follow docs/JURY.md exactly and the model_hash matches every other node running the
  * same files.
  *
- * Eligibility (re-checked every 30 s): charging, on unmetered Wi-Fi, and thermal status below
+ * Eligibility (re-checked every 15 s): charging, on unmetered Wi-Fi, and thermal status below
  * MODERATE. When ineligible the sidecar keeps running but reports /capacity = 0 and refuses
  * /vote (eligible file contains "0"). Thermal MODERATE or worse also backs off.
  *
@@ -49,12 +49,13 @@ data class JurorStatus(
  * the sha256 values in the settings; it is never shipped inside the APK.
  *
  * Settings: files/hone-decide/juror.json (written by the operator, e.g. adb run-as):
- *   {"enabled": true, "model_url_base": "http://127.0.0.1:8099/smollm2-360m-gen-q8/",
- *    "files": {"model-q8_0.gguf": "<sha256>", "config.json": "...", "decide.json": "...",
+ *   {"enabled": true, "model_url_base": "http://<host>/smollm2-135m-r3-q4/",
+ *    "files": {"model-q4.gguf": "<sha256>", "config.json": "...", "decide.json": "...",
  *              "tokenizer.json": "...", "head.safetensors": "...", "thresholds.json": "..."},
  *    "port": 4251, "threads": 4}
- * Committing votes on chain (DECIDE_COMMIT with the phone's clock-seat key) is done by the node
- * integration once its entry types exist; this engine only owns the sidecar and its gate.
+ * plus "model_hash" (the pinned DECIDE_MODEL_HASH, used for capacity-0 commits before the
+ * sidecar is up). Chain side (sample, DECIDE_COMMIT, DECIDE_REVEAL with the seat key) is
+ * [JurorChain], ticked every 15 s.
  */
 object JurorEngine {
     private const val TAG = "HoneJuror"
@@ -79,6 +80,7 @@ object JurorEngine {
 
     private suspend fun loop(ctx: Context) {
         var backoffMs = 5_000L
+        var chain: JurorChain? = null
         while (scope.isActive) {
             val cfg = runCatching { JSONObject(File(dir(ctx), "juror.json").readText()) }.getOrNull()
             if (cfg == null || !cfg.optBoolean("enabled", false)) {
@@ -97,7 +99,9 @@ object JurorEngine {
             }
             val vpe = if (proc?.isAlive == true) capacity(cfg.optInt("port", 4251)) else 0
             _status.value = JurorStatus(true, ok, reason, ready, proc?.isAlive == true, vpe)
-            delay(30_000)
+            if (chain == null) chain = JurorChain(ctx, cfg.optInt("port", 4251), cfg.optString("model_hash"))
+            runCatching { chain.tick(ok, proc?.isAlive == true) }.onFailure { Log.w(TAG, "chain tick failed", it) }
+            delay(15_000)
         }
     }
 
