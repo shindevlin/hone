@@ -1,0 +1,242 @@
+"""Insect reports (Night Guard mosquito listening): Hone's intake and acceptance rules (hone-birds indexer).
+
+Answers Birderlands' proposal `hone-proposal-mosquito-anti-spoof-2026-11-15` (and insect-watch / dengue-watch).
+Hone is the head of this data: the phone's own "set aside" flag is evidence, never the verdict. Hone re-checks
+every pass, decides what counts, and is the only place an area index (and later a pool) is computed.
+
+POST /api/birds/insects/reports   signed exactly like a bird sighting (account posting key, or the device seat key)
+  payload {
+    "v":1, "sid":"<unique>", "account":"<handle>", "cell":"<h3, any res>", "model":"<model version>",
+    "session": {"start":unix, "end":unix, "minutes_listened":float, "still":bool,
+                "integrity":"strong"|"device"|"basic"|"none"},
+    "passes": [{"t":unix, "windows":int, "p_max":0..1, "species_mix":{"Aedes aegypti":0.8,...},
+                "env_cv":float, "playback_score":0..1, "fingerprint_match":bool,
+                "set_aside":bool, "reason":"long"|"flat"|...}, ...]
+  }
+  No audio, ever. The cell is stored at res 7 only (never finer). Motion is one "still" flag.
+
+What Hone decides per pass (OURS: every number can be tuned):
+  long       windows > MAX_WINDOWS (10)                         -> set aside
+  flat       windows >= FLAT_MIN_WINDOWS (6) and env_cv < FLAT_CV (0.15) -> set aside
+  known-rec  fingerprint_match true                               -> set aside
+  playback   playback_score >= PLAYBACK_HOLD (SHADOW until calibrated, like birds)
+  weak       p_max < MIN_P (0.5)
+  phone      the phone set it aside (it may know more); Hone keeps it set aside
+  broadcast  the same genus within +-CROWD_S from >= CROWD_DEVICES accounts in >= CROWD_CELLS res-7 cells,
+             two of them > CROWD_KM apart -> held (not counted) for review
+Counted passes get a diurnal weight: Aedes at night (22:00-04:59 solar time) or Anopheles/Culex at midday
+(10:00-15:59) count 0.5. Set-aside and held passes are kept for audit and never count.
+
+GET /api/birds/insects/area?cell=<res-7>&week=<YYYY-Www>   area index, only with >= MIN_DEVICES (5) devices
+  rate per device = weighted counted passes per hour listened, from sessions with a passing integrity verdict
+  and a verified signature. Outliers (> OUTLIER_X x or < 1/OUTLIER_X of the area median this week AND last
+  week) are left out of the index (their listening still counts elsewhere: rule 0). Nothing per device or
+  per home is returned. pool_eligible stays false until ground truth (trap photos or partner data) is
+  attested for the area: pools are not built yet and need Josh's decisions.
+GET /api/birds/insects/health   counts only.
+"""
+import datetime, json, math, re, statistics, time
+
+import h3
+
+MAX_WINDOWS, FLAT_MIN_WINDOWS, FLAT_CV, MIN_P = 10, 6, 0.15, 0.5
+PLAYBACK_LIVE = False                               # shadow mode until calibrated on real reports
+PLAYBACK_HOLD = 0.7 if PLAYBACK_LIVE else 2.0       # 2.0 = never
+CROWD_DEVICES, CROWD_CELLS, CROWD_KM, CROWD_S = 5, 3, 20.0, 60
+MIN_DEVICES, OUTLIER_X = 5, 3.0
+INDEX_INTEGRITY = ("strong", "device")
+MAX_PASSES, MAX_MINUTES = 2000, 24 * 60
+GENUS = re.compile(r"^[A-Z][a-z]+")
+
+_db = _lock = _verify = None
+
+
+def init(db, lock, verify):
+    global _db, _lock, _verify
+    _db, _lock, _verify = db, lock, verify
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS insect_sessions(sid TEXT PRIMARY KEY, account TEXT, pub TEXT, verified INTEGER,
+      cell7 TEXT, start INTEGER, end INTEGER, minutes REAL, still INTEGER, integrity TEXT, model TEXT,
+      received INTEGER, index_ok INTEGER, week TEXT);
+    CREATE TABLE IF NOT EXISTS insect_passes(sid TEXT, i INTEGER, t INTEGER, cell7 TEXT, account TEXT, windows INTEGER,
+      p_max REAL, genus TEXT, species TEXT, env_cv REAL, playback REAL, fp INTEGER, phone_aside INTEGER,
+      phone_reason TEXT, reasons TEXT, counted INTEGER, weight REAL, held TEXT, PRIMARY KEY(sid, i));
+    CREATE INDEX IF NOT EXISTS ip_t ON insect_passes(t);
+    CREATE INDEX IF NOT EXISTS is_cell_week ON insect_sessions(cell7, week);
+    """)
+    db.commit()
+
+
+def _f(x, lo, hi, default=None):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v)) if math.isfinite(v) else default
+
+
+def week_of(t):
+    y, w, _ = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def solar_hour(t, cell):
+    lon = h3.cell_to_latlng(cell)[1]
+    return ((t % 86400) / 3600.0 + lon / 15.0) % 24
+
+
+def weight(genus, t, cell):
+    h = solar_hour(t, cell)
+    if genus == "Aedes" and (h >= 22 or h < 5):
+        return 0.5
+    if genus in ("Anopheles", "Culex") and 10 <= h < 16:
+        return 0.5
+    return 1.0
+
+
+def judge(p):
+    """Hone's own verdict on one pass: list of reasons it does not count (empty = counts)."""
+    r = []
+    w = int(p.get("windows") or 0)
+    cv = _f(p.get("env_cv"), 0, 100)
+    if w > MAX_WINDOWS:
+        r.append("long")
+    if w >= FLAT_MIN_WINDOWS and cv is not None and cv < FLAT_CV:
+        r.append("flat")
+    if p.get("fingerprint_match") is True:
+        r.append("known-recording")
+    if (_f(p.get("playback_score"), 0, 1, 0.0)) >= PLAYBACK_HOLD:
+        r.append("playback")
+    if (_f(p.get("p_max"), 0, 1, 0.0)) < MIN_P:
+        r.append("weak")
+    if p.get("set_aside") is True and not r:
+        r.append("phone")
+    return r
+
+
+def _km(c1, c2):
+    a, b = h3.cell_to_latlng(c1), h3.cell_to_latlng(c2)
+    p1, p2, dl = math.radians(a[0]), math.radians(b[0]), math.radians(b[1] - a[1])
+    x = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(min(1.0, x)))
+
+
+def _crowd(genus, t):
+    """The same genus heard at the same minute across many far-apart areas: a broadcast, not mosquitoes."""
+    rows = _db.execute("SELECT sid, i, account, cell7 FROM insect_passes WHERE genus=? AND t BETWEEN ? AND ? "
+                       "AND reasons='[]'", (genus, t - CROWD_S, t + CROWD_S)).fetchall()
+    accts = {r[2] for r in rows}
+    cells = sorted({r[3] for r in rows})
+    if len(accts) < CROWD_DEVICES or len(cells) < CROWD_CELLS:
+        return []
+    if not any(_km(a, b) > CROWD_KM for i, a in enumerate(cells) for b in cells[i + 1:]):
+        return []
+    return [(r[0], r[1]) for r in rows]
+
+
+def add_report(body):
+    p, pub, verified = _verify(body)
+    cell = p.get("cell")
+    if not (isinstance(cell, str) and h3.is_valid_cell(cell)):
+        raise ValueError("bad cell")
+    c7 = h3.cell_to_parent(cell, 7) if h3.get_resolution(cell) > 7 else cell
+    if h3.get_resolution(c7) != 7:
+        raise ValueError("cell must be res 7 or finer")
+    sid = str(p.get("sid", ""))[:64]
+    if not sid:
+        raise ValueError("sid required")
+    s = p.get("session") or {}
+    start, end = int(s.get("start") or 0), int(s.get("end") or 0)
+    now = int(time.time())
+    if not (0 < start <= end <= now + 300) or end - start > MAX_MINUTES * 60:
+        raise ValueError("bad session times")
+    minutes = _f(s.get("minutes_listened"), 0, (end - start) / 60.0 + 1, 0.0)
+    integrity = s.get("integrity") if s.get("integrity") in ("strong", "device", "basic", "none") else "none"
+    index_ok = 1 if verified and integrity in INDEX_INTEGRITY and minutes > 0 else 0
+    passes = (p.get("passes") or [])[:MAX_PASSES]
+    rows, counted, aside = [], 0, 0
+    for i, ps in enumerate(passes):
+        t = int(ps.get("t") or 0)
+        if not start - 60 <= t <= end + 60:
+            continue
+        mix = ps.get("species_mix") if isinstance(ps.get("species_mix"), dict) else {}
+        mix = {str(k)[:60]: _f(v, 0, 1, 0.0) for k, v in list(mix.items())[:8]}
+        top = max(mix, key=mix.get) if mix else str(ps.get("species", ""))[:60]
+        g = GENUS.match(top)
+        genus = g.group(0) if g else "unknown"
+        reasons = judge(ps)
+        ok = 0 if reasons else 1
+        counted += ok
+        aside += 1 - ok
+        rows.append((sid, i, t, c7, p.get("account"), int(ps.get("windows") or 0), _f(ps.get("p_max"), 0, 1),
+                     genus, json.dumps(mix, sort_keys=True), _f(ps.get("env_cv"), 0, 100),
+                     _f(ps.get("playback_score"), 0, 1), 1 if ps.get("fingerprint_match") is True else 0,
+                     1 if ps.get("set_aside") is True else 0, str(ps.get("reason", ""))[:20],
+                     json.dumps(reasons), ok, weight(genus, t, c7) if ok else 0.0, None))
+    held = 0
+    with _lock:
+        if _db.execute("SELECT 1 FROM insect_sessions WHERE sid=?", (sid,)).fetchone():
+            return {"ok": True, "duplicate": True}
+        _db.execute("INSERT INTO insect_sessions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (sid, p.get("account"), pub, verified, c7, start, end, minutes, 1 if s.get("still") is True else 0,
+                     integrity, str(p.get("model", ""))[:64], now, index_ok, week_of(end)))
+        _db.executemany("INSERT INTO insect_passes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        for r in rows:
+            if r[15]:
+                for k in _crowd(r[7], r[2]):
+                    n = _db.execute("UPDATE insect_passes SET counted=0, weight=0, held='broadcast' "
+                                    "WHERE sid=? AND i=? AND held IS NULL", k).rowcount
+                    held += n
+        _db.commit()
+    return {"ok": True, "passes": len(rows), "counted": counted, "set_aside": aside, "held": held,
+            "index_ok": bool(index_ok)}
+
+
+def _rates(c7, week):
+    """{account: weighted passes per hour} for index-eligible sessions in this area and week."""
+    rows = _db.execute(
+        "SELECT s.account, SUM(s.minutes), (SELECT COALESCE(SUM(p.weight),0) FROM insect_passes p "
+        "  JOIN insect_sessions s2 ON s2.sid=p.sid WHERE s2.account=s.account AND s2.cell7=? AND s2.week=? "
+        "  AND s2.index_ok=1 AND p.counted=1) "
+        "FROM insect_sessions s WHERE s.cell7=? AND s.week=? AND s.index_ok=1 GROUP BY s.account",
+        (c7, week, c7, week)).fetchall()
+    return {a: (w / (m / 60.0)) for a, m, w in rows if m and m > 0}
+
+
+def _prev_week(week):
+    y, w = int(week[:4]), int(week[6:])
+    d = datetime.date.fromisocalendar(y, w, 1) - datetime.timedelta(days=7)
+    y2, w2, _ = d.isocalendar()
+    return f"{y2}-W{w2:02d}"
+
+
+def area(c7, week=None):
+    if not (isinstance(c7, str) and h3.is_valid_cell(c7) and h3.get_resolution(c7) == 7):
+        raise ValueError("cell must be an H3 res-7 cell")
+    week = week or week_of(int(time.time()))
+    if not re.fullmatch(r"\d{4}-W\d{2}", week):
+        raise ValueError("week must look like 2026-W46")
+    with _lock:
+        now, prev = _rates(c7, week), _rates(c7, _prev_week(week))
+    out = {"cell": c7, "week": week, "devices": len(now), "pool_eligible": False,
+           "ground_truth": None, "note": "pools need ground truth (trap photos or partner data) and Josh's decisions"}
+    if len(now) < MIN_DEVICES:
+        out.update(index=None, reason=f"fewer than {MIN_DEVICES} devices")
+        return out
+    med = statistics.median(now.values())
+    pmed = statistics.median(prev.values()) if len(prev) >= MIN_DEVICES else None
+
+    def odd(r, m):
+        return m is not None and m > 0 and (r > OUTLIER_X * m or r < m / OUTLIER_X)
+    keep = {a: r for a, r in now.items() if not (odd(r, med) and a in prev and odd(prev[a], pmed))}
+    out.update(index=round(statistics.mean(keep.values()), 3), median=round(med, 3),
+               devices_excluded=len(now) - len(keep), unit="mosquito passes per hour listened")
+    return out
+
+
+def health():
+    with _lock:
+        s = _db.execute("SELECT COUNT(*), COALESCE(SUM(minutes),0) FROM insect_sessions").fetchone()
+        p = _db.execute("SELECT COUNT(*), COALESCE(SUM(counted),0), COALESCE(SUM(held IS NOT NULL),0) FROM insect_passes").fetchone()
+    return {"ok": True, "sessions": s[0], "hours": round(s[1] / 60.0, 1), "passes": p[0], "counted": p[1], "held": p[2],
+            "playback_live": PLAYBACK_LIVE}

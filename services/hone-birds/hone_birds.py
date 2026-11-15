@@ -332,6 +332,8 @@ accounts.init(db, lock, devices.bind)
 web.init(db, lock)
 import hone_hard as hard  # noqa: E402  hard birds: group levels, photo sightings, broadcast holds
 import hone_voicecheck as voicecheck  # noqa: E402  speech check for library clips (local callers only)
+import hone_insects as insects  # noqa: E402  Night Guard insect reports: Hone's own acceptance rules
+insects.init(db, lock, verify)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -796,6 +798,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, devices.admin_bind(body))
             if path == "/api/birds/sightings":
                 return self._send(200, add_sighting(body))
+            if path == "/api/birds/insects/reports":
+                return self._send(200, insects.add_report(body))
             if path == "/api/birds/photos":
                 return self._send(200, add_photo(body))
             if path == "/api/birds/windows":
@@ -899,6 +903,10 @@ class H(BaseHTTPRequestHandler):
         a = {k: v[0] for k, v in parse_qs(u.query).items()}
         path = u.path
         try:
+            if path == "/api/birds/insects/area":
+                return self._send(200, insects.area(a.get("cell"), a.get("week")))
+            if path == "/api/birds/insects/health":
+                return self._send(200, insects.health())
             if path == "/api/birds/occupancy":
                 return self._send(200, {"cell": a["cell"], "species": occupancy.area_view(a["cell"])})
             if path == "/api/birds/spots":
