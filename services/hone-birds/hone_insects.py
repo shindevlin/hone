@@ -29,10 +29,14 @@ Counted passes get a diurnal weight: Aedes at night (22:00-04:59 solar time) or 
 
 GET /api/birds/insects/area?cell=<res-7>&week=<YYYY-Www>   area index, only with >= MIN_DEVICES (5) devices
   rate per device = weighted counted passes per hour listened, from sessions with a passing integrity verdict
-  and a verified signature. Outliers (> OUTLIER_X x or < 1/OUTLIER_X of the area median this week AND last
-  week) are left out of the index (their listening still counts elsewhere: rule 0). Nothing per device or
-  per home is returned. pool_eligible stays false until ground truth (trap photos or partner data) is
-  attested for the area: pools are not built yet and need Josh's decisions.
+  and a verified signature. Outliers: robust modified z-score (Iglewicz & Hoaglin 1993) on log rates,
+  |z| > OUTLIER_Z (3.5) this week AND last week -> left out of the index (their listening still counts
+  elsewhere: rule 0). Log scale because counts of flying insects are right-skewed; median/MAD so a few
+  inflated devices cannot move the yardstick they are judged by. Nothing per device or per home is returned.
+  Pools (decided 15 Nov, on scientific grounds): an area's reduction pays only under a before-after-control-
+  impact comparison (BACI): >= BASELINE_WEEKS of baseline, matched control areas, and an independent measure
+  (ovitrap/egg-trap counts from in-app trap photos, or a partner's signed trap data) agreeing in direction.
+  None of that is built, so pool_eligible stays false.
 GET /api/birds/insects/health   counts only.
 """
 import datetime, json, math, re, statistics, time
@@ -43,7 +47,7 @@ MAX_WINDOWS, FLAT_MIN_WINDOWS, FLAT_CV, MIN_P = 10, 6, 0.15, 0.5
 PLAYBACK_LIVE = False                               # shadow mode until calibrated on real reports
 PLAYBACK_HOLD = 0.7 if PLAYBACK_LIVE else 2.0       # 2.0 = never
 CROWD_DEVICES, CROWD_CELLS, CROWD_KM, CROWD_S = 5, 3, 20.0, 60
-MIN_DEVICES, OUTLIER_X = 5, 3.0
+MIN_DEVICES, OUTLIER_Z, BASELINE_WEEKS = 5, 3.5, 4
 INDEX_INTEGRITY = ("strong", "device")
 MAX_PASSES, MAX_MINUTES = 2000, 24 * 60
 GENUS = re.compile(r"^[A-Z][a-z]+")
@@ -203,6 +207,19 @@ def _rates(c7, week):
     return {a: (w / (m / 60.0)) for a, m, w in rows if m and m > 0}
 
 
+def robust_z(rates):
+    """Modified z-scores (Iglewicz & Hoaglin) of log(rate + 0.1). MAD=0 falls back to the mean absolute deviation."""
+    if not rates:
+        return {}
+    x = {a: math.log(r + 0.1) for a, r in rates.items()}
+    m = statistics.median(x.values())
+    mad = statistics.median(abs(v - m) for v in x.values())
+    if mad > 0:
+        return {a: 0.6745 * (v - m) / mad for a, v in x.items()}
+    mean_ad = statistics.mean(abs(v - m) for v in x.values())
+    return {a: ((v - m) / (1.253314 * mean_ad) if mean_ad > 0 else 0.0) for a, v in x.items()}
+
+
 def _prev_week(week):
     y, w = int(week[:4]), int(week[6:])
     d = datetime.date.fromisocalendar(y, w, 1) - datetime.timedelta(days=7)
@@ -224,13 +241,12 @@ def area(c7, week=None):
         out.update(index=None, reason=f"fewer than {MIN_DEVICES} devices")
         return out
     med = statistics.median(now.values())
-    pmed = statistics.median(prev.values()) if len(prev) >= MIN_DEVICES else None
-
-    def odd(r, m):
-        return m is not None and m > 0 and (r > OUTLIER_X * m or r < m / OUTLIER_X)
-    keep = {a: r for a, r in now.items() if not (odd(r, med) and a in prev and odd(prev[a], pmed))}
+    zn = robust_z(now)
+    zp = robust_z(prev) if len(prev) >= MIN_DEVICES else {}
+    keep = {a: r for a, r in now.items() if not (abs(zn.get(a, 0)) > OUTLIER_Z and abs(zp.get(a, 0)) > OUTLIER_Z)}
     out.update(index=round(statistics.mean(keep.values()), 3), median=round(med, 3),
-               devices_excluded=len(now) - len(keep), unit="mosquito passes per hour listened")
+               devices_excluded=len(now) - len(keep), unit="mosquito passes per hour listened",
+               outlier_rule=f"|modified z| > {OUTLIER_Z} on log rates, two weeks running")
     return out
 
 

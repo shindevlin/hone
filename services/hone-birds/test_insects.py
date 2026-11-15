@@ -69,18 +69,18 @@ r = report("weak1", SS, [flyby(START + 900)], integrity="basic")
 check("basic integrity: stored, not index-eligible", r["index_ok"] is False and r["counted"] == 1)
 
 # 6. Area index: needs 5 devices; outliers two weeks running are left out
-cell = h3.latlng_to_cell(*AH, 7)
+LL = (13.49, -89.32)                                      # a fresh area (La Libertad), nothing else reported there
+cell = h3.latlng_to_cell(*LL, 7)
 week = I.week_of(END)
 out = I.area(cell, week)
 check("fewer than 5 devices: no index", out["index"] is None and out["pool_eligible"] is False)
 prev_end = END - 7 * 86400
-for k in range(5):
-    n = 30 if k == 4 else 3
+for k, n in enumerate([3, 4, 2, 5, 60]):                  # natural spread, one device inflated 10x+
     for e in (END, prev_end):
-        report(f"z{k}", AH, [flyby(e - 8 * 3600 + 60 * j + 5) for j in range(n)], start=e - 8 * 3600, end=e)
+        report(f"z{k}", LL, [flyby(e - 8 * 3600 + 60 * j + 5) for j in range(n)], start=e - 8 * 3600, end=e)
 out = I.area(cell, week)
 check("index with 5 devices", out["devices"] >= 5 and out["index"] is not None)
-check("outlier left out", out["devices_excluded"] == 1 and abs(out["index"] - 3 / 8) < 0.2)
+check("outlier left out", out["devices_excluded"] == 1 and abs(out["index"] - 14 / 4 / 8) < 0.25)
 check("no per-device data in the area output", "accounts" not in json.dumps(out) and "z4" not in json.dumps(out))
 check("pool never eligible without ground truth", out["pool_eligible"] is False)
 for bad in ("zz", h3.latlng_to_cell(*AH, 9)):
@@ -88,6 +88,10 @@ for bad in ("zz", h3.latlng_to_cell(*AH, 9)):
         I.area(bad); check("bad cell refused", False)
     except ValueError:
         check("bad cell refused", True)
+z = I.robust_z({"a": 1.0, "b": 1.2, "c": 0.9, "d": 1.1, "e": 1.0, "f": 9.0})
+check("robust z flags the inflated device only", abs(z["f"]) > 3.5 and all(abs(z[k]) < 3.5 for k in "abcde"))
+z = I.robust_z({"a": 1.0, "b": 1.4, "c": 0.7, "d": 1.2, "e": 0.8, "f": 2.6})
+check("robust z leaves natural spread alone", all(abs(v) < 3.5 for v in z.values()))
 h = I.health()
 check("health counts", h["sessions"] > 10 and h["held"] == 5)
 print(f"ALL {ok} INSECT TESTS PASSED")
