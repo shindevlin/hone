@@ -51,6 +51,21 @@ try:
     B = {"Authorization": "Bearer " + r["token"]}
     O = {"Authorization": "Bearer " + call("POST", V + "/console/login", {"email": "other@example.org", "password": pw})[1]["token"]}
     c, r = call("GET", V + "/console/me"); check("console needs a session", c == 401)
+    # sign up on the website, no phone
+    W = {"name": "Web", "email": "web@example.org", "password": pw, "consent": True, "consent_text": "x", "kind": "personal"}
+    c, r = call("POST", V + "/console/signup", dict(W, consent=False)); check("website sign-up needs the tick", c == 400)
+    c, r = call("POST", V + "/console/signup", W); check("website sign-up, no phone", c == 200 and r["token"].startswith("c_"))
+    WS = {"Authorization": "Bearer " + r["token"]}
+    c, r = call("POST", V + "/console/signup", W); check("one account per email", c == 400 and "already" in r["error"])
+    c, r = call("GET", V + "/console/me", headers=WS); check("new account starts unverified", c == 200 and r["account"]["verified"] is False)
+    c, r = call("POST", V + "/console/verify", {"code": "000000"}, WS); check("wrong code refused", c == 400)
+    c, mail = call("GET", "/api/accounts/admin/outbox", headers=A)
+    code = [m["subject"][-6:] for m in mail if m["to"] == "web@example.org"][0]
+    c, r = call("POST", V + "/console/verify", {"code": code}, WS); check("email code verifies", c == 200 and r["account"]["verified"] is True)
+    c, r = call("POST", V + "/console/login", {"email": "web@example.org", "password": pw}); check("website account signs in", c == 200)
+    c, r = call("POST", "/api/accounts/login", {"email": "web@example.org", "password": pw, "seat": T.seat_proof(SigningKey.generate(), "web@example.org")})
+    check("website account signs in on a phone (links it)", c == 200 and r["user"]["email"] == "web@example.org")
+    c, r = call("GET", V + "/console/shares", headers=WS); check("sharing page works with no friends", c == 200 and r["friends"] == [] and "live" in r["levels"])
     c, r = call("GET", V + "/console/me", headers=B); check("me: no partners yet", c == 200 and r["partners"] == [] and "testpay" in r["providers"])
     c, r = call("POST", V + "/console/partners", {"name": "Acme Insure"}, B); check("create partner on test plan", r["partner"] == "acme-insure" and r["plan"] == "test")
     c, r = call("POST", V + "/console/partners/acme-insure/keys", {"label": "prod"}, B); key = r["key"]; check("self-serve key", key.startswith("hk_t_"))

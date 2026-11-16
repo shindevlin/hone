@@ -10,8 +10,16 @@ counted from the node's registry.
 Levels (OURS):
   public live snapshot   res 5 (~250 km2). Keyless and free.
   API key, live          res 7 (~5 km2), only cells with >= K_ANON (3) distinct providers.
-  friends                res 7, totals and kinds; no device ids, no exact spots.
+  friends                what each owner shares with that friend (below). Default: res 7 areas and totals.
   yourself               res 9 (~0.1 km2), your devices, and your chain sensors with usefulness.
+
+Sharing (Josh: friends choose as much or as little access to their devices as they want, per device and per
+person): an owner sets a level for one friend, either for all their devices ("*") or for one device, and a
+device setting wins over the all-devices one. Levels:
+  off    that friend sees nothing from it
+  area   res 7 areas and totals (the default)
+  spots  res 9 spots and totals
+  live   res 9 spots, plus the device itself: its name and whether it is online now
 """
 import json, math, re, sqlite3, time, urllib.request
 
@@ -20,6 +28,9 @@ import h3
 import hone_accounts as accounts
 
 K_ANON = 3
+LEVELS = ("off", "area", "spots", "live")
+DEFAULT_LEVEL = "area"
+DEV_RE = re.compile(r"^[0-9A-Za-z:._/-]{1,128}$")
 HOURS = (1, 24, 168, 720)
 _db = _lock = _scope = _node = None
 
@@ -30,6 +41,8 @@ def init(db, lock, scope, node_url):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS friends(requester TEXT, target TEXT, status TEXT, created INTEGER, answered INTEGER,
       PRIMARY KEY(requester, target));
+    CREATE TABLE IF NOT EXISTS friend_shares(owner TEXT, friend TEXT, device TEXT, level TEXT, updated INTEGER,
+      PRIMARY KEY(owner, friend, device));
     """)
     db.commit()
 
@@ -53,7 +66,7 @@ def _q(sql, args):
 
 
 def _rows(since, accts=None):
-    """(kind, cell, account, t, amount) since unix time `since`, optionally only these accounts."""
+    """(kind, cell, account, t, amount, device) since unix time `since`, optionally only these accounts."""
     q = []
     w = int(since // 900)
     acc = ""
@@ -62,17 +75,17 @@ def _rows(since, accts=None):
         acc = f" AND {{col}} IN ({','.join('?' * len(accts))})"
         args_a = tuple(accts)
     with _lock:
-        q += [("birds",) + r + (1,) for r in _q(
-            "SELECT cell, account, window*900 FROM sightings WHERE window>=? AND verified IN (1,3,4,6)" + acc.format(col="account"),
+        q += [("birds",) + r[:3] + (1, r[3]) for r in _q(
+            "SELECT cell, account, window*900, pub FROM sightings WHERE window>=? AND verified IN (1,3,4,6)" + acc.format(col="account"),
             (w,) + args_a)]
-        q += [("listening", r[0], r[1], r[2], r[3] * 5 / 3600.0) for r in _q(
-            "SELECT cell7, account, window*900, frames FROM occ_windows WHERE window>=?" + acc.format(col="account"), (w,) + args_a)]
-        q += [("insects", r[0], r[1], r[2], (r[3] or 0) / 60.0) for r in _q(
-            "SELECT cell7, account, end, minutes FROM insect_sessions WHERE end>=?" + acc.format(col="account"), (int(since),) + args_a)]
-        q += [("coverage",) + r + (1,) for r in _q(
-            "SELECT cell, account, window*900 FROM coverage WHERE window>=?" + acc.format(col="account"), (w,) + args_a)]
-        q += [("flipper",) + r + (1,) for r in _q(
-            "SELECT cell, gw_account, t_min*60 FROM flipper_heard WHERE t_min>=? AND cell IS NOT NULL" + acc.format(col="gw_account"),
+        q += [("listening", r[0], r[1], r[2], r[3] * 5 / 3600.0, r[4]) for r in _q(
+            "SELECT cell7, account, window*900, frames, listener FROM occ_windows WHERE window>=?" + acc.format(col="account"), (w,) + args_a)]
+        q += [("insects", r[0], r[1], r[2], (r[3] or 0) / 60.0, r[4]) for r in _q(
+            "SELECT cell7, account, end, minutes, pub FROM insect_sessions WHERE end>=?" + acc.format(col="account"), (int(since),) + args_a)]
+        q += [("coverage",) + r[:3] + (1, r[3]) for r in _q(
+            "SELECT cell, account, window*900, device FROM coverage WHERE window>=?" + acc.format(col="account"), (w,) + args_a)]
+        q += [("flipper",) + r[:3] + (1, r[3]) for r in _q(
+            "SELECT cell, gw_account, t_min*60, gw_device FROM flipper_heard WHERE t_min>=? AND cell IS NOT NULL" + acc.format(col="gw_account"),
             (int(since // 60),) + args_a)]
     return q
 
@@ -97,7 +110,7 @@ def live(res=5, hours=24, keyed=False):
     if hours not in HOURS:
         raise ValueError(f"hours must be one of {HOURS}")
     cells = {}
-    for kind, cell, acct, _t, amt in _rows(time.time() - hours * 3600):
+    for kind, cell, acct, _t, amt, _d in _rows(time.time() - hours * 3600):
         c = _coarse(cell, res)
         if not c:
             continue
@@ -120,24 +133,37 @@ def live(res=5, hours=24, keyed=False):
             "chain_sensors": None if sensors is None else len(sensors)}
 
 
-def provider(handle, res=9, devices=True):
+def provider(handle, res=9, devices=True, share=None):
+    """The owner's own view; with `share` (device -> level, from _share_map), what one friend may see."""
     accts, _seats, labels = _scope(handle)
     now = time.time()
     rows = _rows(now - 30 * 86400, accts)
     span = {"24h": now - 86400, "7d": now - 7 * 86400, "30d": now - 30 * 86400}
     totals = {k: {} for k in span}
     cells = {}
-    for kind, cell, _a, t, amt in rows:
+    for kind, cell, _a, t, amt, dev in rows:
+        r = res
+        if share is not None:
+            lv = share(dev)
+            if lv == "off":
+                continue
+            r = 7 if lv == "area" else 9
         for k, since in span.items():
             if t >= since:
                 totals[k][kind] = round(totals[k].get(kind, 0) + amt, 2)
-        c = _coarse(cell, res)
+        c = _coarse(cell, r)
         if c:
             e = cells.setdefault(c, {})
             e[kind] = round(e.get(kind, 0) + amt, 2)
     out = {"accounts": accts, "res": res, "totals": totals,
            "cells": [{"cell": c, "kinds": k} for c, k in cells.items()]}
-    if devices:
+    if share is not None:
+        with _lock:
+            dl = _db.execute(f"SELECT device, received FROM device_latest WHERE account IN ({','.join('?' * len(accts))})",
+                             tuple(accts)).fetchall()
+        out["devices"] = [{"device": d, "label": labels.get(d[:16]), "last_seen": r, "online": now - r < 35 * 60}
+                          for d, r in dl if share(d) == "live"]
+    elif devices:
         with _lock:
             dl = _db.execute(f"SELECT account, device, received FROM device_latest WHERE account IN ({','.join('?' * len(accts))})",
                              tuple(accts)).fetchall()
@@ -188,6 +214,7 @@ def friend_remove(handle, b):
     other = str(b.get("handle", ""))
     with _lock:
         _db.execute("DELETE FROM friends WHERE (requester=? AND target=?) OR (requester=? AND target=?)", (handle, other, other, handle))
+        _db.execute("DELETE FROM friend_shares WHERE (owner=? AND friend=?) OR (owner=? AND friend=?)", (handle, other, other, handle))
         _db.commit()
     return {"ok": True}
 
@@ -208,25 +235,81 @@ def friends(handle):
             "outgoing": [{"handle": h, "name": _name(h), "since": t} for h, t in outg]}
 
 
+def _share_map(owner, friend):
+    """device -> level that `owner` gives `friend`: the device's own setting, else the all-devices one, else area."""
+    with _lock:
+        rows = dict(_db.execute("SELECT device, level FROM friend_shares WHERE owner=? AND friend=?", (owner, friend)).fetchall())
+    base = rows.pop("*", DEFAULT_LEVEL)
+    return lambda dev: rows.get(dev, base)
+
+
 def friend_view(handle, other):
     if other not in _friends_of(handle):
         raise LookupError("not friends")
-    v = provider(other, res=7, devices=False)
+    v = provider(other, share=_share_map(other, handle))
     v.pop("accounts", None)
     v["name"] = _name(other)
     return v
+
+
+def my_devices(handle):
+    """Every device that sent me data in the last 30 days or reports status, with its name if I gave it one."""
+    accts, _seats, labels = _scope(handle)
+    seen = {}
+    for _k, _c, _a, t, _amt, dev in _rows(time.time() - 30 * 86400, accts):
+        if dev:
+            seen[dev] = max(seen.get(dev, 0), t)
+    with _lock:
+        for d, r in _db.execute(f"SELECT device, received FROM device_latest WHERE account IN ({','.join('?' * len(accts))})",
+                                tuple(accts)).fetchall():
+            seen[d] = max(seen.get(d, 0), r)
+    return [{"device": d, "label": labels.get(d[:16]), "last_seen": t} for d, t in sorted(seen.items(), key=lambda x: -x[1])]
+
+
+def shares(handle):
+    """What each friend can see of each of my devices."""
+    with _lock:
+        rows = _db.execute("SELECT friend, device, level FROM friend_shares WHERE owner=?", (handle,)).fetchall()
+    per = {}
+    for f, d, lv in rows:
+        per.setdefault(f, {})[d] = lv
+    out = []
+    for f in _friends_of(handle):
+        s = per.get(f, {})
+        out.append({"handle": f, "name": _name(f), "all": s.pop("*", DEFAULT_LEVEL), "devices": s})
+    return {"levels": list(LEVELS), "default": DEFAULT_LEVEL, "devices": my_devices(handle), "friends": out}
+
+
+def share_set(handle, b):
+    """{friend, device: "*" or a device id, level: one of LEVELS, or null to go back to the all-devices setting}"""
+    friend, dev, lv = str(b.get("friend", "")), str(b.get("device", "*")), b.get("level")
+    if friend not in _friends_of(handle):
+        raise LookupError("not friends")
+    if dev != "*" and not DEV_RE.match(dev):
+        raise ValueError("Unknown device.")
+    if lv is not None and lv not in LEVELS:
+        raise ValueError(f"level must be one of {', '.join(LEVELS)}")
+    with _lock:
+        if lv is None or (dev == "*" and lv == DEFAULT_LEVEL):
+            _db.execute("DELETE FROM friend_shares WHERE owner=? AND friend=? AND device=?", (handle, friend, dev))
+        else:
+            _db.execute("INSERT OR REPLACE INTO friend_shares VALUES(?,?,?,?,?)", (handle, friend, dev, lv, int(time.time())))
+        _db.commit()
+    return {"ok": True}
 
 
 def circle(handle):
     """My cells and my friends' cells at res 7, to see where the group covers and where it doesn't."""
     out = {}
     for who in [handle] + _friends_of(handle):
-        for c in provider(who, res=7, devices=False)["cells"]:
-            e = out.setdefault(c["cell"], {"me": False, "friends": 0, "kinds": {}})
+        view = provider(handle, res=7, devices=False) if who == handle else provider(who, share=_share_map(who, handle))
+        for c in view["cells"]:
+            cell = _coarse(c["cell"], 7)
+            e = out.setdefault(cell, {"me": False, "who": set(), "kinds": {}})
             if who == handle:
                 e["me"] = True
             else:
-                e["friends"] += 1
+                e["who"].add(who)
             for k, v in c["kinds"].items():
                 e["kinds"][k] = round(e["kinds"].get(k, 0) + v, 2)
-    return {"res": 7, "cells": [dict(cell=c, **e) for c, e in out.items()]}
+    return {"res": 7, "cells": [{"cell": c, "me": e["me"], "friends": len(e["who"]), "kinds": e["kinds"]} for c, e in out.items()]}

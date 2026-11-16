@@ -72,13 +72,40 @@ except LookupError: check("no view before accept", True)
 P.friend_answer("u-000000000b", {"handle": "u-000000000a", "accept": True})
 check("friends both ways", P.friends("u-000000000a")["friends"][0]["name"] == "Ben" and P.friends("u-000000000b")["friends"][0]["name"] == "Ana")
 fv = P.friend_view("u-000000000a", "u-000000000b")
-check("friend view at res 7, no devices, no account list", fv["res"] == 7 and "devices" not in fv and "accounts" not in fv and fv["totals"]["24h"]["birds"] == 1)
+check("friend view by default: res 7 areas, no devices, no account list",
+      {h3.get_resolution(c["cell"]) for c in fv["cells"]} == {7} and fv["devices"] == [] and "accounts" not in fv and fv["totals"]["24h"]["birds"] == 1)
 P.friend_request("u-000000000c", {"email": "ana@example.org"}); P.friend_request("u-000000000a", {"email": "cy@example.org"})
 check("mutual requests accept each other", "Cy" in [f["name"] for f in P.friends("u-000000000a")["friends"]])
 ci = {c["cell"]: c for c in P.circle("u-000000000a")["cells"]}
 check("circle shows me and friends", ci[c7]["me"] is True and ci[c7]["friends"] == 2)
+
+# sharing: Ana decides, per friend and per device, what Cy sees
+A, C = "u-000000000a", "u-000000000c"
+sh = P.shares(A)
+check("shares list my devices", {d["device"] for d in sh["devices"]} >= {"p", "l", "abcdef0123456789"})
+check("shares start at the default", [(f["name"], f["all"], f["devices"]) for f in sh["friends"] if f["handle"] == C] == [("Cy", "area", {})])
+P.share_set(A, {"friend": C, "device": "*", "level": "off"})
+v = P.friend_view(C, A)
+check("all off: Cy sees nothing of Ana", v["totals"]["30d"] == {} and v["cells"] == [] and v["devices"] == [])
+check("all off: circle drops Ana", not any(c["friends"] for c in P.circle(C)["cells"]))
+P.share_set(A, {"friend": C, "device": "p", "level": "spots"})
+v = P.friend_view(C, A)
+check("one device back on, at spots", set(v["totals"]["30d"]) == {"birds", "insects"} and any(c["cell"] == c9 for c in v["cells"]))
+P.share_set(A, {"friend": C, "device": "abcdef0123456789", "level": "live"})
+v = P.friend_view(C, A)
+check("live device shows name and online", [(d["label"], d["online"]) for d in v["devices"]] == [("Pixel", True)])
+check("Ben unaffected by Ana's choices for Cy", P.friend_view("u-000000000b", A)["totals"]["30d"].get("listening") == 1.0)
+P.share_set(A, {"friend": C, "device": "p", "level": None}); P.share_set(A, {"friend": C, "device": "*", "level": "area"})
+check("back to default clears the rows", [f for f in P.shares(A)["friends"] if f["handle"] == C][0] == {"handle": C, "name": "Cy", "all": "area", "devices": {"abcdef0123456789": "live"}})
+for bad, exc in (({"friend": "u-000000000d", "device": "*", "level": "off"}, LookupError),
+                 ({"friend": C, "device": "*", "level": "everything"}, ValueError),
+                 ({"friend": C, "device": "bad device!", "level": "off"}, ValueError)):
+    try: P.share_set(A, bad); check("bad share refused", False)
+    except exc: check("bad share refused", True)
 try: P.friend_view("u-000000000a", "u-000000000d"); check("strangers hidden", False)
 except LookupError: check("strangers hidden", True)
 P.friend_remove("u-000000000b", {"handle": "u-000000000a"})
 check("remove ends it both ways", "Ben" not in [f["name"] for f in P.friends("u-000000000a")["friends"]])
+P.friend_remove(C, {"handle": A})
+check("remove clears shares", B.db.execute("SELECT COUNT(*) FROM friend_shares WHERE owner=? AND friend=?", (A, C)).fetchone()[0] == 0)
 print(f"ALL {ok} PROVIDER TESTS PASSED")

@@ -8,6 +8,9 @@ token ("c_..."), separate from the read-only /me web sessions. A signed-in accou
 
 Routes (under /api/v1, also /api/birds/v1):
   POST console/login {email,password} -> {token}      POST console/logout
+  POST console/signup {name,email,password,consent:true,consent_text,kind?,business?,ref?} -> {token}
+       (a new Hone account made on the website, no phone needed; signing in on a phone later links it)
+  POST console/verify {code}                            POST console/resend   (the email code)
   GET  console/me                                       POST console/partners {name}
   GET  console/partners/<p>                             POST console/partners/<p>/keys {label}
   POST console/partners/<p>/keys/revoke {prefix}        POST console/partners/<p>/topup {hunits, provider?}
@@ -55,12 +58,28 @@ def login(b):
         accounts._login_rate[email] = [w[0], w[1] + 1] if w and now - w[0] < 3600 else [now, 1]
         raise accounts.Refused("Wrong email or password.")
     accounts._login_rate.pop(email, None)
-    tok = "c_" + secrets.token_urlsafe(32)
+    return {"token": _new_session(r[0])}
+
+
+def _new_session(handle):
+    tok, now = "c_" + secrets.token_urlsafe(32), int(time.time())
     with _lock:
-        _db.execute("INSERT INTO api_console_sessions VALUES(?,?,?,?)", (_h(tok), r[0], int(now), int(now) + SESSION_S))
-        _db.execute("DELETE FROM api_console_sessions WHERE expires < ?", (int(now),))
+        _db.execute("INSERT INTO api_console_sessions VALUES(?,?,?,?)", (_h(tok), handle, now, now + SESSION_S))
+        _db.execute("DELETE FROM api_console_sessions WHERE expires < ?", (now,))
         _db.commit()
-    return {"token": tok}
+    return tok
+
+
+def signup(b):
+    return {"token": _new_session(accounts.web_signup(b))}
+
+
+def verify(handle, b):
+    return {"account": {"verified": accounts.verify(handle, b)["verified"]}}
+
+
+def resend(handle, _b=None):
+    return accounts.resend(handle)
 
 
 def auth(headers):

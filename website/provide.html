@@ -17,23 +17,34 @@ button{height:40px;padding:0 16px;border-radius:20px;border:0;background:var(--a
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:600}.scroll{overflow-x:auto}
 .tabs button{background:transparent;color:var(--ink);border:1px solid var(--line)}.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .on-dot{color:var(--ok);font-weight:700}
+select{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;padding:0 8px}
+.share{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}.share table td{padding:4px 6px}
 </style>
 </head>
 <body>
 <main>
 <nav><a href="/">HONE</a><a href="/live">Live</a><a href="/data">Buy data</a><span class="dim" id="who"></span></nav>
 <h1>My data</h1>
-<p class="dim">What you provide to Hone, where, and with which friends. Only you see your own map at this detail. Friends see your areas at about 5 km², never your devices.</p>
+<p class="dim">What you provide to Hone, where, and with which friends. Only you see your own map at this detail. Each friend sees only what you choose, device by device.</p>
 <section id="signin" class="card"><h2>Sign in</h2><p class="dim">Your Hone account (same email and password as the apps).</p>
-  <div class="row"><input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></div><div class="err" id="e-in"></div></section>
+  <div class="row"><input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></div><div class="err" id="e-in"></div>
+  <p>No account yet? <a href="#signup" id="to-up">Create one</a></p></section>
+<section id="signup" class="card hide"><h2>Create your Hone account</h2><p class="dim">No phone needed to start. Later, sign in with the same email in the HONE app or Birderlands and that phone's data shows up here.</p>
+  <div class="row"><input id="u-name" placeholder="Your name" autocomplete="name" maxlength="40"><input id="u-em" type="email" placeholder="Email" autocomplete="email"><input id="u-pw" type="password" placeholder="Password (10 characters or more)" autocomplete="new-password"></div>
+  <div class="row" style="margin-top:10px"><label><input type="radio" name="kind" value="personal" checked style="width:auto;height:auto"> Personal</label><label><input type="radio" name="kind" value="business" style="width:auto;height:auto"> Business</label><input id="u-biz" class="hide" placeholder="Business name (shown publicly)" maxlength="60"></div>
+  <p><label><input type="checkbox" id="u-ok" style="width:auto;height:auto"> I agree to the <a href="/terms" target="_blank">Hone terms</a> and <a href="/privacy" target="_blank">privacy notice</a>.</label></p>
+  <div class="row"><button id="up">Create account</button><a href="#" id="to-in">I already have an account</a></div><div class="err" id="e-up"></div></section>
 <section id="app" class="hide">
+  <div id="verify" class="card hide"><h2>Check your email</h2><p class="dim">We sent a 6-digit code to <b id="v-em"></b>. Your account works now; the code just confirms the email is yours.</p>
+    <div class="row"><input id="v-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="max-width:180px"><button id="v-go">Confirm</button><button class="ghost" id="v-again">Send a new code</button></div><div class="err" id="e-v"></div></div>
   <div class="row tabs"><button id="t-me" class="on">My data</button><button id="t-circle">Me and my friends</button><button class="ghost" id="out">Sign out</button></div>
   <div class="card"><div id="map"></div><p class="dim" id="legend"></p></div>
   <div class="card"><h2>What I provide</h2><div class="scroll"><table><thead><tr><th></th><th>Last 24 h</th><th>7 days</th><th>30 days</th></tr></thead><tbody id="totals"></tbody></table></div></div>
   <div class="card"><h2>My devices</h2><div class="scroll"><table><thead><tr><th>Device</th><th>Account</th><th>Last seen</th></tr></thead><tbody id="devices"></tbody></table></div>
     <h2 style="margin-top:16px">My sensors on chain</h2><div id="sensors" class="dim"></div></div>
-  <div class="card"><h2>Friends</h2><p class="dim">Friends see each other's areas and totals, so you can split up and cover more ground together.</p>
+  <div class="card"><h2>Friends</h2><p class="dim">Friends can see each other's data, so you can split up and cover more ground together. You choose what each friend sees, for all your devices or one at a time, and you can shut any device off for any one person.</p>
     <div id="incoming"></div><div id="friends"></div>
+    <div id="sharing"></div>
     <div class="row" style="margin-top:10px"><input id="femail" type="email" placeholder="Friend's email"><button id="fadd">Ask to be friends</button></div><div class="err" id="e-f"></div></div>
 </section>
 </main>
@@ -69,13 +80,36 @@ async function friends() { const f = await call("/console/friends");
   $("incoming").innerHTML = f.incoming.map(r => `<div class="row"><b>${esc(r.name)}</b> wants to be friends <button data-a="${esc(r.handle)}">Accept</button><button class="ghost" data-d="${esc(r.handle)}">Decline</button></div>`).join("");
   $("friends").innerHTML = (f.friends.length ? f.friends.map(r => `<div class="row">${esc(r.name)} <button class="ghost" data-r="${esc(r.handle)}">Remove</button></div>`).join("") : '<p class="dim">No friends yet.</p>') + f.outgoing.map(r => `<div class="dim">Waiting for ${esc(r.name)}</div>`).join("");
   document.querySelectorAll("[data-a],[data-d]").forEach(b => b.onclick = async () => { await call("/console/friends/answer", {handle: b.dataset.a || b.dataset.d, accept: !!b.dataset.a}); friends(); });
-  document.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { await call("/console/friends/remove", {handle: b.dataset.r}); friends(); }); }
+  document.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { await call("/console/friends/remove", {handle: b.dataset.r}); friends(); });
+  sharing().catch(e => $("e-f").textContent = e.message); }
+const LV = {off: "Nothing", area: "Areas (about 5 km²)", spots: "Spots (about 0.1 km²)", live: "Spots + device online now"};
+const opts = (sel, inherit) => (inherit ? `<option value="">Same as all devices</option>` : "") + Object.entries(LV).map(([k, v]) => `<option value="${k}"${k === sel ? " selected" : ""}>${v}</option>`).join("");
+async function sharing() { const s = await call("/console/shares");
+  $("sharing").innerHTML = s.friends.map(f => `<details class="share"><summary><b>What ${esc(f.name)} sees</b> <span class="dim">· all devices: ${esc(LV[f.all])}</span></summary>
+    <table><tr><td>All my devices</td><td><select data-f="${esc(f.handle)}" data-d="*">${opts(f.all)}</select></td></tr>
+    ${s.devices.map(d => `<tr><td>${esc(d.label || d.device.slice(0, 10))} <span class="dim">· last seen ${new Date(d.last_seen * 1000).toLocaleDateString()}</span></td><td><select data-f="${esc(f.handle)}" data-d="${esc(d.device)}">${opts(f.devices[d.device] || "", true)}</select></td></tr>`).join("") || '<tr><td colspan="2" class="dim">No devices yet.</td></tr>'}</table></details>`).join("");
+  document.querySelectorAll("#sharing select").forEach(x => x.onchange = async () => { x.disabled = true;
+    try { await call("/console/shares", {friend: x.dataset.f, device: x.dataset.d, level: x.value || null}); await sharing(); } catch (e) { $("e-f").textContent = e.message; x.disabled = false; } }); }
 $("fadd").onclick = async () => { $("e-f").textContent = ""; try { const r = await call("/console/friends/request", {email: $("femail").value}); $("femail").value = ""; $("e-f").style.color = css("--ok"); $("e-f").textContent = r.note; friends(); } catch (e) { $("e-f").style.color = ""; $("e-f").textContent = e.message; } };
 function tab(id) { for (const t of ["t-me", "t-circle"]) $(t).classList.toggle("on", t === id); (id === "t-me" ? mine : circle)().catch(e => $("legend").textContent = e.message); }
 $("t-me").onclick = () => tab("t-me"); $("t-circle").onclick = () => tab("t-circle");
 function out() { if (T) fetch(API + "/console/logout", {method: "POST", headers: {Authorization: "Bearer " + T}}).catch(() => {}); T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} $("app").classList.add("hide"); $("signin").classList.remove("hide"); $("who").textContent = ""; }
 $("out").onclick = out;
-async function start() { const me = await call("/console/me"); $("who").textContent = me.account.email; $("signin").classList.add("hide"); $("app").classList.remove("hide"); setTimeout(() => map.invalidateSize(), 50); tab("t-me"); friends(); }
+function show(id) { for (const s of ["signin", "signup"]) $(s).classList.toggle("hide", s !== id); }
+$("to-up").onclick = e => { e.preventDefault(); show("signup"); }; $("to-in").onclick = e => { e.preventDefault(); show("signin"); };
+if (location.hash === "#signup" && !T) show("signup");
+document.querySelectorAll("input[name=kind]").forEach(r => r.onchange = () => $("u-biz").classList.toggle("hide", r.value !== "business" || !r.checked));
+const kindNow = () => document.querySelector("input[name=kind]:checked").value;
+$("up").onclick = async () => { $("e-up").textContent = "";
+  if (!$("u-ok").checked) { $("e-up").textContent = "Please tick the box to continue."; return; }
+  const k = kindNow(), body = {name: $("u-name").value, email: $("u-em").value, password: $("u-pw").value, kind: k, consent: true,
+    consent_text: "I agree to the Hone terms and privacy notice (honemesh.net/provide)"};
+  if (k === "business") body.business = {name: $("u-biz").value};
+  try { T = (await call("/console/signup", body)).token; $("u-pw").value = ""; try { sessionStorage.setItem("hone_console", T); } catch (e) {} await start(); } catch (e) { $("e-up").textContent = e.message; } };
+$("v-go").onclick = async () => { $("e-v").textContent = ""; try { await call("/console/verify", {code: $("v-code").value}); $("verify").classList.add("hide"); } catch (e) { $("e-v").textContent = e.message; } };
+$("v-again").onclick = async () => { $("e-v").textContent = ""; try { await call("/console/resend", {}); $("e-v").style.color = css("--ok"); $("e-v").textContent = "Sent. Check your inbox (and spam)."; } catch (e) { $("e-v").style.color = ""; $("e-v").textContent = e.message; } };
+async function start() { const me = await call("/console/me"); $("who").textContent = me.account.email;
+  $("v-em").textContent = me.account.email; $("verify").classList.toggle("hide", !!me.account.verified); $("signup").classList.add("hide"); $("signin").classList.add("hide"); $("app").classList.remove("hide"); setTimeout(() => map.invalidateSize(), 50); tab("t-me"); friends(); }
 $("go").onclick = async () => { $("e-in").textContent = ""; try { T = (await call("/console/login", {email: $("em").value, password: $("pw").value})).token; $("pw").value = ""; try { sessionStorage.setItem("hone_console", T); } catch (e) {} await start(); } catch (e) { $("e-in").textContent = e.message; } };
 if (T) start().catch(out);
 })();

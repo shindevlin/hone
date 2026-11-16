@@ -11,6 +11,7 @@ API (JSON):
   POST /api/accounts/signup   {name,email,password,ref,consent:true,consent_text,seat:<seat envelope>,
                                kind?:"personal"|"business", business?:{name,places:[...]}}
   POST /api/accounts/login    {email,password,seat}
+  (website sign-up, no phone: POST /api/v1/console/signup, hone_console.py)
   POST /api/accounts/verify   {code}                      (Bearer)
   POST /api/accounts/resend   {}                          (Bearer)
   GET  /api/accounts/me                                   (Bearer) profile + devices
@@ -313,8 +314,8 @@ def ack(ids):
     return {"ok": True, "acked": len(ids)}
 
 
-def signup(b):
-    email = _norm_email(b.get("email"))
+def _new_user(b, email):
+    """Checks and creates the account row; the caller links a phone (app) or not (website)."""
     pw = str(b.get("password", ""))
     if len(pw) < 10 or len(pw) > 200:
         raise Refused("Please use a password of at least 10 characters.")
@@ -325,7 +326,6 @@ def signup(b):
         raise Refused("That invite code wasn't found. Check it, or leave it empty.")
     name = re.sub(r"[\x00-\x1f<>]", "", str(b.get("name", "")))[:40].strip()
     kind, biz = _kind(b)
-    pub, label = _seat(b.get("seat"), email)
     with _lock:
         if _db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise Refused("That email already has an account. Tap \"I already have an account\" to sign in.")
@@ -336,9 +336,22 @@ def signup(b):
                      int(time.time()), kind, biz))
         _db.commit()
     _apply_grant(handle, email)
-    _link(handle, pub, label)
     _queue_code(handle, email, name)
+    return handle
+
+
+def signup(b):
+    email = _norm_email(b.get("email"))
+    pub, label = _seat(b.get("seat"), email)
+    handle = _new_user(b, email)
+    _link(handle, pub, label)
     return {"token": _session(handle), "user": _public(_user(handle))}
+
+
+def web_signup(b):
+    """Sign up on the website, with no phone yet. Signing in on a phone later links that phone (and the
+    chain account it runs as) to this account. Returns the new handle."""
+    return _new_user(b, _norm_email(b.get("email")))
 
 
 def login(b):

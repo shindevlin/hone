@@ -826,7 +826,18 @@ class H(BaseHTTPRequestHandler):
                 if limited("console:" + ip, 30, 3600):
                     return self._send(429, {"error": "slow down"})
                 return self._send(200, console.login(body))
+            if method == "POST" and sub == "/console/signup":
+                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                if limited("signup:" + ip, 5, 3600):
+                    return self._send(429, {"error": "Too many new accounts from here. Please try again in an hour."})
+                return self._send(200, console.signup(body))
             h = console.auth(self.headers)
+            if method == "POST" and sub in ("/console/verify", "/console/resend"):
+                return self._send(200, (console.verify if sub == "/console/verify" else console.resend)(h, body))
+            if method == "GET" and sub == "/console/shares":
+                return self._send(200, provider.shares(h))
+            if method == "POST" and sub == "/console/shares":
+                return self._send(200, provider.share_set(h, body))
             if method == "POST" and sub == "/console/logout":
                 return self._send(200, console.logout(self.headers))
             if method == "GET" and sub == "/console/me":
