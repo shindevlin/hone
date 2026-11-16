@@ -135,15 +135,47 @@ pub fn voter_step(e: &mut setcert::Engine, chain: &Chain, me: &str, cur: u64, no
             }
         }
     }
+    da_since().lock().unwrap().retain(|t, _| *t >= first);
     for t in first..=hi {
+        // Bodies skipped for being missing are re-decided every tick: one fetched since goes
+        // back into the vote, so voters converge on what any of them holds.
+        e.set_skip_missing(t, Vec::<String>::new());
         // Data availability: never vote for a set naming a body this voter does not hold.
         if let Some(hs) = e.vote_hashes(t) {
             // Already voted this content in this run (it passed this check then). A restored
             // vote held back for unheld bodies never counts as checked.
             let same = e.resend_vote_ok(t) && e.own_vote(t).is_some_and(|v| v.content.hashes == hs);
             if !hs.is_empty() && !same {
+                // Certified in an earlier epoch: applying it again only rejects it as a
+                // duplicate, so it never goes into a vote. Stale pools re-proposed ~1,200
+                // such entries for 386128/386129 (2026-11-16) and voters disagreed on them.
+                let certified: Vec<String> = hs.iter()
+                    .filter(|h| read_u64(chain, &idx_key(h)).is_some_and(|c| c < t)).cloned().collect();
+                let hs: Vec<String> = if certified.is_empty() { hs } else {
+                    let c: std::collections::BTreeSet<&String> = certified.iter().collect();
+                    let rest = hs.iter().filter(|h| !c.contains(h)).cloned().collect();
+                    e.set_skip(t, certified);
+                    rest
+                };
                 let missing: Vec<String> = hs.iter().filter(|h| body(chain, h).is_none()).cloned().collect();
-                if !missing.is_empty() { da_missing().lock().unwrap().extend(missing); continue; }
+                if !missing.is_empty() {
+                    // Keep fetching them either way (a body fetched later rejoins the vote).
+                    da_missing().lock().unwrap().extend(missing.iter().cloned());
+                    // A catch-up epoch (t + 3 <= cur) waits DA_GIVEUP_MS for missing bodies,
+                    // then votes without the ones still missing: they stay in pools and can be
+                    // proposed again. Otherwise a PROP naming bodies nobody holds blocks the
+                    // epoch, and every epoch after it, forever (386129, 2026-11-16).
+                    let since = *da_since().lock().unwrap().entry(t).or_insert(now_ms);
+                    let waited = now_ms.saturating_sub(since);
+                    if t + 3 <= cur && waited >= DA_GIVEUP_MS {
+                        if waited < DA_GIVEUP_MS + 1_000 {
+                            tracing::warn!("[setcert] epoch {t}: voting without {} bodies missing for {} s", missing.len(), DA_GIVEUP_MS / 1000);
+                        }
+                        e.set_skip_missing(t, missing);
+                    } else {
+                        continue;
+                    }
+                }
             }
         }
         if let Some(v) = e.maybe_vote(me, t, now_ms, sign) {
@@ -155,7 +187,12 @@ pub fn voter_step(e: &mut setcert::Engine, chain: &Chain, me: &str, cur: u64, no
     if rebroadcast {
         for t in first..=hi {
             if t + 3 > cur { break; }
-            if e.resend_prop_ok(t) { if let Some(p) = e.own_prop(me, t) { rb.push(Out::P(p.clone())); } }
+            // Own PROPs of stuck epochs are re-sent even when restored naming bodies no longer
+            // held: a vote still needs every body in hand (unservable ones are skipped after
+            // DA_GIVEUP_MS), so a PROP cannot carry an unheld body into a cert, while holding
+            // it back left 386129 short of the PROPs it needs to certify (2026-11-16).
+            // Held-back VOTES stay unsent: a vote can complete a cert.
+            if let Some(p) = e.own_prop(me, t) { rb.push(Out::P(p.clone())); }
             if e.resend_vote_ok(t) { if let Some(v) = e.own_vote(t) { rb.push(Out::V(v.clone())); } }
             if let Some(c) = e.chosen(t) { rb.push(Out::C(c.clone())); }
         }
@@ -269,6 +306,21 @@ fn da_asked() -> &'static Mutex<BTreeMap<String, u64>> {
 }
 /// Ask again for the same body at most this often.
 pub const DA_REASK_MS: u64 = 30_000;
+/// A catch-up epoch's voter waits this long for missing bodies, then votes without them.
+pub const DA_GIVEUP_MS: u64 = 120_000;
+/// When this voter first found bodies missing for an epoch (for DA_GIVEUP_MS).
+fn da_since() -> &'static Mutex<BTreeMap<u64, u64>> {
+    #[cfg(test)]
+    {
+        thread_local!(static M: &'static Mutex<BTreeMap<u64, u64>> = Box::leak(Box::new(Mutex::new(BTreeMap::new()))));
+        M.with(|m| *m)
+    }
+    #[cfg(not(test))]
+    {
+        static M: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+        &M
+    }
+}
 /// Bodies to fetch now for the DA rule: what voter_step found missing, minus those already
 /// asked for within DA_REASK_MS (at most 512).
 pub fn da_due(now_ms: u64) -> Vec<String> {
@@ -1004,6 +1056,71 @@ mod tests {
     }
 
     #[test]
+    fn a_catchup_voter_votes_without_bodies_nobody_serves() {
+        let act = 72u64;
+        TEST_EPOCH.with(|c| c.set(Some(act)));
+        let sk = SigningKey::from_bytes(&[0x7a; 32]);
+        let (c, _d) = chain("dagive");
+        setup(&c, &sk, "alice");
+        // Named by a peer's PROP, held by nobody (yet).
+        let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
+        let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
+        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
+        assert!(eng.on_prop(p, 0, &verify));
+        let sign = signer("v1");
+        let cur = act + 5; // a catch-up epoch
+        let vote_at = |eng: &mut Engine, now: u64| voter_step(eng, &c, "v1", cur, now, 2, false, &sign).0.into_iter()
+            .find_map(|o| if let Out::V(v) = o { (v.epoch == act).then_some(v) } else { None });
+        assert!(vote_at(&mut eng, 100_000).is_none(), "waits for the body first");
+        assert!(vote_at(&mut eng, 100_000 + DA_GIVEUP_MS - 1).is_none(), "still waiting");
+        let v = vote_at(&mut eng, 100_000 + DA_GIVEUP_MS).expect("votes once the wait is over");
+        assert!(!v.content.hashes.contains(&e.hash()), "without the body nobody holds");
+        // A live epoch (not catch-up) never gives up.
+        let mut live = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
+        let mut q = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        q.sig = signer("v2")(&setcert::prop_message("hone-test", &q));
+        assert!(live.on_prop(q, 0, &verify));
+        for now in [500_000, 500_000 + 10 * DA_GIVEUP_MS] {
+            let (new, _) = voter_step(&mut live, &c, "v1", act + 2, now, 2, false, &sign);
+            assert!(!new.iter().any(|o| matches!(o, Out::V(v) if v.epoch == act)));
+        }
+        // The skip is not sticky: once a peer serves the body, the voter re-votes with it, so
+        // voters holding different subsets converge on the same content.
+        offer_body(e.clone(), s);
+        let v2 = vote_at(&mut eng, 100_000 + DA_GIVEUP_MS + setcert::RETRY_MS).expect("re-votes with the fetched body");
+        assert!(v2.content.hashes.contains(&e.hash()));
+        assert_eq!(v2.round, v.round + 1);
+        TEST_EPOCH.with(|c| c.set(None));
+    }
+
+    #[test]
+    fn already_certified_entries_never_go_into_a_vote() {
+        let act = 74u64;
+        TEST_EPOCH.with(|c| c.set(Some(act)));
+        let sk = SigningKey::from_bytes(&[0x7b; 32]);
+        let (c, _d) = chain("recert");
+        setup(&c, &sk, "alice");
+        let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
+        let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
+            content: setcert::Content { hashes: vec![e.hash()], reports: vec![] }, votes: Default::default() };
+        offer_body(e.clone(), s);
+        assert!(apply_final(&c, &cert).is_ok());
+        assert_eq!(read_u64(&c, &idx_key(&e.hash())), Some(act), "indexed as certified at act");
+        // A stale pool re-proposes it for the next epoch.
+        let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
+        eng.resume(act, cert.digest("hone-test"));
+        let mut p = Prop { epoch: act + 1, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
+        assert!(eng.on_prop(p, 0, &verify));
+        let (new, _) = voter_step(&mut eng, &c, "v1", act + 3, 100_000, 2, false, &signer("v1"));
+        let v = new.iter().find_map(|o| if let Out::V(v) = o { (v.epoch == act + 1).then(|| v.clone()) } else { None })
+            .expect("votes at once");
+        assert!(v.content.hashes.is_empty(), "the certified entry is left out");
+        TEST_EPOCH.with(|c| c.set(None));
+    }
+
+    #[test]
     fn entries_too_old_to_apply_are_never_proposed() {
         let act = 80u64;
         TEST_EPOCH.with(|c| c.set(Some(act)));
@@ -1413,9 +1530,10 @@ mod tests {
         assert_eq!(restore_into(&mut e, &c, vec![p1.clone()], vec![v1.clone()]), 2);
         assert!(e.own_prop("v1", act).is_some(), "kept as state");
         assert!(e.on_prop(p2, 1_000, &verify));
-        // Nothing naming the lost body is re-sent.
+        // The vote naming the lost body is never re-sent; the PROP is (2026-11-16: peers
+        // need it to certify the epoch, and they only vote for bodies they hold).
         let (_, rb) = voter_step(&mut e, &c, "v1", act + 10, 100_000, 3, true, &s1);
-        assert!(!rb.iter().any(|o| matches!(o, Out::P(p) if p.epoch == act)));
+        assert!(rb.iter().any(|o| matches!(o, Out::P(p) if p.epoch == act)));
         assert!(!rb.iter().any(|o| matches!(o, Out::V(v) if v.epoch == act)));
         // Not held: no vote (DA). Once the body is served by a peer, v1 votes a later round.
         let mut v2 = setcert::Vote { epoch: act, round: 1, voter: "v2".into(), prev: setcert::genesis_prev(act),

@@ -1775,6 +1775,27 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         let peer_count_ref = shared_peer_count.clone();
         let relay_counter_ref = mempool_relay_counter.clone();
         let mut events = net_events;
+        // Set-certificate messages get their own receiver: it skips everything else
+        // cheaply, so it keeps up even when the main loop below falls behind.
+        {
+            let mut sc_events = events.resubscribe();
+            let sc_chain = chain.clone();
+            let sc_cmd_tx = net_handle.cmd_tx.clone();
+            tokio::spawn(async move {
+                loop {
+                    match sc_events.recv().await {
+                        Ok(NetworkEvent::SetCert { msg }) => {
+                            setcert_node::on_msg(&sc_chain, &sc_cmd_tx, msg).await;
+                        }
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                            warn!("setcert events lagged by {}", n);
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+        }
         let gossip_genesis_ts = cfg.genesis_timestamp.unwrap_or(0);
         let echo_node_id = cfg.node_id.clone();
         let echo_sk = if cfg.is_clock { Arc::clone(&signing_key) } else { Arc::new(None) };
@@ -2071,9 +2092,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
                             Err(err) => warn!("[catchup] rejected votes from '{}': {}", node_id, err),
                         }
                     }
-                    Ok(NetworkEvent::SetCert { msg }) => {
-                        setcert_node::on_msg(&chain_ref, &echo_cmd_tx, msg).await;
-                    }
+                    // Handled by its own receiver (below), so votes and bodies never wait
+                    // behind entry, seal or sync work and are not lost when this loop lags.
+                    Ok(NetworkEvent::SetCert { .. }) => {}
                     Ok(NetworkEvent::SyncRequest { node_id, kind, from, to, hashes }) => {
                         // Clocks answer peers that missed epochs (gossip transport, see
                         // epoch_sync). "fin": a signed catch-up echo of our finalized hashes
@@ -2090,6 +2111,11 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
                             }
                             continue;
                         }
+                        // "fin" / "sets" echoes are heavy and other clocks send the same:
+                        // light nodes leave them to bigger nodes (mem_profile::serve_sync).
+                        // Bodies and certs above are always answered (a light node may hold
+                        // bodies nobody else does).
+                        if !crate::mem_profile::get().serve_sync { continue; }
                         let Some(sk) = echo_sk.as_ref().as_ref() else { continue };
                         if !crate::sign_guard::ready() { continue; }
                         if !epoch_sync::should_answer(&node_id, &kind, from) { continue; }

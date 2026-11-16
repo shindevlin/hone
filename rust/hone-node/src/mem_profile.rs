@@ -19,9 +19,11 @@
 //!
 //! Env overrides (all optional): HONE_PROFILE=light|full, HONE_ROCKS_CACHE_MB,
 //! HONE_ROCKS_WRITE_BUFFER_MB, HONE_CATCHUP_BATCH, HONE_CATCHUP_INTERVAL_SECS,
-//! HONE_CATCHUP_VOTES_MAX, HONE_MALLOC_TRIM_SECS, HONE_POOL_MEM_MAX, HONE_WORKER_THREADS.
-//! LIGHT also caps the in-memory pending pool, fetched bodies and kept certified sets, and
-//! runs tokio on min(cores, 2) workers. MALLOC_ARENA_MAX in the environment
+//! HONE_CATCHUP_VOTES_MAX, HONE_MALLOC_TRIM_SECS, HONE_POOL_MEM_MAX, HONE_WORKER_THREADS,
+//! HONE_SERVE_SYNC (0|1).
+//! LIGHT also caps the in-memory pending pool, fetched bodies and kept certified sets,
+//! runs tokio on min(cores, 4) workers and leaves "fin" / "sets" echoes to bigger clocks
+//! (it still serves bodies and certs). MALLOC_ARENA_MAX in the environment
 //! is respected (glibc reads it itself; we do not override it).
 
 use std::sync::OnceLock;
@@ -56,6 +58,11 @@ pub struct MemProfile {
     /// Tokio worker threads (None = one per core) and the blocking-pool cap.
     pub worker_threads: Option<usize>,
     pub max_blocking_threads: usize,
+    /// Answer peers' "fin" / "sets" catch-up echoes. Light nodes leave these to bigger
+    /// clocks: they sign and serialize large replies on the loop that receives votes, and
+    /// on a Pi that loop fell behind and dropped events. Bodies and certs ("ents" /
+    /// "certs") are always answered.
+    pub serve_sync: bool,
 }
 
 const MB: usize = 1024 * 1024;
@@ -77,6 +84,7 @@ impl MemProfile {
             decided_keep: 128,
             worker_threads: None,
             max_blocking_threads: 512,
+            serve_sync: true,
         }
     }
 
@@ -94,8 +102,12 @@ impl MemProfile {
             pool_mem_max: 10_000,
             fetched_max: 2_000,
             decided_keep: 32,
-            worker_threads: Some(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(2)),
+            // Up to 4 workers: the node is CPU-bound on a Pi, not memory-bound. At 2 workers
+            // nebra (4 cores, load 1.2) pegged both and dropped ~4,000 net events per 30 min
+            // while each extra worker costs only a stack.
+            worker_threads: Some(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(4)),
             max_blocking_threads: 32,
+            serve_sync: false,
         }
     }
 
@@ -119,6 +131,7 @@ impl MemProfile {
         if let Some(v) = num("HONE_MALLOC_TRIM_SECS") { p.malloc_trim_secs = v; }
         if let Some(v) = num("HONE_POOL_MEM_MAX") { p.pool_mem_max = (v as usize).max(1_000); }
         if let Some(v) = num("HONE_WORKER_THREADS") { p.worker_threads = Some((v as usize).clamp(1, 256)); }
+        if let Some(v) = num("HONE_SERVE_SYNC") { p.serve_sync = v != 0; }
         p
     }
 
@@ -271,6 +284,17 @@ mod tests {
         assert!(!MemProfile::light().role_default(true));
         assert!(MemProfile::full().role_default(true));
         assert!(!MemProfile::full().role_default(false));
+    }
+
+    #[test]
+    fn light_leaves_sync_answers_to_bigger_nodes() {
+        assert!(!MemProfile::light().serve_sync);
+        assert!(MemProfile::full().serve_sync);
+        let on = MemProfile::resolve(env(&[("HONE_PROFILE", "light"), ("HONE_SERVE_SYNC", "1")]), None);
+        assert!(on.serve_sync);
+        let off = MemProfile::resolve(env(&[("HONE_SERVE_SYNC", "0")]), Some(64 * GB));
+        assert!(!off.serve_sync);
+        assert!(MemProfile::light().worker_threads.unwrap() <= 4);
     }
 
     #[test]

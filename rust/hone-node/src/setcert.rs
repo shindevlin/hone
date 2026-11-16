@@ -151,6 +151,15 @@ pub struct Engine {
     /// never re-sent, so they cannot carry unheld bodies into a cert (2026-11-15).
     hold_prop: BTreeSet<u64>,
     hold_vote: BTreeSet<u64>,
+    /// Per epoch: hashes this voter leaves out of its vote because they were already
+    /// certified in an earlier epoch (a fact of the chain: kept). Treated like decided hashes,
+    /// so the PROP, the DA check and the vote all agree.
+    skip: BTreeMap<u64, BTreeSet<String>>,
+    /// Per epoch: bodies of a catch-up epoch still missing here past the DA wait. Replaced on
+    /// every voter tick (never kept), so a body fetched later goes back into the vote and
+    /// voters converge on what any of them holds (386176, 2026-11-16: sticky skips left each
+    /// voter with its own subset and no two digests ever matched).
+    skip_missing: BTreeMap<u64, BTreeSet<String>>,
 }
 
 impl Engine {
@@ -158,7 +167,16 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default() }
+            anchor: None, vote_floor: 0, prop_floor: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+    }
+    /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
+    pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
+        self.skip.entry(epoch).or_default().extend(hashes);
+    }
+    /// Replace the bodies left out of `epoch`'s vote for being missing here (empty clears).
+    pub fn set_skip_missing(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
+        let s: BTreeSet<String> = hashes.into_iter().collect();
+        if s.is_empty() { self.skip_missing.remove(&epoch); } else { self.skip_missing.insert(epoch, s); }
     }
     pub fn set_tip(&mut self, tip: u64) { self.tip = self.tip.max(tip); }
     /// This node's PROP for `epoch`, if it made one.
@@ -270,6 +288,8 @@ impl Engine {
         for c in self.final_.values() { s.extend(c.content.hashes.iter().cloned()); }
         let from = self.last_final().map(|e| e + 1).unwrap_or(self.activation);
         for e in from..upto { if let Some(c) = self.chosen(e) { s.extend(c.content.hashes.iter().cloned()); } }
+        if let Some(k) = self.skip.get(&upto) { s.extend(k.iter().cloned()); }
+        if let Some(k) = self.skip_missing.get(&upto) { s.extend(k.iter().cloned()); }
         s
     }
 
@@ -433,6 +453,8 @@ impl Engine {
             self.mine.retain(|k, _| *k >= keep);
             self.my_votes.retain(|k, _| *k >= keep);
             self.tallies.retain(|_, (v, _)| v.epoch >= keep);
+            self.skip.retain(|k, _| *k >= keep);
+            self.skip_missing.retain(|k, _| *k >= keep);
             while self.final_.len() > 4_096 { let k = *self.final_.keys().next().unwrap(); self.final_.remove(&k); }
         }
         out

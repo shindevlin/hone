@@ -877,7 +877,7 @@ impl Network {
             }
 
             TOPIC_SEALS => {
-                info!("Received epoch seal from {}", source);
+                debug!("Received epoch seal from {}", source);
                 self.emit(NetworkEvent::EpochSeal { seal: json });
             }
 
