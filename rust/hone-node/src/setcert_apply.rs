@@ -41,7 +41,9 @@ pub fn active(epoch: u64) -> bool { epoch >= activation() }
 /// E + STALE_WINDOW (every entry dated E is decided) and applying E + STALE_WINDOW + 1, which
 /// waits for it. Every node then runs the same sequence. Consensus change: Josh picks the
 /// epoch; every clock must run this code before it.
-pub const REWARD_SETTLE_EPOCH: u64 = u64::MAX;
+/// Josh, 2026-11-16 14:28Z: on at 388400 (clocks had drifted apart in reward balances while
+/// catching up after the 386128 stall; grouchly's state is copied to every node after it).
+pub const REWARD_SETTLE_EPOCH: u64 = 388_400;
 pub fn reward_settle_epoch() -> u64 {
     #[cfg(test)]
     if let Some(v) = TEST_SETTLE.with(|c| c.get()) { return v; }
@@ -1636,7 +1638,8 @@ mod tests {
                 assert!(checkpoint_comparable(&c, e), "gate off: checkpoints as today");
             }
         }
-        assert_eq!(REWARD_SETTLE_EPOCH, u64::MAX, "the gate ships off");
+        assert!(REWARD_SETTLE_EPOCH > act + 20, "these epochs are before the gate: exactly the old rule");
+        assert_eq!(REWARD_SETTLE_EPOCH, 388_400, "gate epoch Josh picked (2026-11-16)");
         TEST_EPOCH.with(|c| c.set(None));
     }
     /// 385633, 2026-11-15, all voters on 57b4dfa0: two voters had lost their own PROPs for the
