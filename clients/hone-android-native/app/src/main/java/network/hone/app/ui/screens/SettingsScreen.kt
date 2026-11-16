@@ -30,7 +30,7 @@ private val CHANNELS = listOf(
 
 /** Live settings: node connection, what this phone submits, sound, birds privacy, about. */
 @Composable
-fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSignIn: () -> Unit = {}) {
+fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     var advanced by remember { mutableStateOf(!simple) }
     val file = remember { File(ctx.filesDir, "hone-node/sensor_settings.json") }
@@ -59,15 +59,41 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
 
         Section("Account") {
             val acct = network.hone.app.account.AccountStore
+            val scope = rememberCoroutineScope()
+            var tieMsg by remember { mutableStateOf<String?>(null) }
+            var tied by remember { mutableStateOf(acct.chain(ctx)) }
+            val onPhone = remember { acct.chainAccount(ctx) }
             if (acct.signedIn(ctx)) {
                 Text(acct.email(ctx) ?: "", style = MaterialTheme.typography.bodyMedium)
+                if (tied != null) Text("Hone account @$tied (the same account and data as the chain account)",
+                    style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                else if (onPhone != null) {
+                    Text("This email isn't tied to @$onPhone yet. Tie it so the website and Birderlands see the same account and data.",
+                        style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                    OutlinedButton({
+                        tieMsg = null
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { acct.tieChain(ctx) } }
+                                .onSuccess { tied = acct.chain(ctx) }.onFailure { tieMsg = it.message }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Tie this email to @$onPhone") }
+                }
+                tieMsg?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                 if (!acct.verified(ctx)) Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_verify_nudge),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                 Text(acct.referrer(ctx)?.let { androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_consent_ref, it) }
                     ?: androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_consent_pool),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                TextButton({ acct.logout(ctx); onSignIn() }) { Text("Sign out") }
-            } else OutlinedButton(onSignIn) { Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_sign_in)) }
+                TextButton({ acct.logout(ctx); onSignIn("login") }) { Text("Sign out") }
+            } else {
+                Text(onPhone?.let { "Add an email and password to @$it, so you can sign in to honemesh.net and Birderlands as the same account." }
+                    ?: "Add an email and password, so you can sign in to honemesh.net and Birderlands.",
+                    style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                Button({ onSignIn("signup") }, modifier = Modifier.fillMaxWidth()) { Text("Add your email") }
+                OutlinedButton({ onSignIn("login") }, modifier = Modifier.fillMaxWidth()) {
+                    Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_have_account))
+                }
+            }
             var digest by remember { mutableStateOf(network.hone.app.engage.Engagement.digestEnabled(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.set_digest), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

@@ -26,6 +26,8 @@ object AccountStore {
     private fun sessionFile(ctx: Context) = File(ctx.filesDir, "account/session.bin").apply { parentFile?.mkdirs() }
 
     fun handle(ctx: Context): String? = prefs(ctx).getString("handle", null)
+    /** The chain account this email account IS (one identity), or null while it is a plain u-... email account. */
+    fun chain(ctx: Context): String? = handle(ctx)?.takeIf { !it.startsWith("u-") }
     fun email(ctx: Context): String? = prefs(ctx).getString("email", null)
     fun name(ctx: Context): String? = prefs(ctx).getString("name", null)?.takeIf { it.isNotBlank() }
     fun verified(ctx: Context) = prefs(ctx).getBoolean("verified", false)
@@ -74,6 +76,30 @@ object AccountStore {
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
+    /** The chain account this phone runs as, when its posting key is on the phone (null otherwise). */
+    fun chainAccount(ctx: Context): String? =
+        Telemetry.account(ctx)?.takeIf { network.hone.app.sightings.RoleKeys.has(ctx, "posting") && !it.startsWith("u-") }
+
+    /**
+     * Proof that the email account is this phone's chain account: {"kind":"chain_link","handle","email_sha","ts"}
+     * signed by the account's posting key. With it the server makes the email account the chain account itself
+     * (same handle, same data), and merges an older u-... email account into it. The key never leaves the phone.
+     */
+    private fun chainProof(ctx: Context, email: String): JSONObject? {
+        val handle = chainAccount(ctx) ?: return null
+        val seed = network.hone.app.sightings.RoleKeys.get(ctx, "posting") ?: return null
+        val payload = Canonical.encode(mapOf("kind" to "chain_link", "handle" to handle,
+            "email_sha" to sha(email.trim().lowercase()), "ts" to System.currentTimeMillis() / 1000))
+        return JSONObject(Canonical.envelope(payload, "posting", seed)).put("kind", "posting")
+    }
+
+    /** Sends with the chain proof; if the phone's key isn't the account's posting key, goes on without it (tie later). */
+    private fun withChain(ctx: Context, email: String, body: JSONObject, path: String): JSONObject {
+        val proof = chainProof(ctx, email) ?: return call(ctx, "POST", path, body)
+        return try { call(ctx, "POST", path, JSONObject(body.toString()).put("chain", proof)) }
+        catch (e: Failure) { if (e.message?.contains("posting key") == true) call(ctx, "POST", path, body) else throw e }
+    }
+
     private fun call(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = false): JSONObject {
         val c = (URL(API + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method; connectTimeout = 10_000; readTimeout = 20_000
@@ -95,13 +121,28 @@ object AccountStore {
 
     fun signup(ctx: Context, name: String, email: String, password: String, ref: String?, consentText: String) {
         val r = ref?.trim()?.lowercase()?.ifEmpty { null } ?: "none"
-        val j = call(ctx, "POST", "/signup", JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password)
-            .put("ref", r).put("consent", true).put("consent_text", consentText).put("seat", seatProof(ctx, email)))
+        val j = withChain(ctx, email, JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password)
+            .put("ref", r).put("consent", true).put("consent_text", consentText).put("seat", seatProof(ctx, email)), "/signup")
         saveSession(ctx, j)
     }
 
     fun login(ctx: Context, email: String, password: String) {
-        saveSession(ctx, call(ctx, "POST", "/login", JSONObject().put("email", email.trim()).put("password", password).put("seat", seatProof(ctx, email))))
+        saveSession(ctx, withChain(ctx, email, JSONObject().put("email", email.trim()).put("password", password).put("seat", seatProof(ctx, email)), "/login"))
+    }
+
+    /** Settings › Account: tie the signed-in email account to this phone's chain account (posting key). */
+    fun tieChain(ctx: Context) {
+        val email = email(ctx) ?: throw Failure("Please sign in first.")
+        val proof = chainProof(ctx, email) ?: throw Failure("Import your posting key first (Settings › Account keys).")
+        saveSession(ctx, call(ctx, "POST", "/chain", JSONObject().put("chain", proof), auth = true))
+    }
+
+    /** Forgot password: a 6-digit code to the email (the answer never says whether the email has an account). */
+    fun resetStart(ctx: Context, email: String): String =
+        call(ctx, "POST", "/reset/start", JSONObject().put("email", email.trim())).optString("note")
+
+    fun resetFinish(ctx: Context, email: String, code: String, password: String) {
+        call(ctx, "POST", "/reset/finish", JSONObject().put("email", email.trim()).put("code", code.trim()).put("password", password))
     }
 
     fun verify(ctx: Context, code: String) { saveProfile(ctx, call(ctx, "POST", "/verify", JSONObject().put("code", code.trim()), auth = true)) }

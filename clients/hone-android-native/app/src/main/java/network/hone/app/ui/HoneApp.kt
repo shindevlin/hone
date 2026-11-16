@@ -84,11 +84,13 @@ private fun AppShell(honeMode: Boolean) {
     var firstRun by remember { mutableStateOf(simple && !network.hone.app.account.AccountStore.onboarded(ctx)) }
     var importKey by remember { mutableStateOf(false) }
     if (importKey) { network.hone.app.ui.screens.FindMyScreen(onBack = { importKey = false }); return }
-    var account by remember { mutableStateOf(false) }
-    if (account) {
+    // null = no account screen; "signup" or "login" = the email account screen in that mode (first run or Settings › Account)
+    var account by remember { mutableStateOf<String?>(null) }
+    account?.let { mode ->
         Scaffold(containerColor = HoneBg) { inner ->
             androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
-                network.hone.app.ui.screens.AccountFlow(onSignedIn = { account = false }, onSkip = { account = false }, onImportKey = { importKey = true })
+                network.hone.app.ui.screens.AccountFlow(onSignedIn = { account = null }, onSkip = { account = null },
+                    onImportKey = { importKey = true }, startMode = mode)
             }
         }
         return
@@ -96,7 +98,7 @@ private fun AppShell(honeMode: Boolean) {
     if (firstRun && !honeMode) {
         Scaffold(topBar = { network.hone.app.update.UpdateBanner() }, containerColor = HoneBg) { inner ->
             androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
-                network.hone.app.ui.screens.OrnigoFirstRun(onDone = { firstRun = false }, onSignIn = { account = true })
+                network.hone.app.ui.screens.OrnigoFirstRun(onDone = { firstRun = false }, onSignIn = { account = "signup" })
             }
         }
         return
@@ -151,7 +153,7 @@ private fun AppShell(honeMode: Boolean) {
                 network.hone.app.ui.screens.EncounterScreen(target = e.arguments?.getString("t"),
                     onCollection = { go(Dest.Birds.route) }, onBack = { nav.popBackStack() })
             }
-            composable(Dest.Today.route) { network.hone.app.ui.screens.TodayScreen(onSettings = { nav.navigate(Dest.Settings.route) }, onSave = { account = true }, onHone = { nav.navigate("handoff") },
+            composable(Dest.Today.route) { network.hone.app.ui.screens.TodayScreen(onSettings = { nav.navigate(Dest.Settings.route) }, onSave = { account = "signup" }, onHone = { nav.navigate("handoff") },
                 onFlipper = { nav.navigate("flipper") }) }
             composable("flipper") { network.hone.app.ui.screens.FlipperScreen(onBack = { nav.popBackStack() }, onFirmware = { nav.navigate("firmware") }) }
             composable("firmware") { network.hone.app.ui.screens.FirmwareScreen(onBack = { nav.popBackStack() }, onHowTo = { nav.navigate("howto") }) }
@@ -177,7 +179,7 @@ private fun AppShell(honeMode: Boolean) {
                 onAddAgent = { nav.navigate("agentkey") }) }
             composable(Dest.Sensors.route) { SensorsScreen() }
             composable(Dest.Birds.route) { BirdsScreen() }
-            composable(Dest.Settings.route) { SettingsScreen(simple = simple, onOpen = { nav.navigate(it) }, onSignIn = { firstRun = true }) }
+            composable(Dest.Settings.route) { SettingsScreen(simple = simple, onOpen = { nav.navigate(it) }, onSignIn = { account = it }) }
             composable(Dest.Listen.route) { network.hone.app.ui.screens.ListenScreen() }
         }
     }
