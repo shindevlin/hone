@@ -818,6 +818,17 @@ class H(BaseHTTPRequestHandler):
                     self.rfile.read(n)
                 self._send(err[0], {"error": err[1]}); return True
             self._recordings_post("/api/birds/recordings", source="import:" + ctx["partner"]); return True
+        if method == "GET" and sub == "/birds/listening/daily":   # N4: trusted partners only (player places at res 7)
+            try:
+                ctx = api.authenticate(self.headers)
+                if ctx["partner"] not in recordings.IMPORT_PARTNERS:
+                    self._send(403, {"error": "this partner can't read players' listening"}); return True
+                self._send(200, game.listening_daily({k: v[0] for k, v in parse_qs(u.query).items()}))
+            except api.ApiError as e:
+                self._send(e.code, {"error": str(e)})
+            except ValueError as e:
+                self._send(400, {"error": str(e)[:200]})
+            return True
         if method == "GET" and sub == "/live":
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:

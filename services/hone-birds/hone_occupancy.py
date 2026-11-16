@@ -92,6 +92,9 @@ def init(db, lock, in_range, months=None, photo_near=None):
       PRIMARY KEY(account, latin, t));
     CREATE TABLE IF NOT EXISTS occ_temp(latin TEXT PRIMARY KEY, T REAL, n INTEGER);
     """)
+    if "verified" not in {r[1] for r in db.execute("PRAGMA table_info(occ_windows)")}:
+        db.execute("ALTER TABLE occ_windows ADD COLUMN verified INTEGER")   # 1 = signed by a known key (accepted)
+    db.execute("CREATE INDEX IF NOT EXISTS ow_acct ON occ_windows(account, window)")
     db.commit()
 
 
@@ -343,8 +346,10 @@ def ingest_window(p, account, verified, now=None):
     with _lock:
         if _db.execute("SELECT 1 FROM occ_windows WHERE wid=?", (wid,)).fetchone():
             return {"ok": True, "duplicate": True}
-        _db.execute("INSERT INTO occ_windows VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (wid, account, listener, w, cell7, frames, human, silenced, tz, str(p.get("source", "phone"))[:8], int(now)))
+        _db.execute("INSERT INTO occ_windows(wid,account,listener,window,cell7,frames,human,silenced,tz_min,source,received,verified) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (wid, account, listener, w, cell7, frames, human, silenced, tz, str(p.get("source", "phone"))[:8], int(now),
+                     1 if verified == 1 else 0))
         for ck, name, ev, conf in heard:
             _db.execute("INSERT OR REPLACE INTO occ_events VALUES(?,?,?,?,?,?,?)", (listener, w, ck, name, ev, int(conf * 255), hour))
         if verified == 1:

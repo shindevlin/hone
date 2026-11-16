@@ -164,3 +164,34 @@ def ids_and_status(sids):
         rows = _db.execute(f"SELECT sid, latin, verified, hold FROM sightings WHERE sid IN ({','.join('?' * len(sids))})",
                            sids).fetchall() if sids else []
     return [{"id": r[0], "latin": r[1], "status": status_of(r[2]), "reason": r[3]} for r in rows]
+
+
+# ── N4: accepted listening per account per day, res 7 (server to server) ──────────────────
+def listening_daily(a):
+    """GET /api/v1/birds/listening/daily?account=&from=YYYY-MM-DD[&to=YYYY-MM-DD] (trusted partner key only).
+    Per UTC day and res-7 cell: minutes listened in windows Hone accepted (signed by a known key, frames > 0).
+    Up to 31 days. Windows sent before 16 Nov 2026 21:00 UTC carry no verdict and aren't counted."""
+    import datetime as _dt
+    acct = str(a.get("account", ""))
+    if not acct or len(acct) > 32:
+        raise ValueError("account required")
+    try:
+        d0 = _dt.date.fromisoformat(str(a.get("from", "")))
+        d1 = _dt.date.fromisoformat(str(a.get("to") or a.get("from")))
+    except ValueError:
+        raise ValueError("from (and to) must be YYYY-MM-DD")
+    if d1 < d0 or (d1 - d0).days > 30:
+        raise ValueError("31 days at most, from <= to")
+    t0 = int(_dt.datetime(d0.year, d0.month, d0.day, tzinfo=_dt.timezone.utc).timestamp())
+    t1 = int(_dt.datetime(d1.year, d1.month, d1.day, tzinfo=_dt.timezone.utc).timestamp()) + 86400
+    with _lock:
+        rows = _db.execute("SELECT window, cell7 FROM occ_windows WHERE account=? AND window>=? AND window<? AND verified=1 "
+                           "AND frames>0 GROUP BY window, cell7", (acct, t0 // 900, t1 // 900)).fetchall()
+    days = {}
+    for w, c7 in rows:
+        day = time.strftime("%Y-%m-%d", time.gmtime(w * 900))
+        days.setdefault(day, {}).setdefault(c7, 0)
+        days[day][c7] += 15
+    return {"account": acct, "unit": "minutes", "res": 7,
+            "days": [{"day": d, "cells": [{"cell": c, "minutes": m} for c, m in sorted(cs.items())],
+                      "minutes": sum(cs.values())} for d, cs in sorted(days.items())]}

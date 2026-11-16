@@ -134,6 +134,22 @@ try:
     c, r = post_rec(PL, payload("pl", b4, t=int(time.time() // 60) - 4 * 1440), b4, "/api/v1/birds/recordings/import", BK)
     check("import is idempotent", c == 200 and r.get("duplicate"))
 
+    # N4: accepted listening per account per day at res 7, server to server
+    w_now = int(time.time() // 900)
+    c7 = h3.cell_to_parent(CELL, 7)
+    for i, (sk, acct) in enumerate([(PL, "pl"), (PL, "pl"), (nk, "newbie")]):
+        win = {"v": 1, "sid": f"w{i}", "window": w_now - i, "cell": c7, "frames": 100, "human": 0, "silenced": 0, "tz_min": 0,
+               "source": "phone", "account": acct, "species": []}
+        c, r = jcall("POST", "/api/birds/windows", env(sk, win)); assert c == 200, r
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=pl&from={today}"); check("listening/daily needs a partner key", c == 401)
+    c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=pl&from={today}", headers=AK); check("listening/daily: trusted partners only", c == 403)
+    c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=pl&from={today}", headers=BK)
+    mins = sum(d["minutes"] for d in r.get("days", []))
+    check("listening/daily: accepted minutes at res 7", c == 200 and mins == 30 and all(x["cell"] == c7 for d in r["days"] for x in d["cells"]))
+    c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=newbie&from={today}", headers=BK)
+    check("listening/daily: an unknown key's windows aren't accepted", c == 200 and r["days"] == [])
+
     # the key becomes known: the held clip gets checked
     keys["newbie"] = nk.verify_key.encode().hex()
     c, r = jcall("POST", "/api/birds/admin/posting-keys", keys, A); check("posting keys refreshed", c == 200)
