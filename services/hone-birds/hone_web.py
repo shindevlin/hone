@@ -173,6 +173,10 @@ def _scope(handle):
     with _lock:
         seats = [r[0].lower() for r in _db.execute("SELECT seat_pub FROM user_seats WHERE handle=?", (handle,))]
         accts = {handle}
+        try:   # email accounts merged into this chain handle (hone_accounts._merge): their rows count too
+            accts.update(r[0] for r in _db.execute("SELECT old FROM handle_aliases WHERE handle=?", (handle,)))
+        except Exception:
+            pass
         for p in seats:
             for (a,) in _db.execute("SELECT account FROM seat_keys WHERE lower(pub)=?", (p,)):
                 accts.add(a)

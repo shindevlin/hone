@@ -112,7 +112,8 @@ def me(handle):
     with _lock:
         rows = _db.execute("SELECT p.partner, p.name, p.plan, p.balance, m.role FROM api_members m JOIN api_partners p "
                            "ON p.partner=m.partner WHERE m.handle=? ORDER BY p.created", (handle,)).fetchall()
-    return {"account": {"name": u["name"], "email": u["email"], "verified": u["verified"]},
+    return {"account": {"name": u["name"], "email": u["email"], "verified": u["verified"], "handle": u["handle"],
+                        "chain": u["chain"], "chain_proof": u["chain_proof"]},
             "partners": [{"partner": r[0], "name": r[1], "plan": r[2], "balance_hunits": r[3], "role": r[4]} for r in rows],
             "providers": _pay.providers()}
 
@@ -162,18 +163,29 @@ def revoke_key(handle, partner, b):
 
 def topup(handle, partner, b):
     _member(handle, partner)
+    accounts.needs_posting(handle)   # paying needs the full chain proof, not a partner-vouched link
     return _pay.open_invoice(partner, b.get("hunits", 0), str(b.get("provider") or "manual"), by="console:" + handle)
 
 
 def admin_member(b):
+    """{partner, email} or {partner, handle}. A chain handle may be added before it has an email account: the
+    membership is by handle, so it shows as soon as that account signs in to the console."""
     partner = str(b.get("partner", ""))
-    email = accounts._norm_email(b.get("email"))
     with _lock:
         if not _db.execute("SELECT 1 FROM api_partners WHERE partner=?", (partner,)).fetchone():
             raise ValueError("unknown partner")
-        r = _db.execute("SELECT handle FROM users WHERE email=?", (email,)).fetchone()
+    if b.get("handle"):
+        handle = str(b["handle"])
+        if not accounts.ACCT.match(handle) or (handle.startswith("u-") and not accounts._user(handle)):
+            raise ValueError("bad handle")
+    else:
+        email = accounts._norm_email(b.get("email"))
+        with _lock:
+            r = _db.execute("SELECT handle FROM users WHERE email=?", (email,)).fetchone()
         if not r:
             raise ValueError("no Hone account with that email")
-        _db.execute("INSERT OR REPLACE INTO api_members VALUES(?,?,?,?)", (partner, r[0], "owner", int(time.time())))
+        handle = r[0]
+    with _lock:
+        _db.execute("INSERT OR REPLACE INTO api_members VALUES(?,?,?,?)", (partner, handle, "owner", int(time.time())))
         _db.commit()
-    return {"ok": True, "partner": partner}
+    return {"ok": True, "partner": partner, "handle": handle}

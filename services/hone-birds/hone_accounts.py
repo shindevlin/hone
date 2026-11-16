@@ -21,6 +21,22 @@ API (JSON):
   POST /api/accounts/admin/outbox/ack    {ids:[...]}      (X-Hone-Admin)
   GET  /api/accounts/ref/<code>          is this invite code valid? {ok, ref}
   POST /api/accounts/admin/plan {email,plan,note}  (X-Hone-Admin) give an address a plan, now or at sign-up
+  POST /api/accounts/reset/start  {email}                  always {ok}; a 6-digit code if the account exists
+  POST /api/accounts/reset/finish {email,code,password}    new password; every session signed out
+  POST /api/accounts/delete       {password}               (Bearer) delete this email account
+  POST /api/accounts/chain        {chain: posting proof}   (Bearer) tie this signed-in email account to the chain account
+  POST /api/accounts/admin/delete {email}                  (X-Hone-Admin)
+  POST /api/v1/accounts/attest    {handle,email_sha,seat_pub,evidence:"same-device"}  (partner key) -> {attest}
+
+One identity (16 Nov): signup and login take an optional "chain" claim. With proof, the email account IS the chain
+account: same handle (e.g. "josh"), same data, same console membership; no second u-... identity. Proof, either:
+  {"kind":"posting","payload":canonical {"kind":"chain_link","handle","email_sha","ts"},"pub","sig"}
+      signed by the handle's posting key (the HONE app signs it on the phone). Full trust ("posting").
+  {"kind":"partner","attest":"<id>"}  an attestation a trusted partner's server made with its API key for this
+      handle, this email and this phone's seat key (evidence "same-device"). Weaker ("partner:<name>"): it is
+      recorded, can be upgraded by a posting proof, and is never enough for anything that pays (needs_posting()).
+A login with a proof merges an existing u-... email account into the chain handle (old handle kept as an alias,
+so its data still counts). A chain handle holds one email account; a second email for it is refused.
 
 Account kind: "personal" or "business", chosen at the first sign-up (null = older account, not asked
 yet). A business has a public name and the kinds of place it is (restaurant, eco site, ...). Its
@@ -49,8 +65,17 @@ RESEND_MAX_HOUR = 5       # and at most 5 codes an hour per account
 OUTBOX_KEEP_S = 3600
 AGENTMAIL_API = "https://api.agentmail.to/v0"
 _mail_kick = threading.Event()
+ACCT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
+PROOF_S = 900             # chain proofs and partner attestations are good for 15 minutes
+ATTEST_PARTNERS = {p.strip() for p in os.environ.get("HONE_ATTEST_PARTNERS", "birderlands").split(",") if p.strip()}
+# Everything that points at an account handle; a merge or a delete walks this list (missing tables are skipped).
+HANDLE_COLS = (("users", "handle"), ("user_codes", "handle"), ("user_resets", "handle"), ("user_sessions", "handle"),
+               ("user_seats", "handle"), ("api_members", "handle"), ("api_console_sessions", "handle"),
+               ("web_sessions", "handle"), ("friends", "requester"), ("friends", "target"),
+               ("friend_shares", "owner"), ("friend_shares", "friend"))
 
 _db = _lock = _bind = None
+_posting_key = lambda _a: None
 _ref_cache = {}
 _login_rate = {}
 _code_rate = {}   # handle -> [window start, codes sent]
@@ -64,9 +89,11 @@ class Refused(ValueError):
     """A message safe to show the user (never contains the email or password)."""
 
 
-def init(db, lock, bind):
-    global _db, _lock, _bind
+def init(db, lock, bind, posting_key=None):
+    global _db, _lock, _bind, _posting_key
     _db, _lock, _bind = db, lock, bind
+    if posting_key:
+        _posting_key = posting_key
     db.executescript("""
     CREATE TABLE IF NOT EXISTS users(handle TEXT PRIMARY KEY, email TEXT UNIQUE, pw TEXT, name TEXT, ref TEXT,
       verified INTEGER DEFAULT 0, consent_text TEXT, consent_ms INTEGER, created INTEGER,
@@ -77,9 +104,14 @@ def init(db, lock, bind):
     CREATE TABLE IF NOT EXISTS mail_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, to_email TEXT, subject TEXT, body TEXT,
       kind TEXT, created INTEGER, sent INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS plan_grants(email_sha TEXT PRIMARY KEY, plan TEXT, note TEXT, created INTEGER);
+    CREATE TABLE IF NOT EXISTS user_resets(handle TEXT PRIMARY KEY, code_hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS chain_attests(id_hash TEXT PRIMARY KEY, partner TEXT, handle TEXT, email_sha TEXT,
+      seat_pub TEXT, evidence TEXT, created INTEGER, used INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS handle_aliases(old TEXT PRIMARY KEY, handle TEXT, merged INTEGER);
     """)
     cols = {r[1] for r in db.execute("PRAGMA table_info(users)")}
-    for c, d in (("kind", "TEXT"), ("business", "TEXT DEFAULT '{}'"), ("plan", "TEXT DEFAULT ''"), ("plan_note", "TEXT DEFAULT ''")):
+    for c, d in (("kind", "TEXT"), ("business", "TEXT DEFAULT '{}'"), ("plan", "TEXT DEFAULT ''"), ("plan_note", "TEXT DEFAULT ''"),
+                 ("chain_proof", "TEXT DEFAULT ''")):
         if c not in cols:
             db.execute(f"ALTER TABLE users ADD COLUMN {c} {d}")
     db.commit()
@@ -190,15 +222,139 @@ def _session(handle):
     return tok
 
 
+# ── one identity: email accounts tied to a chain account ─────────────────────────────────
+def _chain(c, email, seat_pub):
+    """Check a chain claim. Returns None (no claim) or (handle, proof); proof is "posting" or "partner:<name>"."""
+    if c is None:
+        return None
+    if not isinstance(c, dict):
+        raise Refused("Couldn't check the Hone account. Please update the app.")
+    if c.get("kind", "posting") == "posting":
+        ps, pub, sig = c.get("payload"), str(c.get("pub", "")).lower(), str(c.get("sig", ""))
+        try:
+            VerifyKey(bytes.fromhex(pub)).verify(ps.encode(), bytes.fromhex(sig))
+            p = json.loads(ps)
+        except Exception:
+            raise Refused("Couldn't check the Hone account. Please try again.")
+        handle = str(p.get("handle", ""))
+        if p.get("kind") != "chain_link" or not ACCT.match(handle) or handle.startswith("u-") \
+                or p.get("email_sha") != _h(email):
+            raise Refused("Couldn't check the Hone account. Please try again.")
+        if abs(int(p.get("ts", 0)) - time.time()) > PROOF_S:
+            raise Refused("Couldn't check the Hone account. Check the phone's date and time, then try again.")
+        known = _posting_key(handle)
+        if not known or known.lower() != pub:
+            raise Refused(f"That isn't the posting key of @{handle}.")
+        return handle, "posting"
+    if c.get("kind") == "partner":
+        aid = str(c.get("attest", ""))
+        with _lock:
+            r = _db.execute("SELECT partner, handle, email_sha, seat_pub, created, used FROM chain_attests WHERE id_hash=?",
+                            (_h(aid),)).fetchone()
+            if not r or r[5] or time.time() - r[4] > PROOF_S or r[2] != _h(email) or (seat_pub and r[3] != seat_pub):
+                raise Refused("That link has expired. Please try again.")
+            _db.execute("UPDATE chain_attests SET used=? WHERE id_hash=?", (int(time.time()), _h(aid)))
+            _db.commit()
+        return r[1], "partner:" + r[0]
+    raise Refused("Couldn't check the Hone account. Please update the app.")
+
+
+def attest(partner, b):
+    """A trusted partner's server vouches that this phone (seat key) runs as this chain handle and is signing in with
+    this email. Returns a one-use id the phone passes as {"kind":"partner","attest":id} within 15 minutes."""
+    if partner not in ATTEST_PARTNERS:
+        raise PermissionError("this partner can't vouch for accounts")
+    handle, email_sha = str(b.get("handle", "")), str(b.get("email_sha", "")).lower()
+    seat_pub, evidence = str(b.get("seat_pub", "")).lower(), str(b.get("evidence", ""))
+    if not ACCT.match(handle) or handle.startswith("u-") or not re.fullmatch(r"[0-9a-f]{64}", email_sha) \
+            or not re.fullmatch(r"[0-9a-f]{64}", seat_pub) or evidence != "same-device":
+        raise ValueError('handle, email_sha, seat_pub (hex) and evidence "same-device" required')
+    if not _posting_key(handle):
+        raise ValueError("no such chain account")
+    aid, now = "at_" + secrets.token_urlsafe(24), int(time.time())
+    with _lock:
+        _db.execute("DELETE FROM chain_attests WHERE created < ?", (now - 86400,))
+        _db.execute("INSERT INTO chain_attests VALUES(?,?,?,?,?,?,?,0)", (_h(aid), partner, handle, email_sha, seat_pub, evidence, now))
+        _db.commit()
+    return {"attest": aid, "expires": now + PROOF_S, "handle": handle}
+
+
+def _tables():
+    return {r[0] for r in _db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _merge(old, new, proof):
+    """Move the email account `old` (a u-... handle) onto the chain handle `new`. Signed rows keep their account;
+    the old handle becomes an alias, so its data still shows as this account's."""
+    now = int(time.time())
+    with _lock:
+        have = _tables()
+        for t, c in HANDLE_COLS:
+            if t in have:
+                _db.execute(f"UPDATE OR IGNORE {t} SET {c}=? WHERE {c}=?", (new, old))
+                _db.execute(f"DELETE FROM {t} WHERE {c}=?", (old,))
+        _db.execute("UPDATE users SET chain_proof=? WHERE handle=?", (proof, new))
+        _db.execute("INSERT OR REPLACE INTO handle_aliases VALUES(?,?,?)", (old, new, now))
+        _db.execute("UPDATE handle_aliases SET handle=? WHERE handle=?", (new, old))
+        seats = [r[0] for r in _db.execute("SELECT seat_pub FROM user_seats WHERE handle=?", (new,))]
+        _db.commit()
+    for pub in seats:   # the phones linked to the old account now upload as the chain account too
+        _bind(new, pub, "app-account")
+    print(f"accounts: merged an email account into a chain handle ({proof.split(':')[0]})", flush=True)
+
+
+def aliases(handle):
+    """Old handles merged into this one (their signed rows count as this account's)."""
+    with _lock:
+        return [r[0] for r in _db.execute("SELECT old FROM handle_aliases WHERE handle=?", (handle,))]
+
+
+def _claim(handle_now, email, ch):
+    """Apply a proven chain claim to the email account `handle_now` (None = new account). Returns the handle to use."""
+    chain, proof = ch
+    with _lock:
+        owner = _db.execute("SELECT handle, email, chain_proof FROM users WHERE handle=?", (chain,)).fetchone()
+    if handle_now == chain:
+        if proof == "posting" and owner[2] != "posting":   # a posting proof upgrades a partner-vouched link
+            with _lock:
+                _db.execute("UPDATE users SET chain_proof='posting' WHERE handle=?", (chain,)); _db.commit()
+        return chain
+    if owner:
+        raise Refused(f"@{chain} already has an email account. Sign in with that email.")
+    if handle_now and not handle_now.startswith("u-"):
+        raise Refused(f"This email is already tied to @{handle_now}.")
+    if handle_now:
+        _merge(handle_now, chain, proof)
+    return chain
+
+
+def link_chain(handle, b):
+    """A signed-in app ties its email account to the chain account on the phone (Settings › Account). Posting key only."""
+    u = _user(handle)
+    c = b.get("chain")
+    if not isinstance(c, dict) or c.get("kind", "posting") != "posting":
+        raise Refused("Tying needs the account's posting key on this phone.")
+    new = _claim(handle, u["email"], _chain(c, u["email"], None))
+    return {"user": _public(_user(new))}
+
+
+def needs_posting(handle):
+    """Anything that pays checks this: a partner-vouched link isn't enough."""
+    u = _user(handle)
+    if not u or (not u["handle"].startswith("u-") and u["chain_proof"] != "posting"):
+        raise Refused("Confirm this account from the HONE app (posting key) first.")   # 400, not a sign-out
+
+
 def _user(handle):
     with _lock:
-        r = _db.execute("SELECT handle,email,name,ref,verified,life_list,settings,created,kind,business,plan,plan_note "
-                        "FROM users WHERE handle=?", (handle,)).fetchone()
+        r = _db.execute("SELECT handle,email,name,ref,verified,life_list,settings,created,kind,business,plan,plan_note,"
+                        "chain_proof FROM users WHERE handle=?", (handle,)).fetchone()
     if not r:
         return None
     return {"handle": r[0], "email": r[1], "name": r[2], "ref": r[3], "verified": bool(r[4]),
             "life_list": json.loads(r[5] or "[]"), "settings": json.loads(r[6] or "{}"), "created": r[7],
-            "kind": r[8], "business": json.loads(r[9] or "{}") or None, "plan": r[10] or "", "plan_note": r[11] or ""}
+            "kind": r[8], "business": json.loads(r[9] or "{}") or None, "plan": r[10] or "", "plan_note": r[11] or "",
+            "chain_proof": r[12] or "", "chain": None if r[0].startswith("u-") else r[0]}
 
 
 def auth(headers):
@@ -212,19 +368,26 @@ def auth(headers):
     return r[0]
 
 
-def _queue_code(handle, email, name):
+def _queue_code(handle, email, name, kind="verify"):
     code = f"{secrets.randbelow(1_000_000):06d}"
     now = int(time.time())
     w = _code_rate.get(handle)
     _code_rate[handle] = [w[0], w[1] + 1] if w and now - w[0] < 3600 else [now, 1]
-    body = (f"Hi {name or 'there'},\n\nYour HONE code is {code}. Enter it in the app to finish signing up.\n\n"
-            "The code works for 10 minutes. If you didn't sign up for HONE, you can ignore this email.\n\n"
-            "HONE · https://honemesh.net")
+    if kind == "reset":
+        body = (f"Hi {name or 'there'},\n\nYour HONE password reset code is {code}. Enter it with your new password.\n\n"
+                "The code works for 10 minutes. If you didn't ask to reset your password, you can ignore this email; "
+                "your password stays the same.\n\nHONE · https://honemesh.net")
+        subject, table = f"Your HONE reset code is {code}", "user_resets"
+    else:
+        body = (f"Hi {name or 'there'},\n\nYour HONE code is {code}. Enter it in the app to finish signing up.\n\n"
+                "The code works for 10 minutes. If you didn't sign up for HONE, you can ignore this email.\n\n"
+                "HONE · https://honemesh.net")
+        subject, table = f"Your HONE code is {code}", "user_codes"
     with _lock:
-        _db.execute("INSERT OR REPLACE INTO user_codes VALUES(?,?,?,0)", (handle, _h(handle + code), now + CODE_S))
-        _db.execute("DELETE FROM mail_outbox WHERE to_email=? AND kind='verify' AND sent=0", (email,))
+        _db.execute(f"INSERT OR REPLACE INTO {table} VALUES(?,?,?,0)", (handle, _h(handle + code), now + CODE_S))
+        _db.execute("DELETE FROM mail_outbox WHERE to_email=? AND kind=? AND sent=0", (email, kind))
         _db.execute("INSERT INTO mail_outbox(to_email,subject,body,kind,created) VALUES(?,?,?,?,?)",
-                    (email, f"Your HONE code is {code}", body, "verify", now))
+                    (email, subject, body, kind, now))
         _db.commit()
     if _agentmail_key():
         _mail_kick.set()
@@ -314,8 +477,9 @@ def ack(ids):
     return {"ok": True, "acked": len(ids)}
 
 
-def _new_user(b, email):
-    """Checks and creates the account row; the caller links a phone (app) or not (website)."""
+def _new_user(b, email, ch=None):
+    """Checks and creates the account row; the caller links a phone (app) or not (website).
+    ch = (chain handle, proof): the account takes the chain handle instead of a new u-... one."""
     pw = str(b.get("password", ""))
     if len(pw) < 10 or len(pw) > 200:
         raise Refused("Please use a password of at least 10 characters.")
@@ -329,11 +493,13 @@ def _new_user(b, email):
     with _lock:
         if _db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise Refused("That email already has an account. Tap \"I already have an account\" to sign in.")
-        handle = "u-" + secrets.token_hex(5)
-        _db.execute("INSERT INTO users(handle,email,pw,name,ref,verified,consent_text,consent_ms,created,kind,business) "
-                    "VALUES(?,?,?,?,?,0,?,?,?,?,?)",
+        if ch and _db.execute("SELECT 1 FROM users WHERE handle=?", (ch[0],)).fetchone():
+            raise Refused(f"@{ch[0]} already has an email account. Sign in with that email.")
+        handle = ch[0] if ch else "u-" + secrets.token_hex(5)
+        _db.execute("INSERT INTO users(handle,email,pw,name,ref,verified,consent_text,consent_ms,created,kind,business,chain_proof) "
+                    "VALUES(?,?,?,?,?,0,?,?,?,?,?,?)",
                     (handle, email, ph.hash(pw), name, ref, str(b.get("consent_text", ""))[:300], int(time.time() * 1000),
-                     int(time.time()), kind, biz))
+                     int(time.time()), kind, biz, ch[1] if ch else ""))
         _db.commit()
     _apply_grant(handle, email)
     _queue_code(handle, email, name)
@@ -343,7 +509,7 @@ def _new_user(b, email):
 def signup(b):
     email = _norm_email(b.get("email"))
     pub, label = _seat(b.get("seat"), email)
-    handle = _new_user(b, email)
+    handle = _new_user(b, email, _chain(b.get("chain"), email, pub))
     _link(handle, pub, label)
     return {"token": _session(handle), "user": _public(_user(handle))}
 
@@ -376,8 +542,10 @@ def login(b):
         with _lock:
             _db.execute("UPDATE users SET pw=? WHERE handle=?", (ph.hash(str(b.get("password", ""))), r[0])); _db.commit()
     pub, label = _seat(b.get("seat"), email)
-    _link(r[0], pub, label)
-    return {"token": _session(r[0]), "user": _public(_user(r[0]))}
+    ch = _chain(b.get("chain"), email, pub)
+    handle = _claim(r[0], email, ch) if ch else r[0]
+    _link(handle, pub, label)
+    return {"token": _session(handle), "user": _public(_user(handle))}
 
 
 def verify(handle, b):
@@ -412,7 +580,8 @@ def resend(handle):
 
 
 def _public(u):
-    return {k: u[k] for k in ("handle", "email", "name", "ref", "verified", "kind", "business", "plan", "plan_note")}
+    return {k: u[k] for k in ("handle", "email", "name", "ref", "verified", "kind", "business", "plan", "plan_note",
+                              "chain", "chain_proof")}
 
 
 def me(handle, device_latest):
@@ -455,3 +624,89 @@ def logout(headers):
     with _lock:
         _db.execute("DELETE FROM user_sessions WHERE token_hash=?", (_h(a[7:].strip()),)); _db.commit()
     return {"ok": True}
+
+
+# ── forgot password: a 6-digit code to the account's email ───────────────────────────────
+def reset_start(b):
+    """Always answers {ok:true}, so it never says whether an email has an account. Same limits as sign-up codes."""
+    email = _norm_email(b.get("email"))
+    with _lock:
+        r = _db.execute("SELECT handle, name FROM users WHERE email=?", (email,)).fetchone()
+    if r:
+        now = time.time()
+        with _lock:
+            last = _db.execute("SELECT expires FROM user_resets WHERE handle=?", (r[0],)).fetchone()
+        w = _code_rate.get(r[0])
+        recent = last and last[0] - CODE_S > now - RESEND_GAP_S
+        if not recent and not (w and now - w[0] < 3600 and w[1] >= RESEND_MAX_HOUR):
+            _queue_code(r[0], email, r[1], kind="reset")
+    return {"ok": True, "note": "If that email has a Hone account, a code is on its way. It works for 10 minutes."}
+
+
+def reset_finish(b):
+    email = _norm_email(b.get("email"))
+    code = re.sub(r"\D", "", str(b.get("code", "")))
+    pw = str(b.get("password", ""))
+    if len(pw) < 10 or len(pw) > 200:
+        raise Refused("Please use a password of at least 10 characters.")
+    with _lock:
+        u = _db.execute("SELECT handle FROM users WHERE email=?", (email,)).fetchone()
+        r = _db.execute("SELECT code_hash, expires, tries FROM user_resets WHERE handle=?", (u[0],)).fetchone() if u else None
+        if not r or r[1] < time.time() or r[2] >= 5:
+            raise Refused("That code has expired. Ask for a new one.")
+        if not hmac.compare_digest(r[0], _h(u[0] + code)):
+            _db.execute("UPDATE user_resets SET tries=tries+1 WHERE handle=?", (u[0],)); _db.commit()
+            raise Refused("That code is wrong. Check the email and try again.")
+        h = u[0]
+        _db.execute("UPDATE users SET pw=?, verified=1 WHERE handle=?", (ph.hash(pw), h))   # the code proves the email
+        _db.execute("DELETE FROM user_resets WHERE handle=?", (h,))
+        have = _tables()
+        for t in ("user_sessions", "api_console_sessions", "web_sessions"):   # sign out everywhere
+            if t in have:
+                _db.execute(f"DELETE FROM {t} WHERE handle=?", (h,))
+        _db.commit()
+    _login_rate.pop(email, None)
+    print("accounts: password reset", flush=True)
+    return {"ok": True}
+
+
+# ── delete my account ────────────────────────────────────────────────────────────────────
+def _delete(handle):
+    """Delete the email account: profile, sessions, linked phones, friends, console membership, unsent mail.
+    Signed observations stay with Hone (they are the chain account's, or anonymous once the u-... handle is gone)."""
+    u = _user(handle)
+    if not u:
+        raise LookupError("no such account")
+    with _lock:
+        have = _tables()
+        for t, c in HANDLE_COLS:
+            if t in have:
+                _db.execute(f"DELETE FROM {t} WHERE {c}=?", (handle,))
+        _db.execute("DELETE FROM mail_outbox WHERE to_email=?", (u["email"],))
+        _db.execute("DELETE FROM handle_aliases WHERE handle=?", (handle,))
+        if "seat_keys" in have:   # phones this email account linked stop counting as it
+            _db.execute("DELETE FROM seat_keys WHERE account=? AND source='app-account'", (handle,))
+        _db.commit()
+    print("accounts: account deleted", flush=True)
+    return {"ok": True, "deleted": True}
+
+
+def delete_me(handle, b):
+    with _lock:
+        r = _db.execute("SELECT pw FROM users WHERE handle=?", (handle,)).fetchone()
+    try:
+        ok = bool(r) and ph.verify(r[0], str(b.get("password", "")))
+    except (VerifyMismatchError, InvalidHashError):
+        ok = False
+    if not ok:
+        raise Refused("That password is wrong.")
+    return _delete(handle)
+
+
+def admin_delete(b):
+    email = _norm_email(b.get("email"))
+    with _lock:
+        r = _db.execute("SELECT handle FROM users WHERE email=?", (email,)).fetchone()
+    if not r:
+        raise LookupError("no such account")
+    return _delete(r[0])

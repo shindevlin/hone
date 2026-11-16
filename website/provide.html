@@ -28,7 +28,11 @@ select{height:36px;border:1px solid var(--line);border-radius:8px;background:var
 <p class="dim">What you provide to Hone, where, and with which friends. Only you see your own map at this detail. Each friend sees only what you choose, device by device.</p>
 <section id="signin" class="card"><h2>Sign in</h2><p class="dim">Your Hone account (same email and password as the apps).</p>
   <div class="row"><input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></div><div class="err" id="e-in"></div>
-  <p>No account yet? <a href="#signup" id="to-up">Create one</a></p></section>
+  <p>No account yet? <a href="#signup" id="to-up">Create one</a> · <a href="#reset" id="to-reset">Forgot your password?</a></p></section>
+<section id="reset" class="card hide"><h2>Reset your password</h2><p class="dim">We'll email a 6-digit code to the address on your account. It works for 10 minutes.</p>
+  <div class="row"><input id="r-em" type="email" placeholder="Email" autocomplete="email"><button id="r-send">Send code</button></div>
+  <div class="row" style="margin-top:10px"><input id="r-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="max-width:180px"><input id="r-pw" type="password" placeholder="New password (10 characters or more)" autocomplete="new-password"><button id="r-go">Set new password</button></div>
+  <div class="err" id="e-r"></div><p><a href="#" id="r-back">Back to sign in</a></p></section>
 <section id="signup" class="card hide"><h2>Create your Hone account</h2><p class="dim">No phone needed to start. Later, sign in with the same email in the HONE app or Birderlands and that phone's data shows up here.</p>
   <div class="row"><input id="u-name" placeholder="Your name" autocomplete="name" maxlength="40"><input id="u-em" type="email" placeholder="Email" autocomplete="email"><input id="u-pw" type="password" placeholder="Password (10 characters or more)" autocomplete="new-password"></div>
   <div class="row" style="margin-top:10px"><label><input type="radio" name="kind" value="personal" checked style="width:auto;height:auto"> Personal</label><label><input type="radio" name="kind" value="business" style="width:auto;height:auto"> Business</label><input id="u-biz" class="hide" placeholder="Business name (shown publicly)" maxlength="60"></div>
@@ -46,6 +50,10 @@ select{height:36px;border:1px solid var(--line);border-radius:8px;background:var
     <div id="incoming"></div><div id="friends"></div>
     <div id="sharing"></div>
     <div class="row" style="margin-top:10px"><input id="femail" type="email" placeholder="Friend's email"><button id="fadd">Ask to be friends</button></div><div class="err" id="e-f"></div></div>
+  <div class="card"><h2>My account</h2><p class="dim" id="acct"></p>
+    <details><summary>Delete my account</summary>
+      <p class="dim">This deletes your email sign-in, your friends and sharing settings, your console access and the link to your phones. It can't be undone. Observations you already sent stay in Hone's records, and a chain account stays on the chain.</p>
+      <div class="row"><input id="d-pw" type="password" placeholder="Your password" autocomplete="current-password"><button id="d-go" style="background:#b3261e">Delete my account</button></div><div class="err" id="e-d"></div></details></div>
 </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -60,7 +68,9 @@ const KINDS = [["birds", "Bird records"], ["listening", "Hours listened"], ["ins
 async function call(p, body) { const r = await fetch(API + p, {method: body ? "POST" : "GET", headers: Object.assign({"Content-Type": "application/json"}, T ? {Authorization: "Bearer " + T} : {}), body: body ? JSON.stringify(body) : undefined});
   const j = await r.json().catch(() => ({})); if (r.status === 401 && p !== "/console/login") { out(); throw new Error("Please sign in again."); } if (!r.ok) throw new Error(j.error || "Error " + r.status); return j; }
 const map = L.map("map").setView([13.7, -89.2], 9);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {maxZoom: 17, attribution: "© OpenStreetMap, © CARTO"}).addTo(map);
+// Basemap from Hone's config (keyless OpenStreetMap unless a keyed provider is set on the server).
+fetch("/api/birds/mapconfig").then(r => r.json()).catch(() => ({})).then(c => L.tileLayer(c.url || "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {maxZoom: Math.min(c.maxZoom || 19, 17), attribution: c.attribution || "© OpenStreetMap contributors"}).addTo(map));
 let layer = L.layerGroup().addTo(map);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function paint(cells, colorOf, tip) { layer.clearLayers(); const b = [];
@@ -95,9 +105,19 @@ function tab(id) { for (const t of ["t-me", "t-circle"]) $(t).classList.toggle("
 $("t-me").onclick = () => tab("t-me"); $("t-circle").onclick = () => tab("t-circle");
 function out() { if (T) fetch(API + "/console/logout", {method: "POST", headers: {Authorization: "Bearer " + T}}).catch(() => {}); T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} $("app").classList.add("hide"); $("signin").classList.remove("hide"); $("who").textContent = ""; }
 $("out").onclick = out;
-function show(id) { for (const s of ["signin", "signup"]) $(s).classList.toggle("hide", s !== id); }
+function show(id) { for (const s of ["signin", "signup", "reset"]) $(s).classList.toggle("hide", s !== id); }
 $("to-up").onclick = e => { e.preventDefault(); show("signup"); }; $("to-in").onclick = e => { e.preventDefault(); show("signin"); };
+$("to-reset").onclick = e => { e.preventDefault(); $("r-em").value = $("em").value; show("reset"); }; $("r-back").onclick = e => { e.preventDefault(); show("signin"); };
 if (location.hash === "#signup" && !T) show("signup");
+if (location.hash === "#reset" && !T) show("reset");
+const note = (id, msg, ok) => { $(id).style.color = ok ? css("--ok") : ""; $(id).textContent = msg; };
+$("r-send").onclick = async () => { note("e-r", ""); try { const r = await call("/console/reset/start", {email: $("r-em").value}); note("e-r", r.note, true); $("r-code").focus(); } catch (e) { note("e-r", e.message); } };
+$("r-go").onclick = async () => { note("e-r", ""); try { await call("/console/reset/finish", {email: $("r-em").value, code: $("r-code").value, password: $("r-pw").value});
+  $("r-pw").value = ""; $("em").value = $("r-em").value; show("signin"); note("e-in", "Password changed. Sign in with the new one.", true); } catch (e) { note("e-r", e.message); } };
+$("d-go").onclick = async () => { note("e-d", "");
+  if (!confirm("Delete your Hone account? This can't be undone.")) return;
+  try { await call("/console/delete", {password: $("d-pw").value}); $("d-pw").value = ""; T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {}
+    $("app").classList.add("hide"); show("signin"); $("who").textContent = ""; note("e-in", "Your account is deleted.", true); } catch (e) { note("e-d", e.message); } };
 document.querySelectorAll("input[name=kind]").forEach(r => r.onchange = () => $("u-biz").classList.toggle("hide", r.value !== "business" || !r.checked));
 const kindNow = () => document.querySelector("input[name=kind]:checked").value;
 $("up").onclick = async () => { $("e-up").textContent = "";
@@ -108,8 +128,9 @@ $("up").onclick = async () => { $("e-up").textContent = "";
   try { T = (await call("/console/signup", body)).token; $("u-pw").value = ""; try { sessionStorage.setItem("hone_console", T); } catch (e) {} await start(); } catch (e) { $("e-up").textContent = e.message; } };
 $("v-go").onclick = async () => { $("e-v").textContent = ""; try { await call("/console/verify", {code: $("v-code").value}); $("verify").classList.add("hide"); } catch (e) { $("e-v").textContent = e.message; } };
 $("v-again").onclick = async () => { $("e-v").textContent = ""; try { await call("/console/resend", {}); $("e-v").style.color = css("--ok"); $("e-v").textContent = "Sent. Check your inbox (and spam)."; } catch (e) { $("e-v").style.color = ""; $("e-v").textContent = e.message; } };
-async function start() { const me = await call("/console/me"); $("who").textContent = me.account.email;
-  $("v-em").textContent = me.account.email; $("verify").classList.toggle("hide", !!me.account.verified); $("signup").classList.add("hide"); $("signin").classList.add("hide"); $("app").classList.remove("hide"); setTimeout(() => map.invalidateSize(), 50); tab("t-me"); friends(); }
+async function start() { const me = await call("/console/me"); $("who").textContent = me.account.chain ? "@" + me.account.chain : me.account.email;
+  $("acct").textContent = me.account.email + (me.account.chain ? ` · chain account @${me.account.chain}` + (me.account.chain_proof === "posting" ? "" : " (confirm it from the HONE app to use it for payments)") : " · not tied to a chain account yet: sign in once in the HONE app (Settings › Account) to tie it");
+  $("v-em").textContent = me.account.email; $("verify").classList.toggle("hide", !!me.account.verified); $("signup").classList.add("hide"); $("signin").classList.add("hide"); $("reset").classList.add("hide"); $("app").classList.remove("hide"); setTimeout(() => map.invalidateSize(), 50); tab("t-me"); friends(); }
 $("go").onclick = async () => { $("e-in").textContent = ""; try { T = (await call("/console/login", {email: $("em").value, password: $("pw").value})).token; $("pw").value = ""; try { sessionStorage.setItem("hone_console", T); } catch (e) {} await start(); } catch (e) { $("e-in").textContent = e.message; } };
 if (T) start().catch(out);
 })();

@@ -36,6 +36,14 @@ check("no group for a species outside the groups", rows["Turdus grayi"]["group"]
 calls = []
 def fake_gbif(url):
     calls.append(url)
+    if "facet=gadmLevel1Gid" in url:   # a border region of a neighbour leaks into the facet; it must be dropped
+        return {"facets": [{"counts": [{"name": "SLV.1_1", "count": 400}, {"name": "SLV.2_1", "count": 100},
+                                       {"name": "HND.14_1", "count": 90}]}]}
+    if "gadmLevel1Gid=SLV.2_1" in url:   # only 2 records of Amazona here (summed over the group queries): below
+        n = 2 if not any("gadmLevel1Gid=SLV.2_1" in u for u in calls[:-1]) else 0   # REGION_MIN, not "lives here"
+        return {"facets": [{"counts": [{"name": "1", "count": n}]}]}
+    if "gadmLevel1Gid=" in url:
+        return {"facets": [{"counts": [{"name": "1", "count": 40}]}]}
     if "month=" in url:
         m = int(url.split("month=")[1])
         return {"facets": [{"counts": [{"name": "1", "count": 30 if m in (11, 12, 1) else 1}, {"name": "2", "count": 3}]}]}
@@ -52,7 +60,16 @@ check("country ready", r["status"] == "ready" and r["country"] == "SV")
 sp = {s["latin"]: s for s in r["species"]}
 check("rare records dropped (<20)", "Vagrantus rarus" not in sp)
 check("season months", sp["Amazona albifrons"]["months"] == [1, 11, 12] and sp["Amazona albifrons"]["group"] == "parrots")
+check("regions per species (3+ records)", sp["Amazona albifrons"]["regions"] == ["SLV.1_1"])
+check("regions_all: the country's own regions only", r["regions_all"] == ["SLV.1_1", "SLV.2_1"] and "GADM" in r["region_scheme"])
 check("country filter used", all("country=SV" in u for u in calls))
+G._db.execute("UPDATE country_ranges SET body=? WHERE cc='SV'", (json.dumps({"country": "SV", "species": []}),))
+r = G.country_range("SV")
+check("a range cached before regions is rebuilt", r["status"] == "refreshing")
+for _ in range(50):
+    if "SV" not in G._building: break
+    time.sleep(0.1)
+check("rebuilt with regions", "regions_all" in G.country_range("SV"))
 for bad in ("S", "S1", "USA"):
     try: G.country_range(bad); check("bad country refused", False)
     except ValueError: check("bad country refused", True)
