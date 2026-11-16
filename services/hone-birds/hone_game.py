@@ -1,0 +1,141 @@
+"""Game-facing reads (Birderlands' answer to `birderlands-use-hone-1115`, 15 Nov 2026).
+
+Hone is the head of the data; the game reads Hone's answers instead of keeping its own. Nothing here needs the
+HONE app on the phone: the game signs with the player's own key (posting key, or a device seat key linked through
+the email account), and every read is either public or signed by that key. When Hone is unreachable the game keeps
+working from its cache and queue (Josh, 16 Nov: "the game should work, even if hone is not installed").
+
+N1 GET  /api/birds/range?country=SV          species recorded in a country (GBIF), with group and season months.
+                                             Built in the background (status "building") and cached 30 days.
+N2 GET  /api/birds/range?cell=<any>&counts=1 the area's list with GBIF record counts, a 0-1 rank and the group key,
+                                             for card tiers and "still to find here".
+N3 POST /api/birds/sightings/mine            signed {"kind":"sightings_mine","account","since","ts"} -> this account's
+                                             rows with Hone's verdict: accepted | checking | held | rejected.
+   POST /api/birds/sightings now also returns each row's id and status.
+"""
+import json, threading, time
+
+_db = _lock = _gbif = _gbif_name = _groups = None
+COUNTRY_TTL = 30 * 86400
+_building = set()
+
+# verified -> what the game shows. 3 = rare, waiting for a second account or a photo.
+STATUS = {1: "accepted", 4: "accepted", 6: "accepted", 3: "checking", 0: "held", 2: "held", 5: "held"}
+
+
+def init(db, lock, gbif, gbif_name, gbif_groups, groups):
+    global _db, _lock, _gbif, _gbif_name, _groups_q, _groups
+    _db, _lock, _gbif, _gbif_name, _groups_q = db, lock, gbif, gbif_name, gbif_groups
+    _groups = {g: k for k, (_pub, genera) in groups.items() for g in (genera.split() if isinstance(genera, str) else genera)}
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS country_ranges(cc TEXT PRIMARY KEY, body TEXT, updated INTEGER);
+    CREATE TABLE IF NOT EXISTS range_counts(cell TEXT, latin TEXT, records INTEGER, PRIMARY KEY(cell, latin));
+    """)
+    db.commit()
+
+
+def group_of(latin):
+    return _groups.get(latin.split(" ")[0]) if latin else None
+
+
+def status_of(verified):
+    return STATUS.get(verified, "held")
+
+
+# ── N1: country ranges ─────────────────────────────────────────────────────────────────
+def _build_country(cc):
+    try:
+        total, monthly = {}, {}
+
+        def facet(url, into):
+            d = _gbif(url)
+            for c in d["facets"][0]["counts"] if d.get("facets") else []:
+                into[int(c["name"])] = into.get(int(c["name"]), 0) + c["count"]
+        for field, vals in _groups_q.items():
+            for v in vals:
+                base = f"https://api.gbif.org/v1/occurrence/search?{field}={v}&country={cc}&facet=speciesKey&facetLimit=5000&limit=0"
+                facet(base, total)
+                for m in range(1, 13):
+                    facet(base + f"&month={m}", monthly.setdefault(m, {}))
+        keep = {k: n for k, n in total.items() if n >= 20}          # same bar as a 250 km area range (IN_WIDE)
+        out = []
+        for k, n in keep.items():
+            name = _gbif_name(k)
+            if not name:
+                continue
+            counts = {m: monthly[m].get(k, 0) for m in range(1, 13)}
+            top = max(counts.values()) or 1
+            months = sorted(m for m, c in counts.items() if c >= 0.1 * top) if sum(counts.values()) >= 20 else None
+            out.append({"latin": name, "group": group_of(name), "records": n, "months": months})
+        out.sort(key=lambda s: s["latin"])
+        body = {"country": cc, "source": "GBIF.org occurrences", "species": out}
+        with _lock:
+            _db.execute("INSERT OR REPLACE INTO country_ranges VALUES(?,?,?)", (cc, json.dumps(body), int(time.time())))
+            _db.commit()
+    finally:
+        _building.discard(cc)
+
+
+def country_range(cc):
+    cc = str(cc or "").upper()
+    if len(cc) != 2 or not cc.isalpha():
+        raise ValueError("country must be an ISO-3166 two-letter code")
+    with _lock:
+        r = _db.execute("SELECT body, updated FROM country_ranges WHERE cc=?", (cc,)).fetchone()
+    fresh = r and time.time() - r[1] < COUNTRY_TTL
+    if not fresh and cc not in _building:
+        _building.add(cc)
+        threading.Thread(target=_build_country, args=(cc,), daemon=True).start()
+    if r:
+        body = json.loads(r[0]); body["status"] = "ready" if fresh else "refreshing"; body["updated"] = r[1]
+        return body
+    return {"country": cc, "status": "building", "species": [], "retry_after_s": 300}
+
+
+# ── N2: area range with counts ─────────────────────────────────────────────────────────
+def save_counts(cell, named_counts):
+    """Called by species_range after a GBIF pass: {latin: records within the range radius}."""
+    with _lock:
+        _db.execute("DELETE FROM range_counts WHERE cell=?", (cell,))
+        _db.executemany("INSERT OR REPLACE INTO range_counts VALUES(?,?,?)", [(cell, n, c) for n, c in named_counts.items()])
+        _db.commit()
+
+
+def with_counts(c3, names):
+    with _lock:
+        rc = dict(_db.execute("SELECT latin, records FROM range_counts WHERE cell=?", (c3,)).fetchall())
+    if not rc:
+        return None
+    ordered = sorted(rc.values())
+    n = len(ordered)
+
+    def rank(v):  # share of the area's species with fewer records: 0 = rarest here, 1 = commonest
+        lo = sum(1 for x in ordered if x < v)
+        return round(lo / (n - 1), 3) if n > 1 else 1.0
+    return [{"latin": s, "group": group_of(s), "records": rc.get(s), "rank": rank(rc[s]) if s in rc else None}
+            for s in names]
+
+
+# ── N3: my sightings with Hone's verdict ───────────────────────────────────────────────
+def sightings_mine(p, verified):
+    if p.get("kind") != "sightings_mine" or not verified:
+        raise ValueError('kind "sightings_mine", signed by the account\'s posting key or a linked seat')
+    if abs(int(p.get("ts", 0)) - time.time()) > 600:
+        raise ValueError("stale request")
+    since = int(p.get("since", 0))
+    with _lock:
+        rows = _db.execute(
+            "SELECT sid, COALESCE(t_first, window*900), latin, COALESCE(level,'species'), verified, hold, cell, res "
+            "FROM sightings WHERE account=? AND COALESCE(t_first, window*900) >= ? ORDER BY 2 LIMIT 5000",
+            (p["account"], since)).fetchall()
+    return {"account": p["account"], "rows": [
+        {"id": r[0], "t": r[1], "latin": r[2], "level": r[3], "status": status_of(r[4]),
+         "reason": r[5] or {3: "rare here: waiting for a second listener or a photo", 2: "unlikely here",
+                            0: "device not linked to the account yet"}.get(r[4])} for r in rows]}
+
+
+def ids_and_status(sids):
+    with _lock:
+        rows = _db.execute(f"SELECT sid, latin, verified, hold FROM sightings WHERE sid IN ({','.join('?' * len(sids))})",
+                           sids).fetchall() if sids else []
+    return [{"id": r[0], "latin": r[1], "status": status_of(r[2]), "reason": r[3]} for r in rows]

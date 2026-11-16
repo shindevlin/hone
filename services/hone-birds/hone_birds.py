@@ -156,6 +156,7 @@ def species_range(cell):
         with ThreadPoolExecutor(8) as ex:
             named = {k: n for k, n in zip(keys, ex.map(gbif_name, keys)) if n}
         names = sorted(set(named.values()))
+        game.save_counts(cell, {n: wide.get(k, 0) for k, n in named.items()})
         # Monthly season per species for this area, from the same pass (no lazy per-species calls).
         mrows = []
         for k, n in named.items():
@@ -334,6 +335,8 @@ import hone_hard as hard  # noqa: E402  hard birds: group levels, photo sighting
 import hone_voicecheck as voicecheck  # noqa: E402  speech check for library clips (local callers only)
 import hone_insects as insects  # noqa: E402  Night Guard insect reports: Hone's own acceptance rules
 insects.init(db, lock, verify)
+import hone_game as game  # noqa: E402  game-facing reads: country ranges, counts, my sightings
+game.init(db, lock, gbif, gbif_name, GBIF_GROUPS, hard.GROUPS)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -584,7 +587,8 @@ def add_sighting(body):
             db.executemany("UPDATE sightings SET verified=?, hold='broadcast' WHERE sid=? AND verified IN (1,3,4)",
                            [(hard.HELD_REVIEW, x) for x in held])
         db.commit()
-    return {"ok": True, "stored": len(rows), "first_in_area": first, "held": len(held)}
+    return {"ok": True, "stored": len(rows), "first_in_area": first, "held": len(held),
+            "rows": game.ids_and_status([r[0] for r in rows])}
 
 
 def chain_rows(body):
@@ -798,6 +802,11 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, devices.admin_bind(body))
             if path == "/api/birds/sightings":
                 return self._send(200, add_sighting(body))
+            if path == "/api/birds/sightings/mine":
+                p, _pub, v = verify(body)
+                return self._send(200, game.sightings_mine(p, v))
+            if path == "/api/birds/insects/mine":
+                return self._send(200, insects.mine(body))
             if path == "/api/birds/insects/reports":
                 return self._send(200, insects.add_report(body))
             if path == "/api/birds/photos":
@@ -905,6 +914,11 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/api/birds/insects/area":
                 return self._send(200, insects.area(a.get("cell"), a.get("week")))
+            if path.startswith("/api/birds/insects/reports/"):
+                try:
+                    return self._send(200, insects.verdict(path.rsplit("/", 1)[1]))
+                except LookupError:
+                    return self._send(404, {"error": "no such session"})
             if path == "/api/birds/insects/health":
                 return self._send(200, insects.health())
             if path == "/api/birds/occupancy":
@@ -992,9 +1006,20 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"latin": latin, "source": "xeno-canto.org",
                                         "use": "reference listening only; played unmodified", "recordings": recs})
             if path == "/api/birds/range":
+                if "country" in a:
+                    return self._send(200, game.country_range(a["country"]))
                 c3, names = species_range(a["cell"])
-                return self._send(200, {"cell": c3, "radius_km": RANGE_KM, "source": "GBIF.org occurrences",
-                                        "species": names})
+                out = {"cell": c3, "radius_km": RANGE_KM, "source": "GBIF.org occurrences", "species": names}
+                if a.get("counts") == "1":
+                    rows = game.with_counts(c3, names)
+                    if rows is None:   # range cached before counts were kept: rebuild in the background
+                        with lock:
+                            db.execute("UPDATE ranges SET updated=0 WHERE cell=?", (c3,)); db.commit()
+                        in_range(c3, "")
+                        out["counts"] = "building"
+                    else:
+                        out["species"] = rows
+                return self._send(200, out)
             if path.startswith("/api/accounts/mine/") or path == "/api/accounts/web/tokens":
                 try:
                     return self._send(200, web.get(path, a, self.headers))

@@ -38,6 +38,11 @@ GET /api/birds/insects/area?cell=<res-7>&week=<YYYY-Www>   area index, only with
   (ovitrap/egg-trap counts from in-app trap photos, or a partner's signed trap data) agreeing in direction.
   None of that is built, so pool_eligible stays false.
 GET /api/birds/insects/health   counts only.
+GET /api/birds/insects/reports/<sid>   Hone's verdict on one session: {counted, set_aside, held, index_ok, reasons}
+POST /api/birds/insects/mine    signed {"kind":"insects_mine","account","week","ts"} -> the account's sessions that
+                                count toward the area and the ones held, with the reason. Nothing about other accounts.
+The area answer also carries per-genus indexes (aedes, culex, anopheles), an 8-week trend, and "reduction": null
+until the BACI comparison exists (intervention start, >= 4 baseline weeks, matched control areas).
 """
 import datetime, json, math, re, statistics, time
 
@@ -196,14 +201,16 @@ def add_report(body):
             "index_ok": bool(index_ok)}
 
 
-def _rates(c7, week):
-    """{account: weighted passes per hour} for index-eligible sessions in this area and week."""
+def _rates(c7, week, genus=None):
+    """{account: weighted passes per hour} for index-eligible sessions in this area and week (optionally one genus)."""
+    g = "" if genus is None else " AND p.genus=?"
+    args = (c7, week) + ((genus,) if genus else ()) + (c7, week)
     rows = _db.execute(
         "SELECT s.account, SUM(s.minutes), (SELECT COALESCE(SUM(p.weight),0) FROM insect_passes p "
         "  JOIN insect_sessions s2 ON s2.sid=p.sid WHERE s2.account=s.account AND s2.cell7=? AND s2.week=? "
-        "  AND s2.index_ok=1 AND p.counted=1) "
+        "  AND s2.index_ok=1 AND p.counted=1" + g + ") "
         "FROM insect_sessions s WHERE s.cell7=? AND s.week=? AND s.index_ok=1 GROUP BY s.account",
-        (c7, week, c7, week)).fetchall()
+        args).fetchall()
     return {a: (w / (m / 60.0)) for a, m, w in rows if m and m > 0}
 
 
@@ -227,6 +234,20 @@ def _prev_week(week):
     return f"{y2}-W{w2:02d}"
 
 
+def _index(c7, week, genus=None):
+    """(devices, index or None, median, excluded) for one area-week."""
+    now = _rates(c7, week, genus)
+    if len(now) < MIN_DEVICES:
+        return len(now), None, None, 0
+    prev = _rates(c7, _prev_week(week), genus)
+    zn, zp = robust_z(now), (robust_z(prev) if len(prev) >= MIN_DEVICES else {})
+    keep = {a: r for a, r in now.items() if not (abs(zn.get(a, 0)) > OUTLIER_Z and abs(zp.get(a, 0)) > OUTLIER_Z)}
+    return len(now), round(statistics.mean(keep.values()), 3), round(statistics.median(now.values()), 3), len(now) - len(keep)
+
+
+GENERA = ("Aedes", "Culex", "Anopheles")
+
+
 def area(c7, week=None):
     if not (isinstance(c7, str) and h3.is_valid_cell(c7) and h3.get_resolution(c7) == 7):
         raise ValueError("cell must be an H3 res-7 cell")
@@ -247,7 +268,50 @@ def area(c7, week=None):
     out.update(index=round(statistics.mean(keep.values()), 3), median=round(med, 3),
                devices_excluded=len(now) - len(keep), unit="mosquito passes per hour listened",
                outlier_rule=f"|modified z| > {OUTLIER_Z} on log rates, two weeks running")
+    with _lock:
+        out["genera"] = {g.lower(): _index(c7, week, g)[1] for g in GENERA}
+        trend, w = [], week
+        for _ in range(8):
+            d, ix, _m, _x = _index(c7, w)
+            trend.append({"week": w, "devices": d, "index": ix})
+            w = _prev_week(w)
+    out["trend"] = list(reversed(trend))
+    out.update(reduction=None, reduction_method="BACI: needs an intervention start, >= 4 baseline weeks and "
+               "matched control areas (not built)")
     return out
+
+
+def verdict(sid):
+    sid = str(sid)[:64]
+    with _lock:
+        s = _db.execute("SELECT index_ok, integrity, verified FROM insect_sessions WHERE sid=?", (sid,)).fetchone()
+        if not s:
+            raise LookupError("no such session")
+        rows = _db.execute("SELECT counted, held, reasons FROM insect_passes WHERE sid=?", (sid,)).fetchall()
+    why = {}
+    for c, h, r in rows:
+        for x in ([h] if h else []) + ([] if c else json.loads(r or "[]")):
+            why[x] = why.get(x, 0) + 1
+    return {"sid": sid, "passes": len(rows), "counted": sum(1 for r in rows if r[0]),
+            "held": sum(1 for r in rows if r[1]), "set_aside": sum(1 for r in rows if not r[0] and not r[1]),
+            "index_ok": bool(s[0]), "reasons": why,
+            "session_note": None if s[0] else ("signature not verified yet" if not s[2] else
+                                               f"integrity '{s[1]}' does not count toward the area index")}
+
+
+def mine(body):
+    p, _pub, verified = _verify(body)
+    if p.get("kind") != "insects_mine" or not verified:
+        raise ValueError('kind "insects_mine", signed by the account\'s posting key or a linked seat')
+    if abs(int(p.get("ts", 0)) - time.time()) > 600:
+        raise ValueError("stale request")
+    week = p.get("week") or week_of(int(time.time()))
+    with _lock:
+        sids = [r[0] for r in _db.execute("SELECT sid FROM insect_sessions WHERE account=? AND week=?", (p["account"], week))]
+    sessions = [verdict(s) for s in sids]
+    return {"account": p["account"], "week": week,
+            "sessions_counted": sum(1 for s in sessions if s["index_ok"]),
+            "sessions_held": sum(1 for s in sessions if not s["index_ok"]), "sessions": sessions}
 
 
 def health():
