@@ -36,6 +36,12 @@ check("no group for a species outside the groups", rows["Turdus grayi"]["group"]
 calls = []
 def fake_gbif(url):
     calls.append(url)
+    if "facet=gadmLevel1Gid" in url:
+        return {"facets": [{"counts": [{"name": "SLV.1_1", "count": 400}, {"name": "SLV.2_1", "count": 100}]}]}
+    if "gadmLevel1Gid=SLV.2_1" in url:
+        return {"facets": [{"counts": [{"name": "2", "count": 5}]}]}
+    if "gadmLevel1Gid=" in url:
+        return {"facets": [{"counts": [{"name": "1", "count": 40}]}]}
     if "month=" in url:
         m = int(url.split("month=")[1])
         return {"facets": [{"counts": [{"name": "1", "count": 30 if m in (11, 12, 1) else 1}, {"name": "2", "count": 3}]}]}
@@ -52,6 +58,8 @@ check("country ready", r["status"] == "ready" and r["country"] == "SV")
 sp = {s["latin"]: s for s in r["species"]}
 check("rare records dropped (<20)", "Vagrantus rarus" not in sp)
 check("season months", sp["Amazona albifrons"]["months"] == [1, 11, 12] and sp["Amazona albifrons"]["group"] == "parrots")
+check("regions per species", sp["Amazona albifrons"]["regions"] == ["SLV.1_1"])
+check("regions_all lists every region", r["regions_all"] == ["SLV.1_1", "SLV.2_1"])
 check("country filter used", all("country=SV" in u for u in calls))
 for bad in ("S", "S1", "USA"):
     try: G.country_range(bad); check("bad country refused", False)

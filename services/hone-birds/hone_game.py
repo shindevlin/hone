@@ -5,7 +5,8 @@ HONE app on the phone: the game signs with the player's own key (posting key, or
 the email account), and every read is either public or signed by that key. When Hone is unreachable the game keeps
 working from its cache and queue (Josh, 16 Nov: "the game should work, even if hone is not installed").
 
-N1 GET  /api/birds/range?country=SV          species recorded in a country (GBIF), with group and season months.
+N1 GET  /api/birds/range?country=SV          species recorded in a country (GBIF), with group, season months and
+                                             the GADM level-1 regions each is recorded in (+ "regions_all" on top).
                                              Built in the background (status "building") and cached 30 days.
 N2 GET  /api/birds/range?cell=<any>&counts=1 the area's list with GBIF record counts, a 0-1 rank and the group key,
                                              for card tiers and "still to find here".
@@ -17,6 +18,7 @@ import json, threading, time
 
 _db = _lock = _gbif = _gbif_name = _groups = None
 COUNTRY_TTL = 30 * 86400
+REGION_MIN = 2   # records a species needs inside a first-level region to count as there
 _building = set()
 
 # verified -> what the game shows. 3 = rare, waiting for a second account or a photo.
@@ -57,6 +59,19 @@ def _build_country(cc):
                 facet(base, total)
                 for m in range(1, 13):
                     facet(base + f"&month={m}", monthly.setdefault(m, {}))
+        # first-level regions (GADM level 1 ids, as GBIF's gadmLevel1Gid facet gives them)
+        rd = _gbif(f"https://api.gbif.org/v1/occurrence/search?country={cc}&facet=gadmLevel1Gid&facetLimit=1000&limit=0")
+        regions_all = sorted(c["name"] for c in (rd["facets"][0]["counts"] if rd.get("facets") else []))
+        by_region = {}
+        for rg in regions_all:
+            seen = {}
+            for field, vals in _groups_q.items():
+                for v in vals:
+                    facet(f"https://api.gbif.org/v1/occurrence/search?{field}={v}&country={cc}&gadmLevel1Gid={rg}"
+                          f"&facet=speciesKey&facetLimit=5000&limit=0", seen)
+            for k, n in seen.items():
+                if n >= REGION_MIN:
+                    by_region.setdefault(k, []).append(rg)
         keep = {k: n for k, n in total.items() if n >= 20}          # same bar as a 250 km area range (IN_WIDE)
         out = []
         for k, n in keep.items():
@@ -66,9 +81,11 @@ def _build_country(cc):
             counts = {m: monthly[m].get(k, 0) for m in range(1, 13)}
             top = max(counts.values()) or 1
             months = sorted(m for m, c in counts.items() if c >= 0.1 * top) if sum(counts.values()) >= 20 else None
-            out.append({"latin": name, "group": group_of(name), "records": n, "months": months})
+            out.append({"latin": name, "group": group_of(name), "records": n, "months": months,
+                        "regions": sorted(by_region.get(k, []))})
         out.sort(key=lambda s: s["latin"])
-        body = {"country": cc, "source": "GBIF.org occurrences", "species": out}
+        body = {"country": cc, "source": "GBIF.org occurrences",
+                "region_scheme": "GADM level 1 (gadmLevel1Gid)", "regions_all": regions_all, "species": out}
         with _lock:
             _db.execute("INSERT OR REPLACE INTO country_ranges VALUES(?,?,?)", (cc, json.dumps(body), int(time.time())))
             _db.commit()
@@ -82,7 +99,7 @@ def country_range(cc):
         raise ValueError("country must be an ISO-3166 two-letter code")
     with _lock:
         r = _db.execute("SELECT body, updated FROM country_ranges WHERE cc=?", (cc,)).fetchone()
-    fresh = r and time.time() - r[1] < COUNTRY_TTL
+    fresh = r and time.time() - r[1] < COUNTRY_TTL and "regions_all" in r[0]   # bodies cached before regions existed rebuild
     if not fresh and cc not in _building:
         _building.add(cc)
         threading.Thread(target=_build_country, args=(cc,), daemon=True).start()
