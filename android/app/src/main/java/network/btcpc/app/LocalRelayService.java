@@ -867,6 +867,7 @@ public class LocalRelayService extends Service {
         lastReading = jsonBody;
         jsonBody = attachGps(jsonBody);
         jsonBody = injectAccount(jsonBody);
+        jsonBody = stampLocation(sensorId, jsonBody);
 
         String url = REMOTE_API_BASE + "/sensors/" + sensorId + "/readings";
         try {
@@ -877,32 +878,37 @@ public class LocalRelayService extends Service {
         }
     }
 
+    /** Last-known location from GPS/network, or null if none or older than 5 min (no active scan). */
+    private Location lastKnownLocation() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return null;
+
+        Location loc = null;
+        for (String provider : new String[]{LocationManager.GPS_PROVIDER,
+                                            LocationManager.NETWORK_PROVIDER}) {
+            try {
+                Location candidate = lm.getLastKnownLocation(provider);
+                if (candidate != null) {
+                    if (loc == null || candidate.getTime() > loc.getTime()) loc = candidate;
+                }
+            } catch (Exception ignored) {}
+        }
+        if (loc == null) return null;
+        if (System.currentTimeMillis() - loc.getTime() > 5 * 60 * 1000L) return null;
+        return loc;
+    }
+
     /** Inject relay_gps into jsonBody using last-known location (no active scan). */
     private String attachGps(String jsonBody) {
         try {
-            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                    != PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-                    != PackageManager.PERMISSION_GRANTED) {
-                return jsonBody;
-            }
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            if (lm == null) return jsonBody;
-
-            Location loc = null;
-            for (String provider : new String[]{LocationManager.GPS_PROVIDER,
-                                                LocationManager.NETWORK_PROVIDER}) {
-                try {
-                    Location candidate = lm.getLastKnownLocation(provider);
-                    if (candidate != null) {
-                        if (loc == null || candidate.getTime() > loc.getTime()) loc = candidate;
-                    }
-                } catch (Exception ignored) {}
-            }
-
+            Location loc = lastKnownLocation();
             if (loc == null) return jsonBody;
-            long ageMs = System.currentTimeMillis() - loc.getTime();
-            if (ageMs > 5 * 60 * 1000L) return jsonBody; // skip if > 5 min old
 
             JSONObject json = new JSONObject(jsonBody);
             JSONObject gps  = new JSONObject();
@@ -917,6 +923,58 @@ public class LocalRelayService extends Service {
             Log.w(TAG, "GPS attach failed: " + e.getMessage());
             return jsonBody;
         }
+    }
+
+    /**
+     * Stamp {"cell","loc_src":"phone"} into the reading body before it is sent, and
+     * re-register the sensor with that cell at most every 15 min. No cell → body unchanged.
+     */
+    private String stampLocation(String sensorId, String jsonBody) {
+        try {
+            Location loc = lastKnownLocation();
+            if (loc == null) return jsonBody;
+            String cell9 = H3Cell.fromLatLon(loc.getLatitude(), loc.getLongitude());
+            if (cell9 == null) return jsonBody;
+            String cell = H3Cell.forReport(cell9, new AppPrefs(this).getHomeCell7());
+
+            JSONObject json = new JSONObject(jsonBody);
+            json.put("cell", cell);
+            json.put("loc_src", "phone");
+            try {
+                maybeReregister(sensorId, json, cell);
+            } catch (Exception e) {
+                Log.w(TAG, "location re-register failed: " + e.getMessage()); // reading still goes out stamped
+            }
+            return json.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "location stamp failed: " + e.getMessage());
+            return jsonBody;
+        }
+    }
+
+    /** Re-POST /sensors with the phone cell if the last registration is 15+ min old. */
+    private void maybeReregister(String sensorId, JSONObject reading, String cell) throws Exception {
+        AppPrefs ap = new AppPrefs(this);
+        String account = ap.getAccount();
+        String type = reading.optString("type", "");
+        String unit = reading.optString("unit", "");
+        if (account.isEmpty() || type.isEmpty() || unit.isEmpty()) return; // cannot register without type/unit
+        if (!sensorId.startsWith(account + "/")) return;
+        long now = System.currentTimeMillis();
+        if (!H3Cell.reregisterDue(ap.getLocRegisteredMs(sensorId), now)) return;
+
+        JSONObject body = new JSONObject();
+        body.put("name", sensorId.substring(account.length() + 1));
+        body.put("type", type);
+        body.put("unit", unit);
+        body.put("decimals", reading.optInt("decimals", 2));
+        body.put("region", "phone");
+        JSONObject location = new JSONObject();
+        location.put("cell", cell);
+        location.put("loc_src", "phone");
+        body.put("location", location);
+        httpPost(REMOTE_API_BASE + "/sensors", body.toString());
+        ap.setLocRegisteredMs(sensorId, now);
     }
 
     /** Inject account from prefs as relay_account so the server can attribute the reading. */

@@ -81,8 +81,37 @@ var VALID_TYPES = [
   // power / infrastructure
   "power", "battery",
   // other
-  "rf-scanner", "custom"
+  "rf-scanner", "custom",
+  // bird listeners and other event-only devices
+  "event"
 ];
+
+// Sensor location: an H3 cell (15 lowercase hex chars) plus where it came from.
+// Off-chain registry field; not part of consensus.
+var LOC_SOURCES = ["gps", "phone", "fixed", "gnss"];
+var H3_CELL_PATTERN = /^[0-9a-f]{15}$/;
+var METADATA_MAX_BYTES = 512;
+
+function _normalizeLocation(loc, epoch) {
+  if (!loc || typeof loc !== "object") throw new Error("spec.location must be an object");
+  if (typeof loc.cell !== "string" || !H3_CELL_PATTERN.test(loc.cell)) {
+    throw new Error("spec.location.cell must be an H3 index (15 lowercase hex chars)");
+  }
+  if (LOC_SOURCES.indexOf(loc.loc_src) < 0) {
+    throw new Error("spec.location.loc_src must be one of: " + LOC_SOURCES.join(", "));
+  }
+  return { cell: loc.cell, loc_src: loc.loc_src, updated_epoch: epoch || 0 };
+}
+
+function _normalizeMetadata(meta) {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    throw new Error("spec.metadata must be an object");
+  }
+  if (Buffer.byteLength(JSON.stringify(meta), "utf8") > METADATA_MAX_BYTES) {
+    throw new Error("spec.metadata exceeds " + METADATA_MAX_BYTES + " bytes");
+  }
+  return meta;
+}
 
 // Number of epochs of silence before a sensor transitions to "idle"
 var IDLE_EPOCH_THRESHOLD = 100;
@@ -184,10 +213,15 @@ function registerSensor(owner, sensorId, spec, options) {
   if (typeof spec.region !== "string" || spec.region.length === 0) {
     throw new Error("spec.region required");
   }
+  var epoch = options.epoch || 0;
+  // Validate before any side effects (hardware claim below).
+  var location = spec.location !== undefined && spec.location !== null
+    ? _normalizeLocation(spec.location, epoch) : undefined;
+  var metadata = spec.metadata !== undefined && spec.metadata !== null
+    ? _normalizeMetadata(spec.metadata) : undefined;
 
   var hardware = normalizeHardwareIdentity(spec, sensorId, "sensor_id");
   var existing = sensors.get(sensorId);
-  var epoch = options.epoch || 0;
   var record;
   var takeover = spec.hardware_takeover || null;
   var postingKey = "";
@@ -246,6 +280,8 @@ function registerSensor(owner, sensorId, spec, options) {
     record.hardware_model = spec.hardware_model || record.hardware_model || null;
     record.firmware_version = spec.firmware_version || record.firmware_version || null;
     record.device_name = spec.device_name || record.device_name || null;
+    if (location) record.location = location;
+    if (metadata) record.metadata = metadata;
     record.allow_precise_location = spec.allow_precise_location === true ? true : (record.allow_precise_location || false);
     record.hardware_hash = hardware.hardware_hash || record.hardware_hash || null;
     record.hardware_id_kind = hardware.hardware_id_kind || record.hardware_id_kind || null;
@@ -269,6 +305,8 @@ function registerSensor(owner, sensorId, spec, options) {
       hardware_model: spec.hardware_model || null,
       firmware_version: spec.firmware_version || null,
       device_name: spec.device_name || null,
+      location: location || null,
+      metadata: metadata || null,
       allow_precise_location: spec.allow_precise_location === true,
       hardware_hash: hardware.hardware_hash || null,
       hardware_id_kind: hardware.hardware_id_kind || null,

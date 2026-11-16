@@ -51,6 +51,37 @@ describe('sensorRegistry — sensor ID parsing', () => {
 describe('sensorRegistry — registration', () => {
   beforeEach(() => sr.resetForTests());
 
+  it('stores location and metadata, and updates them on re-register', () => {
+    const cell = '8928308280fffff';
+    const rec = sr.registerSensor('shindevlin', 'shindevlin/birds-1', baseSpec({
+      type: 'event', unit: 'event', decimals: 0,
+      location: { cell: cell, loc_src: 'fixed' },
+      metadata: { kind: 'bird-listener', device: 'nebra', input: 'mic' },
+    }), { epoch: 1 });
+    expect(rec.location).toEqual({ cell: cell, loc_src: 'fixed', updated_epoch: 1 });
+    expect(rec.metadata.kind).toBe('bird-listener');
+
+    const again = sr.registerSensor('shindevlin', 'shindevlin/birds-1', baseSpec({
+      type: 'event', unit: 'event', decimals: 0,
+      location: { cell: '8a28308280fffff', loc_src: 'gps' },
+    }), { epoch: 5 });
+    expect(again.location).toEqual({ cell: '8a28308280fffff', loc_src: 'gps', updated_epoch: 5 });
+    expect(again.metadata.kind).toBe('bird-listener'); // kept when not re-sent
+  });
+
+  it('rejects malformed location and oversized metadata without leaving a record', () => {
+    expect(() => sr.registerSensor('shindevlin', 'shindevlin/bad-1', baseSpec({
+      location: { cell: '8928308280FFFFF', loc_src: 'gps' },
+    }), { epoch: 1 })).toThrow(/H3 index/);
+    expect(() => sr.registerSensor('shindevlin', 'shindevlin/bad-1', baseSpec({
+      location: { cell: '8928308280fffff', loc_src: 'wifi' },
+    }), { epoch: 1 })).toThrow(/loc_src/);
+    expect(() => sr.registerSensor('shindevlin', 'shindevlin/bad-1', baseSpec({
+      metadata: { blob: 'x'.repeat(600) },
+    }), { epoch: 1 })).toThrow(/512 bytes/);
+    expect(sr.getSensor('shindevlin/bad-1')).toBeNull();
+  });
+
   it('registers a sensor with valid spec', () => {
     const rec = sr.registerSensor('shindevlin', 'shindevlin/temp-01', baseSpec(), { epoch: 100 });
     expect(rec.sensor_id).toBe('shindevlin/temp-01');

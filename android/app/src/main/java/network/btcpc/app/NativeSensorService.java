@@ -371,8 +371,44 @@ public class NativeSensorService extends Service implements SensorEventListener,
         });
     }
 
+    /** Re-POST this sensor with the phone's GPS cell, at most every 15 min, only when a GPS fix exists. */
+    private void reregisterWithGps(SensorSnapshot snapshot) {
+        try {
+            SensorSnapshot gps = snapshots.get("gps-location");
+            if (gps == null || gps.values == null || gps.values.length < 2) return;
+            String cell9 = H3Cell.fromLatLon(gps.values[0], gps.values[1]);
+            if (cell9 == null) return;
+            AppPrefs ap = new AppPrefs(this);
+            long now = System.currentTimeMillis();
+            if (!H3Cell.reregisterDue(ap.getLocRegisteredMs(snapshot.sensorId), now)) return;
+
+            JSONObject body = new JSONObject();
+            body.put("account", account);
+            body.put("name", deviceName + "-" + snapshot.type);
+            body.put("device_name", deviceName);
+            body.put("type", snapshot.type);
+            body.put("unit", snapshot.unit);
+            body.put("decimals", 6);
+            body.put("region", "phone");
+            body.put("hardware_model", Build.MODEL);
+            body.put("firmware_version", Build.VERSION.RELEASE);
+            body.put("allow_precise_location", false);
+            JSONObject location = new JSONObject();
+            location.put("cell", H3Cell.forReport(cell9, ap.getHomeCell7()));
+            location.put("loc_src", "gps");
+            body.put("location", location);
+            postJson(apiBase + "/sensors", body);
+            ap.setLocRegisteredMs(snapshot.sensorId, now);
+        } catch (Exception e) {
+            Log.w(TAG, "location re-register failed: " + e.getMessage());
+        }
+    }
+
     private void ensureRegistered(SensorSnapshot snapshot) {
-        if (registeredSensors.contains(snapshot.sensorId)) return;
+        if (registeredSensors.contains(snapshot.sensorId)) {
+            reregisterWithGps(snapshot);
+            return;
+        }
         try {
             String sensorId = snapshot.sensorId;
             JSONObject body = new JSONObject();

@@ -90,7 +90,7 @@ const sensorsRouter = express.Router();
 /**
  * POST /api/sensors
  * Register a sensor. The authenticated user becomes the owner.
- * Body: { name, type, unit, decimals, region, lora_gateway?, hardware_model?, firmware_version?, hardware_hash?, hardware_id?, hardware_identifier?, device_mac?, serial_number?, device_serial?, serial?, device_id? }
+ * Body: { name, type, unit, decimals, region, lora_gateway?, hardware_model?, firmware_version?, hardware_hash?, hardware_id?, hardware_identifier?, device_mac?, serial_number?, device_serial?, serial?, device_id?, location?: { cell: <H3 index>, loc_src: gps|phone|fixed|gnss }, metadata?: object (<=512 bytes) }
  * sensor_id is computed server-side as "<owner>/<name>".
  */
 sensorsRouter.post('/', authenticateToken, async (req, res) => {
@@ -136,6 +136,8 @@ sensorsRouter.post('/', authenticateToken, async (req, res) => {
     }
     if (body.allow_precise_location !== undefined) spec.allow_precise_location = body.allow_precise_location === true;
     if (body.device_name !== undefined) spec.device_name = sanitizeString(body.device_name, 64) || null;
+    if (body.location !== undefined && body.location !== null) spec.location = body.location;
+    if (body.metadata !== undefined && body.metadata !== null) spec.metadata = body.metadata;
 
     const options = { epoch: await getCurrentEpoch() };
 

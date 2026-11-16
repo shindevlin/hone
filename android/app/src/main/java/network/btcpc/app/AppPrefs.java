@@ -20,6 +20,8 @@ public class AppPrefs {
     public static final String KEY_RELAY_URL   = "relayUrl";   // WebSocket relay for clock peer
     public static final String KEY_DEVICE_NAME = "sensor_device_name";
     public static final String KEY_TRUSTED_WIFI_SSIDS = "trustedWifiSsids";
+    public static final String KEY_HOME_CELL7 = "homeCell7";
+    public static final String KEY_LOC_REG_PREFIX = "locReg:";
 
     // ---- posting key (secp256k1 private key for signing work proofs) ----
     public static final String KEY_POSTING_KEY = "postingKey";
@@ -273,6 +275,24 @@ public class AppPrefs {
              .putString(KEY_RELAY_URL, relayUrl.trim())
              .putString(KEY_DEVICE_NAME, deviceName.trim())
              .apply();
+    }
+
+    /** Home res-7 H3 cell set on the dashboard; empty means no home coarsening. */
+    public String getHomeCell7() {
+        return prefs.getString(KEY_HOME_CELL7, "");
+    }
+
+    public void setHomeCell7(String cell7) {
+        prefs.edit().putString(KEY_HOME_CELL7, cell7 == null ? "" : cell7.trim()).apply();
+    }
+
+    /** Last location re-registration time for one sensor id (0 = never). */
+    public long getLocRegisteredMs(String sensorId) {
+        return prefs.getLong(KEY_LOC_REG_PREFIX + sensorId, 0L);
+    }
+
+    public void setLocRegisteredMs(String sensorId, long ms) {
+        prefs.edit().putLong(KEY_LOC_REG_PREFIX + sensorId, ms).apply();
     }
 
     /** Raw access for callers that need to read arbitrary keys written by services. */
