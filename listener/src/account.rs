@@ -109,6 +109,7 @@ pub fn signup(cfg: &mut Config, name: &str, email: &str, password: &str, r#ref: 
     let j = call(cfg, "POST", "/signup", Some(b), false)?;
     save_session(cfg, &j)?;
     cfg.referral_ack = consent;
+    cfg.at_home = kind == "personal";
     Ok(())
 }
 

@@ -17,6 +17,7 @@ mod live;
 mod mic;
 mod perch;
 mod pipeline;
+mod register;
 mod relay;
 mod report;
 mod rtsp;
@@ -106,6 +107,7 @@ fn run(tray: bool) {
     submit::spawn(rx);
     update::spawn();
     status::spawn();
+    register::spawn();
     let first_run = !cfg.ready();
     voiceprint::configure(cfg.cell9.as_deref(), cfg.tz_min.unwrap_or_else(|| cfg.lon_hint.map(voiceprint::tz_from_lon).unwrap_or(0)));
     // Save voiceprints on SIGTERM/SIGINT (systemd stop, launchd, Ctrl-C) and every 10 min.

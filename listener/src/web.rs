@@ -138,6 +138,7 @@ impl App {
         });
         let names: std::collections::HashMap<&str, &str> = c.stations.iter().map(|s| (s.id.as_str(), s.label.as_str())).collect();
         out["town"] = json!(c.town);
+        out["location_prompt"] = json!(c.cell9.is_none().then_some(crate::register::NEEDS_LOCATION));
         out["has_account"] = json!(c.account.is_some());
         out["phone_url"] = json!(PHONE_URL);
         out["sources"] = json!(c.stations.iter().map(|s| {

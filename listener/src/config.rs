@@ -113,6 +113,9 @@ pub struct Config {
     pub cell7: Option<String>,
     #[serde(default)]
     pub show_name: bool,
+    /// The declared place is the owner's home (personal account): shared as the coarser res 7 cell.
+    #[serde(default = "yes")]
+    pub at_home: bool,
     /// Owner's UTC offset in minutes (from the setup page's browser), for voiceprint nights.
     #[serde(default)]
     pub tz_min: Option<i32>,

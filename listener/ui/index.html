@@ -336,7 +336,7 @@ function sheet({title,body='',buttons=[{label:'OK',primary:true}],onOpen}){retur
   $('sheet').onclose=()=>res(undefined);$('sheet').showModal();onOpen&&onOpen()})}
 
 // ── place chip (search or this computer's location; no coordinates to type) ──
-function chip(el){if(!S)return;el.className='chip'+(S.located?'':' need');el.innerHTML=S.located?('near <b>'+esc(S.town||'your area')+'</b> · <span style="color:var(--chorus)">Change</span>'):'Choose your town to start';el.onclick=placeSheet}
+function chip(el){if(!S)return;el.className='chip'+(S.located?'':' need');el.title=S.location_prompt||'';el.innerHTML=S.located?('near <b>'+esc(S.town||'your area')+'</b> · <span style="color:var(--chorus)">Change</span>'):'Choose your town to start';el.onclick=placeSheet}
 function placeSheet(){let picked=null;
   return sheet({title:'Where is home?',body:'<p class="small" style="margin:0 0 8px">Birds are shared by area of a few kilometres, never your address.</p><input type="search" id="pq" placeholder="Your town or neighbourhood" autocomplete="off"><ul class="results" id="pres"></ul><button type="button" class="link" id="pgeo">Use this computer\'s location</button>',
     buttons:[{label:'Cancel'}],onOpen:()=>{const q=$('pq');q.focus();let t;
