@@ -28,7 +28,11 @@ select{height:36px;border:1px solid var(--line);border-radius:8px;background:var
 <p class="dim">What you provide to Hone, where, and with which friends. Only you see your own map at this detail. Each friend sees only what you choose, device by device.</p>
 <section id="signin" class="card"><h2>Sign in</h2><p class="dim">Your Hone account (same email and password as the apps).</p>
   <div class="row"><input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></div><div class="err" id="e-in"></div>
-  <p>No account yet? <a href="#signup" id="to-up">Create one</a></p></section>
+  <p>No account yet? <a href="#signup" id="to-up">Create one</a> · <a href="#" id="to-fg">Forgot password?</a></p></section>
+<section id="forgot" class="card hide"><h2>Reset your password</h2><p class="dim">We email a 6-digit code to your address.</p>
+  <div class="row"><input id="f-em" type="email" placeholder="Email" autocomplete="email"><button id="f-send">Send code</button></div>
+  <div class="row" style="margin-top:10px"><input id="f-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="max-width:180px"><input id="f-pw" type="password" placeholder="New password (10 characters or more)" autocomplete="new-password"><button id="f-go">Set password</button></div>
+  <div class="err" id="e-f2"></div><p><a href="#" id="fg-back">Back to sign in</a></p></section>
 <section id="signup" class="card hide"><h2>Create your Hone account</h2><p class="dim">No phone needed to start. Later, sign in with the same email in the HONE app or Birderlands and that phone's data shows up here.</p>
   <div class="row"><input id="u-name" placeholder="Your name" autocomplete="name" maxlength="40"><input id="u-em" type="email" placeholder="Email" autocomplete="email"><input id="u-pw" type="password" placeholder="Password (10 characters or more)" autocomplete="new-password"></div>
   <div class="row" style="margin-top:10px"><label><input type="radio" name="kind" value="personal" checked style="width:auto;height:auto"> Personal</label><label><input type="radio" name="kind" value="business" style="width:auto;height:auto"> Business</label><input id="u-biz" class="hide" placeholder="Business name (shown publicly)" maxlength="60"></div>
@@ -46,6 +50,8 @@ select{height:36px;border:1px solid var(--line);border-radius:8px;background:var
     <div id="incoming"></div><div id="friends"></div>
     <div id="sharing"></div>
     <div class="row" style="margin-top:10px"><input id="femail" type="email" placeholder="Friend's email"><button id="fadd">Ask to be friends</button></div><div class="err" id="e-f"></div></div>
+  <div class="card"><h2>Delete my account</h2><p class="dim">Removes your sign-in, linked devices and friend links. It cannot be undone.</p>
+    <div class="row"><input id="d-pw" type="password" placeholder="Your password" autocomplete="current-password"><button class="ghost" id="d-go">Delete my account</button></div><div class="err" id="e-d"></div></div>
 </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -60,7 +66,7 @@ const KINDS = [["birds", "Bird records"], ["listening", "Hours listened"], ["ins
 async function call(p, body) { const r = await fetch(API + p, {method: body ? "POST" : "GET", headers: Object.assign({"Content-Type": "application/json"}, T ? {Authorization: "Bearer " + T} : {}), body: body ? JSON.stringify(body) : undefined});
   const j = await r.json().catch(() => ({})); if (r.status === 401 && p !== "/console/login") { out(); throw new Error("Please sign in again."); } if (!r.ok) throw new Error(j.error || "Error " + r.status); return j; }
 const map = L.map("map").setView([13.7, -89.2], 9);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {maxZoom: 17, attribution: "© OpenStreetMap, © CARTO"}).addTo(map);
+const tl = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {subdomains: "abcd", maxZoom: 17, attribution: "© OpenStreetMap contributors © CARTO"}).addTo(map); let tlFb = false; tl.on("tileerror", () => { if (!tlFb) { tlFb = true; tl.setUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png"); } });
 let layer = L.layerGroup().addTo(map);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function paint(cells, colorOf, tip) { layer.clearLayers(); const b = [];
@@ -95,7 +101,11 @@ function tab(id) { for (const t of ["t-me", "t-circle"]) $(t).classList.toggle("
 $("t-me").onclick = () => tab("t-me"); $("t-circle").onclick = () => tab("t-circle");
 function out() { if (T) fetch(API + "/console/logout", {method: "POST", headers: {Authorization: "Bearer " + T}}).catch(() => {}); T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} $("app").classList.add("hide"); $("signin").classList.remove("hide"); $("who").textContent = ""; }
 $("out").onclick = out;
-function show(id) { for (const s of ["signin", "signup"]) $(s).classList.toggle("hide", s !== id); }
+function show(id) { for (const s of ["signin", "signup", "forgot"]) $(s).classList.toggle("hide", s !== id); }
+$("to-fg").onclick = e => { e.preventDefault(); show("forgot"); }; $("fg-back").onclick = e => { e.preventDefault(); show("signin"); };
+$("f-send").onclick = async () => { $("e-f2").textContent = ""; try { await call("/console/reset/request", {email: $("f-em").value}); $("e-f2").style.color = css("--ok"); $("e-f2").textContent = "If that address has an account, a code is on its way."; } catch (e) { $("e-f2").style.color = ""; $("e-f2").textContent = e.message; } };
+$("f-go").onclick = async () => { $("e-f2").textContent = ""; $("e-f2").style.color = ""; try { await call("/console/reset/confirm", {email: $("f-em").value, code: $("f-code").value, password: $("f-pw").value}); $("f-pw").value = ""; $("em").value = $("f-em").value; show("signin"); $("e-in").textContent = "Password changed. Sign in with the new one."; } catch (e) { $("e-f2").textContent = e.message; } };
+$("d-go").onclick = async () => { $("e-d").textContent = ""; if (!confirm("Delete your Hone account for good?")) return; try { await call("/console/delete", {password: $("d-pw").value}); $("d-pw").value = ""; T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} location.reload(); } catch (e) { $("e-d").textContent = e.message; } };
 $("to-up").onclick = e => { e.preventDefault(); show("signup"); }; $("to-in").onclick = e => { e.preventDefault(); show("signin"); };
 if (location.hash === "#signup" && !T) show("signup");
 document.querySelectorAll("input[name=kind]").forEach(r => r.onchange = () => $("u-biz").classList.toggle("hide", r.value !== "business" || !r.checked));

@@ -329,7 +329,7 @@ def verify(body):
 
 
 devices.init(db, lock, posting_key)
-accounts.init(db, lock, devices.bind)
+accounts.init(db, lock, devices.bind, posting_key)
 web.init(db, lock)
 import hone_hard as hard  # noqa: E402  hard birds: group levels, photo sightings, broadcast holds
 import hone_voicecheck as voicecheck  # noqa: E402  speech check for library clips (local callers only)
@@ -780,6 +780,15 @@ class H(BaseHTTPRequestHandler):
         sub = api.strip(u.path)
         if method == "GET" and sub in ("", "/"):
             self._send(200, api.index()); return True
+        if method == "POST" and sub == "/accounts/attest":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                ctx = api.authenticate(self.headers)
+                self._send(200, accounts.attest(ctx["partner"], json.loads(self.rfile.read(n) if 0 < n <= 4096 else b"{}"))); return True
+            except api.ApiError as e:
+                self._send(e.code, {"error": str(e)}); return True
+            except Exception as e:
+                self._send(400, {"error": str(e)[:200]}); return True
         if sub.startswith("/console/") or sub.startswith("/billing/webhook/"):
             self._console(method, sub); return True
         if method == "GET" and sub == "/live":
@@ -831,7 +840,14 @@ class H(BaseHTTPRequestHandler):
                 if limited("signup:" + ip, 5, 3600):
                     return self._send(429, {"error": "Too many new accounts from here. Please try again in an hour."})
                 return self._send(200, console.signup(body))
+            if method == "POST" and sub in ("/console/reset/request", "/console/reset/confirm"):
+                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                if limited("reset:" + ip, 10, 3600):
+                    return self._send(429, {"error": "Too many tries. Please wait an hour and try again."})
+                return self._send(200, (accounts.reset_request if sub.endswith("request") else accounts.reset_confirm)(body))
             h = console.auth(self.headers)
+            if method == "POST" and sub == "/console/delete":
+                return self._send(200, accounts.delete_me(h, body))
             if method == "POST" and sub in ("/console/verify", "/console/resend"):
                 return self._send(200, (console.verify if sub == "/console/verify" else console.resend)(h, body))
             if method == "GET" and sub == "/console/shares":
@@ -848,7 +864,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, provider.friends(h))
             if method == "GET" and sub == "/console/circle":
                 return self._send(200, provider.circle(h))
-            fm = re.fullmatch(r"/console/friends/(u-[0-9a-f]{10})/provider", sub)
+            fm = re.fullmatch(r"/console/friends/([a-z0-9][a-z0-9._-]{0,31})/provider", sub)
             if method == "GET" and fm:
                 return self._send(200, provider.friend_view(h, fm.group(1)))
             ff = {"/console/friends/request": provider.friend_request, "/console/friends/answer": provider.friend_answer,
@@ -1010,6 +1026,15 @@ class H(BaseHTTPRequestHandler):
             return accounts.login(body)
         if path.startswith("/api/accounts/web/"):
             return web.post(path, body, self.headers)
+        if path in ("/api/accounts/reset/request", "/api/accounts/reset/confirm"):
+            ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+            if limited("reset:" + ip, 10, 3600):
+                raise accounts.Refused("Too many tries. Please wait an hour and try again.")
+            return (accounts.reset_request if path.endswith("request") else accounts.reset_confirm)(body)
+        if path == "/api/accounts/admin/delete":
+            if not devices.admin(self.headers):
+                raise accounts.AuthError("forbidden")
+            return accounts.admin_delete(body)
         if path == "/api/accounts/admin/plan":
             if not devices.admin(self.headers):
                 raise accounts.AuthError("forbidden")
@@ -1025,6 +1050,8 @@ class H(BaseHTTPRequestHandler):
             return accounts.resend(h)
         if path == "/api/accounts/logout":
             return accounts.logout(self.headers)
+        if path == "/api/accounts/delete":
+            return accounts.delete_me(h, body)
         raise ValueError("not found")
 
     def do_PUT(self):

@@ -32,7 +32,7 @@ a{color:var(--accent)}nav{display:flex;gap:16px}
 <script>
 (() => {
 const map = L.map("map", {worldCopyJump: true}).setView([13.7, -89.2], 6);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {maxZoom: 12, attribution: "© OpenStreetMap, © CARTO"}).addTo(map);
+const tl = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {subdomains: "abcd", maxZoom: 12, attribution: "© OpenStreetMap contributors © CARTO"}).addTo(map); let tlFb = false; tl.on("tileerror", () => { if (!tlFb) { tlFb = true; tl.setUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png"); } });
 let layer = L.layerGroup().addTo(map), data = null;
 const $ = id => document.getElementById(id), fmt = n => Number(n).toLocaleString(undefined, {maximumFractionDigits: 1});
 const val = (c, k) => k === "all" ? Object.values(c.kinds).reduce((a, b) => a + b, 0) : (c.kinds[k] || 0);
