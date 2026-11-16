@@ -9,9 +9,8 @@
  * This registry tracks which shards are registered and assembles ShardGroups
  * when all layers of a model are covered.
  *
- * The actual tensor serialization / shard-to-shard RPC calls are stubbed
- * with TODO comments — only the registry and grouping logic is fully
- * implemented here.
+ * Shard-to-shard RPC calls are not implemented here; the registry, grouping
+ * logic and float32 activation encoding are.
  *
  * All state is in-memory (no Mongo).
  */
@@ -222,32 +221,34 @@ function computeShardWorkValue(groupId, nodeId, tokensGenerated) {
 }
 
 // ---------------------------------------------------------------------------
-// Shard-to-shard activation passing (stub)
+// Shard-to-shard activation passing
 // ---------------------------------------------------------------------------
 
 /**
- * Serialize activations for passing between shard nodes.
- * TODO: Replace JSON round-trip with a proper float16/bfloat16 tensor
- *       encoding once we integrate llama.cpp RPC or exo transport.
+ * Serialize activations (flat array of numbers) as little-endian float32.
+ * Lossless for NaN/Infinity; finite values are rounded to float32 precision.
  *
- * @param {any} activations   — activation tensor (array of floats)
+ * @param {ArrayLike<number>} activations
  * @returns {Buffer}
  */
 function serializeActivations(activations) {
-  // TODO: real tensor serialization (float16 / bfloat16)
-  return Buffer.from(JSON.stringify(activations));
+  const f = Float32Array.from(activations);
+  const buf = Buffer.alloc(f.length * 4);
+  f.forEach((v, i) => buf.writeFloatLE(v, i * 4));
+  return buf;
 }
 
 /**
- * Deserialize activations received from the previous shard node.
- * TODO: Mirror serializeActivations once real encoding is in place.
+ * Inverse of serializeActivations.
  *
  * @param {Buffer} buf
- * @returns {any}
+ * @returns {number[]}
  */
 function deserializeActivations(buf) {
-  // TODO: mirror real encoding
-  return JSON.parse(buf.toString());
+  if (buf.length % 4 !== 0) throw new Error("deserializeActivations: length not a multiple of 4");
+  const out = new Array(buf.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = buf.readFloatLE(i * 4);
+  return out;
 }
 
 /**
@@ -265,7 +266,6 @@ function buildActivatePayload(groupId, requestId, layerIndex, activations) {
     group_id: groupId,
     request_id: requestId,
     layer_index: layerIndex,
-    // TODO: replace with real tensor encoding
     activations_b64: serializeActivations(activations).toString("base64"),
   };
 }

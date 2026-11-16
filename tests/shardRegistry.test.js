@@ -83,3 +83,14 @@ test("re-registering a shard updates last_seen but preserves registered_at", () 
   expect(second.last_seen).toBeGreaterThanOrEqual(first.last_seen);
   expect(second.registered_at).toBe(first.registered_at);
 });
+
+test("activation round-trip preserves NaN and ±Infinity", () => {
+  const { serializeActivations, deserializeActivations } = require("../src/inference/shardRegistry");
+  const out = deserializeActivations(serializeActivations([0.5, NaN, Infinity, -Infinity]));
+  expect(out).toHaveLength(4);
+  expect(out[0]).toBe(0.5);
+  expect(Object.is(out[1], NaN)).toBe(true);
+  expect(out[2]).toBe(Infinity);
+  expect(out[3]).toBe(-Infinity);
+  expect(deserializeActivations(serializeActivations([0.1]))[0]).toBeCloseTo(0.1, 6);
+});
