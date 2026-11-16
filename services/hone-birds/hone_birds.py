@@ -43,7 +43,7 @@ import base64, hashlib, hmac, io, json, os, re, sqlite3, sys, threading, time, u
 from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import h3
 from nacl.signing import VerifyKey
@@ -343,6 +343,8 @@ import hone_pay as pay  # noqa: E402  data API payments: invoices, providers, we
 pay.init(db, lock, api.credit, api.set_plan)
 import hone_console as console  # noqa: E402  buyer dashboard backend
 console.init(db, lock, api, pay)
+import hone_provider as provider  # noqa: E402  live snapshot, provider view, friends
+provider.init(db, lock, web._scope, accounts.NODE)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -780,6 +782,19 @@ class H(BaseHTTPRequestHandler):
             self._send(200, api.index()); return True
         if sub.startswith("/console/") or sub.startswith("/billing/webhook/"):
             self._console(method, sub); return True
+        if method == "GET" and sub == "/live":
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                if self.headers.get("Authorization", "").startswith("Bearer hk_"):
+                    ctx = api.authenticate(self.headers)
+                    api.admit(ctx, "feed")
+                    self._api = (ctx, "feed")
+                    self._send(200, provider.live(q.get("res", 7), q.get("hours", 24), keyed=True)); return True
+                self._send(200, provider.live(q.get("res", 5), q.get("hours", 24))); return True
+            except api.ApiError as e:
+                self._api = None; self._send(e.code, {"error": str(e)}); return True
+            except ValueError as e:
+                self._api = None; self._send(400, {"error": str(e)}); return True
         try:
             ctx = api.authenticate(self.headers)
             if method == "GET" and sub == "/usage":
@@ -816,6 +831,19 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, console.logout(self.headers))
             if method == "GET" and sub == "/console/me":
                 return self._send(200, console.me(h))
+            if method == "GET" and sub == "/console/provider":
+                return self._send(200, provider.provider(h))
+            if method == "GET" and sub == "/console/friends":
+                return self._send(200, provider.friends(h))
+            if method == "GET" and sub == "/console/circle":
+                return self._send(200, provider.circle(h))
+            fm = re.fullmatch(r"/console/friends/(u-[0-9a-f]{10})/provider", sub)
+            if method == "GET" and fm:
+                return self._send(200, provider.friend_view(h, fm.group(1)))
+            ff = {"/console/friends/request": provider.friend_request, "/console/friends/answer": provider.friend_answer,
+                  "/console/friends/remove": provider.friend_remove}.get(sub)
+            if method == "POST" and ff:
+                return self._send(200, ff(h, body))
             if method == "POST" and sub == "/console/partners":
                 return self._send(200, console.create_partner(h, body))
             m = re.fullmatch(r"/console/partners/([a-z0-9-]{2,32})(/keys|/keys/revoke|/topup)?", sub)
@@ -1009,6 +1037,27 @@ class H(BaseHTTPRequestHandler):
         a = {k: v[0] for k, v in parse_qs(u.query).items()}
         path = u.path
         try:
+            if path.startswith("/api/birds/x/"):   # chain data: only through /v1 with a key
+                if not getattr(self, "_api", None):
+                    return self._send(404, {"error": "not found"})
+                if path == "/api/birds/x/sensors":
+                    s = provider.chain_sensors()
+                    if s is None:
+                        return self._send(503, {"error": "chain node unreachable"})
+                    return self._send(200, {"count": len(s), "sensors": s})
+                if path.startswith("/api/birds/x/sensors/"):
+                    sid = path[len("/api/birds/x/sensors/"):]
+                    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,96}", sid) or ".." in sid:
+                        raise ValueError("bad sensor id")
+                    d = provider._node_get("/api/sensor/" + quote(sid, safe=""))
+                    try:
+                        d["usefulness"] = provider._node_get("/api/sensor/usefulness/" + quote(sid, safe=""))
+                    except Exception:
+                        pass
+                    return self._send(200, d)
+                if path == "/api/birds/x/chain/activity":
+                    return self._send(200, provider._node_get("/api/explorer/activity"))
+                return self._send(404, {"error": "not found"})
             if path == "/api/birds/insects/area":
                 return self._send(200, insects.area(a.get("cell"), a.get("week")))
             if path.startswith("/api/birds/insects/reports/"):

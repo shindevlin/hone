@@ -94,6 +94,17 @@ try:
     call("POST", "/api/birds/admin/api/partners", {"partner": "birderlands", "name": "Birderlands", "plan": "native"}, A)
     c, r = call("POST", "/api/birds/admin/api/members", {"partner": "birderlands", "email": "other@example.org"}, A)
     c, r = call("GET", V + "/console/me", headers=O); check("member sees the native partner", [p["plan"] for p in r["partners"]] == ["native"])
+    # live snapshot: keyless at res 5, res 7 needs a key; chain data only through v1
+    c, r = call("GET", V + "/live"); check("live keyless res 5", c == 200 and r["res"] == 5)
+    c, r = call("GET", V + "/live?res=7"); check("live res 7 keyless refused", c == 400)
+    c, r = call("GET", "/api/birds/x/sensors"); check("chain data not reachable outside v1", c == 404)
+    c, r = call("GET", V + "/sensors"); check("sensors need a key", c == 401)
+    # provider and friends in the console
+    c, r = call("GET", V + "/console/provider", headers=B); check("provider view", c == 200 and "totals" in r and "devices" in r)
+    c, r = call("POST", V + "/console/friends/request", {"email": "other@example.org"}, B); check("friend request", c == 200)
+    c, r = call("GET", V + "/console/friends", headers=O); check("friend sees request", c == 200 and len(r["incoming"]) == 1)
+    c, r = call("POST", V + "/console/friends/answer", {"handle": r["incoming"][0]["handle"], "accept": True}, O); check("accept", r["status"] == "accepted")
+    c, r = call("GET", V + "/console/circle", headers=B); check("circle", c == 200 and r["res"] == 7)
     c, r = call("POST", V + "/console/logout", {}, B); c, r = call("GET", V + "/console/me", headers=B); check("logout", c == 401)
     print(f"ALL {ok} CONSOLE TESTS PASSED")
 finally:

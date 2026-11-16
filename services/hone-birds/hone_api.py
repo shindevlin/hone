@@ -14,6 +14,8 @@ Routes map onto the indexer endpoints of the same name:
   GET  /v1/birds/{range,species,species/<latin>,sightings,map,occupancy,occupancy/map,occupancy/changes,spots,catch_prior}
   POST /v1/birds/{sightings,sightings/mine,windows,labels,photos}
   GET  /v1/insects/{area,health,reports/<sid>}     POST /v1/insects/{reports,mine}
+  GET  /v1/coverage/map, /v1/flipper/map, /v1/sensors, /v1/sensors/<id>, /v1/chain/activity
+  GET  /v1/live?res=5|7&hours=1|24|168|720   where data is being provided: keyless at res 5 (free), res 7 with a key
   Nothing under /admin is reachable through /v1.
 
 Price classes, hunits per successful call (OURS, placeholders for Josh):
@@ -46,6 +48,8 @@ ROUTES = {
         ("/insects/area", "/api/birds/insects/area", "index"), ("/insects/health", "/api/birds/insects/health", "lookup"),
         ("/insects/reports/*", "/api/birds/insects/reports/", "lookup"),
         ("/coverage/map", "/api/coverage/map", "feed"), ("/flipper/map", "/api/flipper/map", "feed"),
+        ("/sensors/*", "/api/birds/x/sensors/", "lookup"), ("/sensors", "/api/birds/x/sensors", "lookup"),
+        ("/chain/activity", "/api/birds/x/chain/activity", "feed"),
     ],
     "POST": [
         ("/birds/sightings/mine", "/api/birds/sightings/mine", "lookup"),

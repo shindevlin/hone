@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HONE My Data</title>
+<meta name="description" content="What you provide to Hone, where, and with which friends.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#1d1f22;--dim:#5d636b;--line:#e3dfd6;--accent:#c4560a;--ok:#2f7a3c;--me:#c4560a;--fr:#2563a8}
+@media (prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--ink:#ecebe7;--dim:#a2a7ad;--line:#2c3035;--accent:#ff9a4d;--ok:#7fd18b;--me:#ff9a4d;--fr:#7fb2ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}h1{font-size:28px;margin:6px 0}h2{font-size:19px;margin:0 0 10px}.dim{color:var(--dim)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}.hide{display:none}
+#map{height:min(58vh,520px);border-radius:12px;border:1px solid var(--line)}input{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font:inherit;width:100%;max-width:360px}
+button{height:40px;padding:0 16px;border-radius:20px;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700;cursor:pointer}button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.err{color:#b3261e;min-height:1.4em}a{color:var(--accent)}nav{display:flex;gap:16px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:600}.scroll{overflow-x:auto}
+.tabs button{background:transparent;color:var(--ink);border:1px solid var(--line)}.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.on-dot{color:var(--ok);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">HONE</a><a href="/live">Live</a><a href="/data">Buy data</a><span class="dim" id="who"></span></nav>
+<h1>My data</h1>
+<p class="dim">What you provide to Hone, where, and with which friends. Only you see your own map at this detail. Friends see your areas at about 5 km², never your devices.</p>
+<section id="signin" class="card"><h2>Sign in</h2><p class="dim">Your Hone account (same email and password as the apps).</p>
+  <div class="row"><input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></div><div class="err" id="e-in"></div></section>
+<section id="app" class="hide">
+  <div class="row tabs"><button id="t-me" class="on">My data</button><button id="t-circle">Me and my friends</button><button class="ghost" id="out">Sign out</button></div>
+  <div class="card"><div id="map"></div><p class="dim" id="legend"></p></div>
+  <div class="card"><h2>What I provide</h2><div class="scroll"><table><thead><tr><th></th><th>Last 24 h</th><th>7 days</th><th>30 days</th></tr></thead><tbody id="totals"></tbody></table></div></div>
+  <div class="card"><h2>My devices</h2><div class="scroll"><table><thead><tr><th>Device</th><th>Account</th><th>Last seen</th></tr></thead><tbody id="devices"></tbody></table></div>
+    <h2 style="margin-top:16px">My sensors on chain</h2><div id="sensors" class="dim"></div></div>
+  <div class="card"><h2>Friends</h2><p class="dim">Friends see each other's areas and totals, so you can split up and cover more ground together.</p>
+    <div id="incoming"></div><div id="friends"></div>
+    <div class="row" style="margin-top:10px"><input id="femail" type="email" placeholder="Friend's email"><button id="fadd">Ask to be friends</button></div><div class="err" id="e-f"></div></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id), API = "/api/v1";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = n => Number(n || 0).toLocaleString(undefined, {maximumFractionDigits: 1});
+let T = null; try { T = sessionStorage.getItem("hone_console"); } catch (e) {}
+const KINDS = [["birds", "Bird records"], ["listening", "Hours listened"], ["insects", "Insect hours"], ["coverage", "Coverage reports"], ["flipper", "Flipper reports"]];
+async function call(p, body) { const r = await fetch(API + p, {method: body ? "POST" : "GET", headers: Object.assign({"Content-Type": "application/json"}, T ? {Authorization: "Bearer " + T} : {}), body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({})); if (r.status === 401 && p !== "/console/login") { out(); throw new Error("Please sign in again."); } if (!r.ok) throw new Error(j.error || "Error " + r.status); return j; }
+const map = L.map("map").setView([13.7, -89.2], 9);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {maxZoom: 17, attribution: "© OpenStreetMap, © CARTO"}).addTo(map);
+let layer = L.layerGroup().addTo(map);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function paint(cells, colorOf, tip) { layer.clearLayers(); const b = [];
+  for (const c of cells) { const pts = h3.cellToBoundary(c.cell); b.push(...pts); const col = colorOf(c);
+    layer.addLayer(L.polygon(pts, {weight: 1, color: col, fillColor: col, fillOpacity: .45}).bindPopup(tip(c))); }
+  if (b.length) map.fitBounds(b, {maxZoom: 14, padding: [20, 20]}); }
+const kinds = c => Object.entries(c.kinds).map(([k, v]) => `${esc(k)}: ${fmt(v)}`).join("<br>");
+async function mine() { const p = await call("/console/provider");
+  paint(p.cells, () => css("--me"), kinds); $("legend").textContent = `${p.cells.length} areas in the last 30 days. Small hexes are about 0.1 km², larger ones about 5 km².`;
+  $("totals").innerHTML = KINDS.map(([k, lab]) => `<tr><td>${lab}</td><td>${fmt(p.totals["24h"][k])}</td><td>${fmt(p.totals["7d"][k])}</td><td>${fmt(p.totals["30d"][k])}</td></tr>`).join("");
+  $("devices").innerHTML = (p.devices || []).map(d => `<tr><td>${esc(d.label || d.device.slice(0, 8))} ${d.online ? '<span class="on-dot">● online</span>' : '<span class="dim">quiet</span>'}</td><td>${esc(d.account)}</td><td>${new Date(d.last_seen * 1000).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="3" class="dim">No devices reporting yet.</td></tr>`;
+  $("sensors").innerHTML = p.chain_sensors == null ? "The chain node isn't answering right now." : (p.chain_sensors.length ? p.chain_sensors.map(s => `<code>${esc(s.sensor_id)}</code> (${esc(s.sensor_type || "")})`).join("<br>") : "None registered to your accounts."); }
+async function circle() { const c = await call("/console/circle");
+  paint(c.cells, x => x.me && x.friends ? css("--ok") : x.me ? css("--me") : css("--fr"), x => (x.me ? "You" : "") + (x.me && x.friends ? " and " : "") + (x.friends ? `${x.friends} friend${x.friends > 1 ? "s" : ""}` : "") + "<br>" + kinds(x));
+  $("legend").innerHTML = `<span style="color:${css("--me")}">■</span> only you · <span style="color:${css("--fr")}">■</span> only friends · <span style="color:${css("--ok")}">■</span> both. Areas about 5 km², last 30 days.`; }
+async function friends() { const f = await call("/console/friends");
+  $("incoming").innerHTML = f.incoming.map(r => `<div class="row"><b>${esc(r.name)}</b> wants to be friends <button data-a="${esc(r.handle)}">Accept</button><button class="ghost" data-d="${esc(r.handle)}">Decline</button></div>`).join("");
+  $("friends").innerHTML = (f.friends.length ? f.friends.map(r => `<div class="row">${esc(r.name)} <button class="ghost" data-r="${esc(r.handle)}">Remove</button></div>`).join("") : '<p class="dim">No friends yet.</p>') + f.outgoing.map(r => `<div class="dim">Waiting for ${esc(r.name)}</div>`).join("");
+  document.querySelectorAll("[data-a],[data-d]").forEach(b => b.onclick = async () => { await call("/console/friends/answer", {handle: b.dataset.a || b.dataset.d, accept: !!b.dataset.a}); friends(); });
+  document.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { await call("/console/friends/remove", {handle: b.dataset.r}); friends(); }); }
+$("fadd").onclick = async () => { $("e-f").textContent = ""; try { const r = await call("/console/friends/request", {email: $("femail").value}); $("femail").value = ""; $("e-f").style.color = css("--ok"); $("e-f").textContent = r.note; friends(); } catch (e) { $("e-f").style.color = ""; $("e-f").textContent = e.message; } };
+function tab(id) { for (const t of ["t-me", "t-circle"]) $(t).classList.toggle("on", t === id); (id === "t-me" ? mine : circle)().catch(e => $("legend").textContent = e.message); }
+$("t-me").onclick = () => tab("t-me"); $("t-circle").onclick = () => tab("t-circle");
+function out() { if (T) fetch(API + "/console/logout", {method: "POST", headers: {Authorization: "Bearer " + T}}).catch(() => {}); T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} $("app").classList.add("hide"); $("signin").classList.remove("hide"); $("who").textContent = ""; }
+$("out").onclick = out;
+async function start() { const me = await call("/console/me"); $("who").textContent = me.account.email; $("signin").classList.add("hide"); $("app").classList.remove("hide"); setTimeout(() => map.invalidateSize(), 50); tab("t-me"); friends(); }
+$("go").onclick = async () => { $("e-in").textContent = ""; try { T = (await call("/console/login", {email: $("em").value, password: $("pw").value})).token; $("pw").value = ""; try { sessionStorage.setItem("hone_console", T); } catch (e) {} await start(); } catch (e) { $("e-in").textContent = e.message; } };
+if (T) start().catch(out);
+})();
+</script>
+</body>
+</html>
