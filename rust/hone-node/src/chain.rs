@@ -1946,13 +1946,26 @@ impl Chain {
             | LedgerEntry::FlashSale { .. } => {}
 
             // Verasens sensors — state written here for API queries.
-            LedgerEntry::SensorRegister { sensor_id, owner, sensor_type, location, metadata, epoch, .. } => {
+            LedgerEntry::SensorRegister { sensor_id, owner, sensor_type, location, metadata, epoch, signed_by } => {
                 let key = format!("sensor:{}", sensor_id);
+                let mut registered_epoch = *epoch;
+                if *epoch >= hone_types::SENSOR_LOC_EPOCH {
+                    // Re-register: owner only, original registered_epoch kept.
+                    if let Some(prev) = self.store.get_meta(&key)
+                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                    {
+                        let prev_owner = prev["owner"].as_str().unwrap_or("");
+                        if signed_by != prev_owner || owner != prev_owner {
+                            anyhow::bail!("SensorRegister: only owner {} may re-register {}", prev_owner, sensor_id);
+                        }
+                        registered_epoch = prev["registered_epoch"].as_u64().unwrap_or(*epoch);
+                    }
+                }
                 let _ = self.store.set_meta(&key,
                     &serde_json::to_vec(&serde_json::json!({
                         "sensor_id": sensor_id, "owner": owner,
                         "sensor_type": sensor_type, "location": location,
-                        "metadata": metadata, "registered_epoch": epoch,
+                        "metadata": metadata, "registered_epoch": registered_epoch,
                     })).unwrap_or_default());
             }
             LedgerEntry::GatewayHeartbeat { gateway_id, owner, epoch, .. } => {

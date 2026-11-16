@@ -969,6 +969,12 @@ pub enum LedgerEntry {
         /// Optional gateway that relayed this sensor's data (earns 40% of reward).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gateway_account: Option<String>,
+        /// H3 cell (res <= 9) where the data was observed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cell: Option<String>,
+        /// Location source: "gps"|"phone"|"fixed"|"gnss"|"travel_group"|"inferred".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        loc_src: Option<String>,
     },
 
     /// System entry: split a sensor reward between the sensor node (60%) and
@@ -1526,6 +1532,12 @@ pub enum LedgerEntry {
         other_count: u32,
         /// SHA-256 of the sorted per-sighting commitment hashes (stored locally).
         batch_hash: String,
+        /// H3 cell (res <= 9) where the data was observed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cell: Option<String>,
+        /// Location source: "gps"|"phone"|"fixed"|"gnss"|"travel_group"|"inferred".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        loc_src: Option<String>,
         epoch: Epoch,
         signed_by: AccountId,
     },

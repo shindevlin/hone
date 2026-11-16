@@ -4148,7 +4148,7 @@ async fn post_sensor_commit(
         sensor_type: body.sensor_type.clone(),
         epoch,
         signed_by: body.owner.clone(),
-        gateway_account: None,
+        gateway_account: None, cell: None, loc_src: None,
     };
     let sig = non_empty(&body.signature);
     let result = apply_and_broadcast(&s, entry, sig);
@@ -4530,7 +4530,7 @@ async fn post_tracker_sighting(
         other_count: body.other_count,
         batch_hash: body.batch_hash,
         epoch,
-        signed_by: body.owner,
+        signed_by: body.owner, cell: None, loc_src: None,
     };
     apply_and_broadcast(&s, entry, non_empty(&body.signature))
 }

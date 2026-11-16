@@ -77,6 +77,10 @@ pub const LIVENESS_HALF_LIFE_EPOCHS: u64 = 2 * 1_051_920;
 /// PLACEHOLDER â€” confirm against the upgrade rollout before activation.
 pub const IDENTITY_NFT_ACTIVATION_EPOCH: u64 = 400_000;
 
+/// Epoch from which SensorRegister for an existing sensor_id is owner-only and
+/// keeps the original registered_epoch. u64::MAX = off until Josh sets it.
+pub const SENSOR_LOC_EPOCH: u64 = u64::MAX;
+
 /// Founder set for the permalock 2-of-3 multisig that can lift a permanent soulbound.
 /// PLACEHOLDER â€” confirm the exact three founder accounts.
 pub const IDENTITY_FOUNDER_ACCOUNTS: &[&str] = &["shindevlin", "josh", "natoshisakamoto"];

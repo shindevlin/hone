@@ -3655,6 +3655,60 @@ mod tests {
     }
 
     #[test]
+    fn sensor_loc_old_entries_round_trip_byte_identical() {
+        for old in [
+            r#"{"type":"SENSOR_DATA_COMMIT","sensor_id":"s","owner":"a","batch_hash":"h","reading_count":3,"sensor_type":"event","epoch":7,"signed_by":"a"}"#,
+            r#"{"type":"TRACKER_SIGHTING_COMMIT","observer_id":"o","owner":"a","airtag_count":1,"android_fmd_count":2,"tile_count":3,"samsung_count":4,"other_count":5,"batch_hash":"h","epoch":7,"signed_by":"a"}"#,
+        ] {
+            let e: LedgerEntry = serde_json::from_str(old).expect("old entry must deserialize");
+            assert_eq!(serde_json::to_string(&e).unwrap(), old);
+        }
+        let new = r#"{"type":"SENSOR_DATA_COMMIT","sensor_id":"s","owner":"a","batch_hash":"h","reading_count":3,"sensor_type":"event","epoch":7,"signed_by":"a","cell":"8928308280fffff","loc_src":"gps"}"#;
+        let e: LedgerEntry = serde_json::from_str(new).unwrap();
+        assert_eq!(serde_json::to_string(&e).unwrap(), new);
+    }
+
+    fn sensor_reg(owner: &str, signer: &str, loc: &str, epoch: u64) -> LedgerEntry {
+        LedgerEntry::SensorRegister {
+            sensor_id: "s1".into(), owner: owner.into(), sensor_type: "gnss".into(),
+            location: Some(loc.into()), metadata: None, epoch, signed_by: signer.into(),
+        }
+    }
+
+    fn sensor_meta(chain: &Chain) -> serde_json::Value {
+        serde_json::from_slice(&chain.store.get_meta("sensor:s1").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn sensor_reregister_before_gate_unchanged() {
+        let (chain, _dir) = make_chain();
+        chain.apply_entry(&sensor_reg("alice", "alice", "A", 5)).unwrap();
+        // Pre-gate: anyone may overwrite, registered_epoch is the new epoch.
+        chain.apply_entry(&sensor_reg("mallory", "mallory", "M", 9)).unwrap();
+        let m = sensor_meta(&chain);
+        assert_eq!(m["owner"], "mallory");
+        assert_eq!(m["registered_epoch"], 9);
+    }
+
+    #[test]
+    fn sensor_reregister_after_gate_owner_only_keeps_epoch() {
+        let g = hone_types::SENSOR_LOC_EPOCH;
+        let (chain, _dir) = make_chain();
+        chain.apply_entry(&sensor_reg("alice", "alice", "A", 5)).unwrap();
+        assert!(chain.apply_entry(&sensor_reg("mallory", "mallory", "M", g)).is_err());
+        assert!(chain.apply_entry(&sensor_reg("alice", "mallory", "M", g)).is_err());
+        assert_eq!(sensor_meta(&chain)["location"], "A");
+        chain.apply_entry(&sensor_reg("alice", "alice", "B", g)).unwrap();
+        let m = sensor_meta(&chain);
+        assert_eq!(m["location"], "B");
+        assert_eq!(m["registered_epoch"], 5);
+        // First registration after the gate is still allowed.
+        let mut e = sensor_reg("bob", "bob", "C", g);
+        if let LedgerEntry::SensorRegister { sensor_id, .. } = &mut e { *sensor_id = "s2".into(); }
+        chain.apply_entry(&e).unwrap();
+    }
+
+    #[test]
     fn gateway_heartbeat_keyed_owner_requires_signature() {
         let (chain, _dir) = make_chain();
         fund(&chain, "alice", 1_000_000_000_000);
@@ -3770,7 +3824,7 @@ mod tests {
             sensor_id: "s1".into(), owner: "alice".into(),
             batch_hash: "bh".into(), reading_count: 100,
             sensor_type: "gnss".into(), epoch: 0,
-            signed_by: "alice".into(), gateway_account: None,
+            signed_by: "alice".into(), gateway_account: None, cell: None, loc_src: None,
         };
         assert!(
             validate_and_apply(&chain, &entry, None).is_err(),
@@ -3850,7 +3904,7 @@ mod tests {
             owner: "victim".into(),
             batch_hash: "bh".into(), reading_count: 9999,
             sensor_type: "gnss".into(), epoch: 0,
-            signed_by: "attacker".into(), gateway_account: None,
+            signed_by: "attacker".into(), gateway_account: None, cell: None, loc_src: None,
         };
         let attacker_key = SigningKey::from_bytes(&[b'a'; 32]);
         let sig = sign(&attacker_key, &entry);

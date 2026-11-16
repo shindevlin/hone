@@ -65,7 +65,7 @@ pub async fn run_sensor_node(
             sensor_type:     "sampled".to_owned(),
             epoch,
             signed_by:       account.clone(),
-            gateway_account: None,
+            gateway_account: None, cell: None, loc_src: None,
         };
 
         if let Err(e) = chain.apply_entry(&entry) {
