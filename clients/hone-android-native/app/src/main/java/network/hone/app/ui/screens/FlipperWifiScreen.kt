@@ -106,6 +106,9 @@ fun FlipperWifiScreen(onBack: () -> Unit) {
             }, scanFlipper = { done ->
                 run("The Flipper is listening (up to 2 min)", { FlipperWifi.call(ctx, flipper.pubkey, FlipperWifi.OP_SCAN) }) { done(it.nets) }
             })
+            3 -> ManualNetwork(busy != null) { ssid, pass ->
+                run("Saving on the Flipper", { FlipperWifi.call(ctx, flipper.pubkey, FlipperWifi.OP_ADD, ssid, pass) }) { mode = 0 }
+            }
             2 -> HotspotForm(busy != null) { h ->
                 HotspotStore.save(ctx, h); hotspotSaved = true
                 run("Sending your hotspot", { HotspotStore.send(ctx, flipper.pubkey) }) { mode = 0 }
@@ -143,6 +146,8 @@ fun FlipperWifiScreen(onBack: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         TextButton({ mode = 1 }, enabled = busy == null && (saved?.size ?: 0) < FlipperWifi.SAVED_MAX) { Text("Add network", color = HoneOrange) }
                     }
+                    OutlinedButton({ mode = 3 }, Modifier.fillMaxWidth(), enabled = busy == null && (saved?.size ?: 0) < FlipperWifi.SAVED_MAX) {
+                        Text("Add network manually") }
                 }
                 Dim("Passwords go to the Flipper once over an encrypted link only your apps can open. They never come back " +
                     "to a phone, and nothing is sent to HONE servers or the chain.", color = HoneTextFaint)
@@ -192,7 +197,7 @@ private fun AddNetwork(pubkey: String, saved: List<FlipperWifi.Net>, busy: Boole
         if (merged.isEmpty()) Dim("No networks heard yet. Check that Wi-Fi and location are on.")
         merged.take(16).forEach { n ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(pick == n.ssid, { pick = n.ssid; pass = "" })
+                RadioButton(pick == n.ssid, { pick = n.ssid; pass = "" })   // fills the editable form below
                 Column(Modifier.weight(1f)) {
                     Text(n.ssid, color = HoneText)
                     Tech(listOfNotNull(if (n.current) "this phone is on it" else null, if (n.byFlipper) "Flipper hears it" else "phone only",
@@ -202,14 +207,7 @@ private fun AddNetwork(pubkey: String, saved: List<FlipperWifi.Net>, busy: Boole
             }
         }
     }
-    val sel = pick
-    if (sel != null) HoneBox {
-        Text(sel, fontWeight = FontWeight.Bold, color = HoneText)
-        PasswordField(pass, { pass = it })
-        Dim("Type or paste it once. Leave it empty for an open network.")
-        Button({ onSave(sel, pass) }, Modifier.fillMaxWidth(), enabled = !busy && FlipperWifi.validPassword(pass),
-            colors = ButtonDefaults.buttonColors(containerColor = HoneOrange)) { Text("Save on Flipper") }
-    }
+    NetworkForm(pick ?: "", pass, busy, onSave, onSsid = { pick = it }, onPass = { pass = it })
     HoneBox {
         Text("Or paste a Wi-Fi share code", fontWeight = FontWeight.Bold, color = HoneText)
         Dim("If another device shows a Wi-Fi QR code, a scanner app can copy its text (it starts with WIFI:). Paste it here.")
@@ -217,6 +215,33 @@ private fun AddNetwork(pubkey: String, saved: List<FlipperWifi.Net>, busy: Boole
             label = { Text("WIFI:S:...;P:...;;") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             visualTransformation = PasswordVisualTransformation())
     }
+}
+
+/**
+ * The one form every path ends in: network name and password, both free text. The name can be any network,
+ * hidden or out of range now; a scanned or prefilled name is only a starting point and stays editable.
+ */
+@Composable
+private fun NetworkForm(ssid: String, pass: String, busy: Boolean, onSave: (String, String) -> Unit,
+                        onSsid: (String) -> Unit, onPass: (String) -> Unit) {
+    val ok = ssid.isNotBlank() && ssid.toByteArray().size <= FlipperWifi.SSID_MAX && FlipperWifi.validPassword(pass)
+    HoneBox {
+        Text("Network", fontWeight = FontWeight.Bold, color = HoneText)
+        OutlinedTextField(ssid, onSsid, label = { Text("Network name (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            isError = ssid.toByteArray().size > FlipperWifi.SSID_MAX,
+            supportingText = { Text("Any network, also hidden ones or ones not in range now. Must match exactly.") })
+        PasswordField(pass, onPass)
+        Dim("Type or paste it once. Leave it empty for an open network.")
+        Button({ onSave(ssid, pass) }, Modifier.fillMaxWidth(), enabled = !busy && ok,
+            colors = ButtonDefaults.buttonColors(containerColor = HoneOrange)) { Text("Save on Flipper") }
+    }
+}
+
+@Composable
+private fun ManualNetwork(busy: Boolean, onSave: (String, String) -> Unit) {
+    var ssid by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    NetworkForm(ssid, pass, busy, onSave, onSsid = { ssid = it }, onPass = { pass = it })
 }
 
 @Composable
@@ -232,7 +257,8 @@ private fun HotspotForm(busy: Boolean, onSave: (HotspotStore.Hotspot) -> Unit) {
             "while it is on. It is never used while a HONE phone is picking up over Bluetooth.")
         if (sys != null) Dim("Read from this phone's hotspot settings.", color = HoneGreen)
         else Dim("Android does not let apps read the hotspot password. Type the name and password once, as shown in your hotspot settings.")
-        OutlinedTextField(ssid, { ssid = it }, label = { Text("Hotspot name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(ssid, { ssid = it }, label = { Text("Hotspot name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            supportingText = { Text("A guess from this phone's name. Change it to exactly what your hotspot settings show.") })
         PasswordField(pass, { pass = it }, "Hotspot password")
         TextButton({ HotspotStore.openSettings(ctx) }) { Text("Open hotspot settings to copy it", color = HoneOrange) }
         Button({ onSave(HotspotStore.Hotspot(ssid.trim(), pass)) }, Modifier.fillMaxWidth(),
