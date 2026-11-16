@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -43,15 +44,63 @@ import java.util.concurrent.TimeUnit
 
 /**
  * In-app updates from https://honemesh.net/app/version.json ({versionCode, sha256, url}).
- * An update is offered only when versionCode is newer than the installed one. The APK is
+ * An update is taken only when versionCode is newer than the installed one. The APK is
  * downloaded over HTTPS, its SHA-256 must equal the published value AND its signing
- * certificate must match the installed app's before it is handed to the system
- * installer, where the user still taps Install.
+ * certificate must match the installed app's (the key is correct). Then:
+ *  - automatic (default on, Settings › Updates): the background check downloads it on Wi-Fi and installs it
+ *    itself through a PackageInstaller session with USER_ACTION_NOT_REQUIRED (Android 12+, install permission
+ *    granted, HONE updating itself). If Android still wants a tap, a notification asks for it.
+ *  - otherwise: the banner's Install, where the user taps Install in the system installer.
+ * An APK that fails either check is deleted and never installed.
  */
 object AppUpdate {
     const val VERSION_URL = "https://honemesh.net/app/version.json"
     private const val CHANNEL = "hone_update"
     private const val WORK = "hone-update-check"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("hone_update", Context.MODE_PRIVATE)
+
+    /** Install updates without asking (default on). */
+    fun auto(ctx: Context) = prefs(ctx).getBoolean("auto", true)
+    fun setAuto(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("auto", on).apply()
+    fun lastStatus(ctx: Context): String? = prefs(ctx).getString("last", null)
+    internal fun setStatus(ctx: Context, s: String) =
+        prefs(ctx).edit().putString("last", "$s (${java.text.DateFormat.getDateTimeInstance().format(java.util.Date())})").apply()
+
+    /** Can this phone take an update with no tap? Android 12+ and HONE allowed to install apps. */
+    fun silentPossible(ctx: Context) = Build.VERSION.SDK_INT >= 31 && canInstall(ctx)
+
+    /**
+     * Install a verified APK (from [download]) with no user action. Returns false when this phone can't, so the caller
+     * falls back to [install]. The result arrives in [UpdateStatusReceiver].
+     */
+    fun installSilently(ctx: Context, apk: File): Boolean {
+        if (Build.VERSION.SDK_INT < 31 || !canInstall(ctx)) return false
+        return runCatching {
+            val pi = ctx.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(ctx.packageName)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                if (Build.VERSION.SDK_INT >= 34) setRequestUpdateOwnership(true)
+            }
+            val id = pi.createSession(params)
+            pi.openSession(id).use { s ->
+                s.openWrite("hone.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+                val status = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateStatusReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)   // the system fills in the result
+                s.commit(status.intentSender)
+            }
+            setStatus(ctx, "installing")
+            true
+        }.getOrElse { setStatus(ctx, "automatic install not possible: ${it.message}"); false }
+    }
+
+    /** Background: download on Wi-Fi, check sha256 + signing key, install with no tap (or ask with a notification). */
+    internal fun autoUpdate(ctx: Context) {
+        val info = available(ctx) ?: return
+        if (!auto(ctx) || !silentPossible(ctx)) { notify(ctx); return }
+        val apk = runCatching { download(ctx, info) }.getOrElse { setStatus(ctx, "update not installed: ${it.message}"); return }
+        if (!installSilently(ctx, apk)) notify(ctx)
+    }
 
     data class Info(val versionCode: Long, val sha256: String, val url: String)
 
@@ -140,12 +189,13 @@ object AppUpdate {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Daily background check that posts a notification when an update is out. */
+    /** Background check every 12 h on Wi-Fi (the APK is large): installs the update itself, or notifies. */
     fun schedule(ctx: Context) {
-        val req = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        val req = PeriodicWorkRequestBuilder<UpdateWorker>(12, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED)
+                .setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build())
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 
     internal fun notify(ctx: Context) {
@@ -165,8 +215,35 @@ object AppUpdate {
 
 class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        if (withContext(Dispatchers.IO) { AppUpdate.available(applicationContext) } != null) AppUpdate.notify(applicationContext)
+        withContext(Dispatchers.IO) { runCatching { AppUpdate.autoUpdate(applicationContext) } }
         return Result.success()
+    }
+}
+
+/** Result of a self-update session. Success replaces the app (BootReceiver restarts the node on MY_PACKAGE_REPLACED). */
+class UpdateStatusReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        when (val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_SUCCESS -> AppUpdate.setStatus(ctx, "updated")
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {   // Android wants a tap after all: ask in a notification
+                AppUpdate.setStatus(ctx, "waiting for you to confirm")
+                @Suppress("DEPRECATION")
+                val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
+                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) return
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                nm.createNotificationChannel(NotificationChannel("hone_update", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+                val pi = PendingIntent.getActivity(ctx, 7102, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                nm.notify(7101, NotificationCompat.Builder(ctx, "hone_update")
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("HONE update ready").setContentText("Tap to install it.")
+                    .setContentIntent(pi).setAutoCancel(true).build())
+            }
+            else -> AppUpdate.setStatus(ctx, "update failed ($st): " +
+                (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown").take(120))
+        }
     }
 }
 
@@ -198,7 +275,10 @@ fun UpdateBanner() {
                         runCatching { AppUpdate.download(ctx, i) { got, total -> if (total > 0) status = "Downloading ${got * 100 / total}%" } }
                     }
                     busy = false
-                    r.onSuccess { status = "Verified, opening installer"; AppUpdate.install(ctx, it) }
+                    r.onSuccess {
+                        if (AppUpdate.installSilently(ctx, it)) status = "Verified, installing (HONE restarts)"
+                        else { status = "Verified, opening installer"; AppUpdate.install(ctx, it) }
+                    }
                         .onFailure { status = "Update failed: ${it.message}" }
                 }
             }) { Text("Install") }

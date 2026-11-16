@@ -12,6 +12,8 @@
         android:protectionLevel="dangerous" />
     <!-- In-app updates: hand a verified APK to the system installer (user confirms). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: HONE updates itself without a tap when the new APK is signed with the same key. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- BLE: hear HONE device announces (e.g. the Flipper). Not used for location. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -124,6 +126,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Result of a self-update session (PackageInstaller). -->
+        <receiver
+            android:name=".update.UpdateStatusReceiver"
+            android:exported="false" />
 
         <!-- UTC quarter-hour boundary: rotate rid + advertising set, close the window. -->
         <receiver
