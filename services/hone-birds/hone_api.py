@@ -45,6 +45,7 @@ ROUTES = {
         ("/birds/sightings", "/api/birds/sightings", "feed"), ("/birds/map", "/api/birds/map", "feed"),
         ("/insects/area", "/api/birds/insects/area", "index"), ("/insects/health", "/api/birds/insects/health", "lookup"),
         ("/insects/reports/*", "/api/birds/insects/reports/", "lookup"),
+        ("/coverage/map", "/api/coverage/map", "feed"), ("/flipper/map", "/api/flipper/map", "feed"),
     ],
     "POST": [
         ("/birds/sightings/mine", "/api/birds/sightings/mine", "lookup"),
@@ -223,8 +224,9 @@ def admin_revoke(b):
     return {"ok": True, "revoked": n}
 
 
-def admin_credit(b):
-    partner, hunits = str(b.get("partner", "")), int(b.get("hunits", 0))
+def credit(partner, hunits, note):
+    """Add hunits to a partner's balance and record it. Returns the new balance."""
+    hunits = int(hunits)
     if hunits <= 0:
         raise ValueError("hunits must be positive")
     with _lock:
@@ -233,6 +235,34 @@ def admin_credit(b):
         _db.execute("UPDATE api_partners SET balance=balance+? WHERE partner=?", (hunits, partner))
         bal = _db.execute("SELECT balance FROM api_partners WHERE partner=?", (partner,)).fetchone()[0]
         _db.execute("INSERT INTO api_ledger(partner,t,kind,hunits,balance_after,note) VALUES(?,?,?,?,?,?)",
-                    (partner, int(time.time()), "credit", hunits, bal, str(b.get("note", ""))[:200]))
+                    (partner, int(time.time()), "credit", hunits, bal, str(note)[:200]))
         _db.commit()
-    return {"ok": True, "partner": partner, "balance_hunits": bal}
+    return bal
+
+
+def set_plan(partner, plan, only_from=None):
+    with _lock:
+        if only_from:
+            _db.execute("UPDATE api_partners SET plan=? WHERE partner=? AND plan=?", (plan, partner, only_from))
+        else:
+            _db.execute("UPDATE api_partners SET plan=? WHERE partner=?", (plan, partner))
+        _db.commit()
+
+
+def admin_credit(b):
+    partner = str(b.get("partner", ""))
+    return {"ok": True, "partner": partner, "balance_hunits": credit(partner, b.get("hunits", 0), b.get("note", ""))}
+
+
+def ledger(partner, limit=50):
+    with _lock:
+        rows = _db.execute("SELECT t, kind, hunits, balance_after, note FROM api_ledger WHERE partner=? ORDER BY id DESC LIMIT ?",
+                           (partner, limit)).fetchall()
+    return [{"t": r[0], "kind": r[1], "hunits": r[2], "balance_after": r[3], "note": r[4]} for r in rows]
+
+
+def keys(partner):
+    with _lock:
+        rows = _db.execute("SELECT prefix, label, created, last_used, revoked FROM api_keys WHERE partner=? ORDER BY created",
+                           (partner,)).fetchall()
+    return [{"prefix": r[0], "label": r[1], "created": r[2], "last_used": r[3], "revoked": bool(r[4])} for r in rows]

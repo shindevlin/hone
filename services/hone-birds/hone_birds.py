@@ -339,6 +339,10 @@ import hone_game as game  # noqa: E402  game-facing reads: country ranges, count
 game.init(db, lock, gbif, gbif_name, GBIF_GROUPS, hard.GROUPS)
 import hone_api as api  # noqa: E402  HONE data API v1: partner keys, plans, metering, billing
 api.init(db, lock)
+import hone_pay as pay  # noqa: E402  data API payments: invoices, providers, webhooks
+pay.init(db, lock, api.credit, api.set_plan)
+import hone_console as console  # noqa: E402  buyer dashboard backend
+console.init(db, lock, api, pay)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -774,6 +778,8 @@ class H(BaseHTTPRequestHandler):
         sub = api.strip(u.path)
         if method == "GET" and sub in ("", "/"):
             self._send(200, api.index()); return True
+        if sub.startswith("/console/") or sub.startswith("/billing/webhook/"):
+            self._console(method, sub); return True
         try:
             ctx = api.authenticate(self.headers)
             if method == "GET" and sub == "/usage":
@@ -787,6 +793,48 @@ class H(BaseHTTPRequestHandler):
         self.path = r[0] + (("?" + u.query) if u.query else "")
         self._api = (ctx, r[1])
         return False
+
+    def _console(self, method, sub):
+        """Buyer console and payment webhooks (hone_console.py, hone_pay.py)."""
+        try:
+            raw = b""
+            if method == "POST":
+                n = int(self.headers.get("Content-Length", 0))
+                if n > 65536:
+                    return self._send(413, {"error": "body size"})
+                raw = self.rfile.read(n) if n > 0 else b""
+            if method == "POST" and sub.startswith("/billing/webhook/"):
+                return self._send(200, pay.webhook(sub.rsplit("/", 1)[1], raw, self.headers))
+            body = json.loads(raw) if raw else {}
+            if method == "POST" and sub == "/console/login":
+                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                if limited("console:" + ip, 30, 3600):
+                    return self._send(429, {"error": "slow down"})
+                return self._send(200, console.login(body))
+            h = console.auth(self.headers)
+            if method == "POST" and sub == "/console/logout":
+                return self._send(200, console.logout(self.headers))
+            if method == "GET" and sub == "/console/me":
+                return self._send(200, console.me(h))
+            if method == "POST" and sub == "/console/partners":
+                return self._send(200, console.create_partner(h, body))
+            m = re.fullmatch(r"/console/partners/([a-z0-9-]{2,32})(/keys|/keys/revoke|/topup)?", sub)
+            if m:
+                p, act = m.groups()
+                if method == "GET" and act is None:
+                    return self._send(200, console.partner_view(h, p))
+                fn = {"/keys": console.new_key, "/keys/revoke": console.revoke_key, "/topup": console.topup}.get(act)
+                if method == "POST" and fn:
+                    return self._send(200, fn(h, p, body))
+            return self._send(404, {"error": "not found"})
+        except accounts.AuthError as e:
+            return self._send(401, {"error": str(e)})
+        except PermissionError as e:
+            return self._send(401, {"error": str(e)})
+        except LookupError as e:
+            return self._send(404, {"error": str(e)})
+        except Exception as e:
+            return self._send(400, {"error": str(e)[:200]})
 
     def _send(self, code, obj=None, raw=None, ctype="application/json"):
         ctx = getattr(self, "_api", None)
@@ -865,7 +913,10 @@ class H(BaseHTTPRequestHandler):
                 if not token or not hmac.compare_digest(self.headers.get("X-Hone-Admin", ""), token):
                     return self._send(403, {"error": "forbidden"})
                 fn = {"partners": api.admin_partner, "keys": api.admin_key, "keys/revoke": api.admin_revoke,
-                      "credit": api.admin_credit}.get(path[len("/api/birds/admin/api/"):])
+                      "credit": api.admin_credit, "members": console.admin_member,
+                      "invoices/paid": lambda b: pay.mark_paid(str(b.get("invoice")), b.get("ref", ""), "admin"),
+                      "invoices/void": lambda b: pay.void(str(b.get("invoice")), "admin"),
+                      }.get(path[len("/api/birds/admin/api/"):])
                 if not fn:
                     return self._send(404, {"error": "not found"})
                 return self._send(200, fn(body))
