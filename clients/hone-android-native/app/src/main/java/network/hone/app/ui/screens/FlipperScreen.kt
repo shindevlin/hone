@@ -113,7 +113,7 @@ fun FlipperDevicesCard(onOpen: () -> Unit, showEmpty: Boolean = true, title: Str
 
 /** What the Flipper is seeing, in plain English. Counts and scrambled ids only. */
 @Composable
-fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}) {
+fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}, onWifi: () -> Unit = {}) {
     val ctx = LocalContext.current
     val live by HoneAnnounceScanner.devices.collectAsStateWithLifecycle()
     val cov by SightingsEngine.live.collectAsStateWithLifecycle()
@@ -155,6 +155,9 @@ fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}) {
             "counts through your phone, never what it heard. Here is what it noticed and why that helps.")
         OutlinedButton(onFirmware, modifier = Modifier.fillMaxWidth()) {
             Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_open))
+        }
+        OutlinedButton(onWifi, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Wifi, null); Spacer(Modifier.width(8.dp)); Text("Wi-Fi networks")
         }
         if (f == null) {
             HoneBox { Dim("No Flipper heard yet. Turn on Bluetooth and bring a HONE Flipper close to this phone.") }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import network.hone.app.fw.BleFlipper
 import network.hone.app.fw.FlipperTransport
@@ -140,6 +141,8 @@ object FlipperSync {
             DeviceSync.cancel(ctx, "flipper-${d.deviceId}")
         }
         if (!d.historyMismatch) pushSoon(ctx, d.deviceId, PERIOD_MS)
+        // this phone's hotspot reaches every Flipper of the owner, new ones too (HotspotStore)
+        HotspotStore.maybeSend(ctx, d)
     }
 
     /** A relayed 'HS' commit was accepted: the Flipper waits for this head before its next commit. */
@@ -213,16 +216,21 @@ object FlipperSync {
         if (!on && !syncOn && !reanchor) return "chain does not enforce device heads yet: nothing to send"
         val flags = (if (on) F_ON else 0) or (if (reanchor) F_REANCHOR else 0)
         val bytes = headFile(flags, unhex(devId), entries)
-        val t = connect(ctx, devId) ?: return "no link to the Flipper (plug in USB or pair over Bluetooth)"
-        return try {
-            val ok = withTimeout(30_000) { RpcSession(t).writeFile(IN_PATH, bytes) { } }
-            if (ok) "sent ${entries.size} head(s), flags $flags" else "the Flipper refused the write"
-        } catch (e: Exception) {
-            "write failed: ${e.message ?: e.javaClass.simpleName}"
-        } finally { runCatching { t.close() } }
+        return linkLock.withLock {
+            val t = connect(ctx, devId) ?: return@withLock "no link to the Flipper (plug in USB or pair over Bluetooth)"
+            try {
+                val ok = withTimeout(30_000) { RpcSession(t).writeFile(IN_PATH, bytes) { } }
+                if (ok) "sent ${entries.size} head(s), flags $flags" else "the Flipper refused the write"
+            } catch (e: Exception) {
+                "write failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally { runCatching { t.close() } }
+        }
     }
 
-    private suspend fun connect(ctx: Context, devId: String): FlipperTransport? = runCatching {
+    /** One RPC link to a Flipper at a time (heads, Wi-Fi networks). */
+    val linkLock = kotlinx.coroutines.sync.Mutex()
+
+    internal suspend fun connect(ctx: Context, devId: String): FlipperTransport? = runCatching {
         val usb = ctx.getSystemService(UsbManager::class.java)
         UsbFlipper.find(ctx)?.let { d -> if (usb?.hasPermission(d) == true) return@runCatching UsbFlipper.open(ctx, d) }
         val bonded = BleFlipper.bonded(ctx)

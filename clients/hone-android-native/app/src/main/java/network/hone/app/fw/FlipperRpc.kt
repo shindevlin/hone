@@ -30,6 +30,10 @@ object Rpc {
     fun write(id: Long, path: String, chunk: ByteArray, hasNext: Boolean) =
         main(id, 11, Pb.W().str(1, path).msg(2, Pb.W().bytes(4, chunk)), hasNext)
     fun update(id: Long, manifestPath: String) = main(id, 41, Pb.W().str(1, manifestPath))
+    /** storage_read_request = 9 (ReadRequest{path=1}); answers storage_read_response = 10 (ReadResponse{file=1{data=4}}), chunked. */
+    fun read(id: Long, path: String) = main(id, 9, Pb.W().str(1, path))
+    /** storage_delete_request = 12 (DeleteRequest{path=1, recursive=2}). */
+    fun delete(id: Long, path: String) = main(id, 12, Pb.W().str(1, path))
     /** RebootRequest mode UPDATE = 2. */
     fun rebootToUpdate(id: Long) = main(id, 31, Pb.W().u(1, 2))
 
@@ -109,6 +113,21 @@ class RpcSession(private val t: FlipperTransport) {
         }
         while (true) { val r = recv(60_000); if (r.id == id) return r.status == Rpc.OK }
     }
+
+    /** Reads a whole file; null if it does not exist or the Flipper refused. */
+    suspend fun readFile(path: String): ByteArray? {
+        val rs = call({ Rpc.read(it, path) }, 20_000)
+        if (rs.any { it.status != Rpc.OK }) return null
+        var out = ByteArray(0)
+        for (r in rs) {
+            val file = Pb.read(r.body ?: continue)[1]?.first() as? ByteArray ?: continue
+            (Pb.read(file)[4]?.first() as? ByteArray)?.let { out += it }
+        }
+        return out
+    }
+
+    /** Deletes a file; true if it is gone (or was never there). */
+    suspend fun delete(path: String): Boolean = call({ Rpc.delete(it, path) }).last().status.let { it == Rpc.OK || it == 7L } // 7 = ERROR_STORAGE_NOT_EXIST
 
     /** SystemUpdateRequest; returns the UpdateResultCode (0 = OK). */
     suspend fun update(manifestPath: String): Long = call({ Rpc.update(it, manifestPath) }).last().let { r ->
