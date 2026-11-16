@@ -337,6 +337,8 @@ import hone_insects as insects  # noqa: E402  Night Guard insect reports: Hone's
 insects.init(db, lock, verify)
 import hone_game as game  # noqa: E402  game-facing reads: country ranges, counts, my sightings
 game.init(db, lock, gbif, gbif_name, GBIF_GROUPS, hard.GROUPS)
+import hone_api as api  # noqa: E402  HONE data API v1: partner keys, plans, metering, billing
+api.init(db, lock)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -762,7 +764,38 @@ def public_sighting(r):
 class H(BaseHTTPRequestHandler):
     server_version = "hone-birds/1"
 
+    def _v1(self, method):
+        """HONE data API v1: authenticate the partner key, admit, and map /api/v1/... onto the internal route.
+        Returns True when a response was already sent."""
+        self._api = None
+        u = urlparse(self.path)
+        if not api.is_v1(u.path):
+            return False
+        sub = api.strip(u.path)
+        if method == "GET" and sub in ("", "/"):
+            self._send(200, api.index()); return True
+        try:
+            ctx = api.authenticate(self.headers)
+            if method == "GET" and sub == "/usage":
+                self._send(200, api.usage(ctx)); return True
+            r = api.route(method, u.path)
+            if not r:
+                self._send(404, {"error": "no such v1 route", "see": "GET /api/v1"}); return True
+            api.admit(ctx, r[1])
+        except api.ApiError as e:
+            self._send(e.code, {"error": str(e)}); return True
+        self.path = r[0] + (("?" + u.query) if u.query else "")
+        self._api = (ctx, r[1])
+        return False
+
     def _send(self, code, obj=None, raw=None, ctype="application/json"):
+        ctx = getattr(self, "_api", None)
+        if ctx and code < 300:
+            try:
+                api.meter(*ctx)
+            except Exception as e:  # metering must never break a response
+                sys.stderr.write("api meter: %s\n" % str(e)[:120])
+        self._api = None
         data = raw if raw is not None else json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -777,10 +810,12 @@ class H(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (self.command, self.path.split("?")[0]))
 
     def do_POST(self):
+        if self._v1("POST"):
+            return
         if urlparse(self.path).path == "/api/birds/voicecheck":
             return self._voicecheck()
         ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
-        if limited(ip):
+        if not self._api and limited(ip):
             return self._send(429, {"error": "slow down"})
         n = int(self.headers.get("Content-Length", 0))
         if n <= 0 or n > MAX_BODY:
@@ -825,6 +860,15 @@ class H(BaseHTTPRequestHandler):
                                    (str(body.get("sid", ""))[:96], hard.HELD_REVIEW)).rowcount
                     db.commit()
                 return self._send(200, {"ok": True, "released": n})
+            if path.startswith("/api/birds/admin/api/"):
+                token = os.environ.get("HONE_BIRDS_ADMIN_TOKEN", "")
+                if not token or not hmac.compare_digest(self.headers.get("X-Hone-Admin", ""), token):
+                    return self._send(403, {"error": "forbidden"})
+                fn = {"partners": api.admin_partner, "keys": api.admin_key, "keys/revoke": api.admin_revoke,
+                      "credit": api.admin_credit}.get(path[len("/api/birds/admin/api/"):])
+                if not fn:
+                    return self._send(404, {"error": "not found"})
+                return self._send(200, fn(body))
             if path == "/api/birds/admin/posting-keys":
                 # Refreshed by the n8n workflow "HONE: birds posting-key refresh" on grouchly.
                 token = os.environ.get("HONE_BIRDS_ADMIN_TOKEN", "")
@@ -908,6 +952,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, {"error": str(e)[:200]})
 
     def do_GET(self):
+        if self._v1("GET"):
+            return
         u = urlparse(self.path)
         a = {k: v[0] for k, v in parse_qs(u.query).items()}
         path = u.path
