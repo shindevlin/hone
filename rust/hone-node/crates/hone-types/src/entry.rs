@@ -133,6 +133,18 @@ pub struct OwnerAuth {
     pub corroborant_sig: Option<String>,
 }
 
+/// One relay hop of a RELAY_CREDIT (gated RELAY_CREDIT_EPOCH / RELAY_STORAGE_EPOCH).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelayHop {
+    pub account: AccountId,
+    /// Paid storage only: bytes this hop held in paid capacity (0 = free buffer).
+    #[serde(default)]
+    pub held_bytes: u64,
+    /// Paid storage only: epochs this hop held them.
+    #[serde(default)]
+    pub held_epochs: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LedgerEntry {
@@ -1068,6 +1080,15 @@ pub enum LedgerEntry {
         /// Optional gateway that relayed this sensor's data (earns 40% of reward).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gateway_account: Option<String>,
+    },
+    /// Relay credit (gated RELAY_CREDIT_EPOCH): the relay that delivered an accepted record
+    /// to the chain names the hops that carried it, itself last. Signed by that relay.
+    RelayCredit {
+        /// hone-record record hash of the accepted SensorDataCommit.
+        record_hash: String,
+        hops: Vec<RelayHop>,
+        epoch: Epoch,
+        signed_by: AccountId,
     },
 
     /// System entry: split a sensor reward between the sensor node (60%) and
@@ -3055,6 +3076,7 @@ impl LedgerEntry {
             Self::SensorKeyRegister { epoch, .. } => *epoch,
             Self::SensorVouch { epoch, .. } => *epoch,
             Self::SensorDataCommit { epoch, .. } => *epoch,
+            Self::RelayCredit { epoch, .. } => *epoch,
             Self::DeviceKeyRegister { epoch, .. } => *epoch,
             Self::DeviceYieldStake { epoch, .. } => *epoch,
             Self::DeviceYieldUnstake { epoch, .. } => *epoch,
@@ -3283,6 +3305,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::NodeRoleUnstake { .. }
         | LedgerEntry::Mine { .. }
         | LedgerEntry::SensorDataCommit { .. }
+        | LedgerEntry::RelayCredit { .. }
         | LedgerEntry::CoverageReport { .. }
         | LedgerEntry::SensorSummary { .. }
         | LedgerEntry::SensorSeatRegister { .. }

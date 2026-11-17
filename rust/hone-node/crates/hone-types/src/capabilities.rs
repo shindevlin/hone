@@ -139,7 +139,7 @@ pub fn required_capability(entry: &LedgerEntry) -> Capability {
         // ── Service: liveness, heartbeats, proofs, data commits ──────────────
         E::MempoolHeartbeat { .. } | E::GatewayHeartbeat { .. } | E::StorageHeartbeat { .. }
         | E::ServiceHeartbeat { .. } | E::LinkGitServeHeartbeat { .. }
-        | E::SensorReading { .. } | E::SensorDataCommit { .. }
+        | E::SensorReading { .. } | E::SensorDataCommit { .. } | E::RelayCredit { .. }
         | E::HiveReplicaCommit { .. } | E::HiveReplicaVerify { .. }
         | E::RuntimeAttest { .. } | E::LivenessProof { .. } | E::EntropyWitness { .. }
         | E::HardwareClaim { .. } | E::PhoneStorageProof { .. } | E::BlobServeProof { .. }

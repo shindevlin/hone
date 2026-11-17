@@ -183,6 +183,13 @@ pub const NAME_NFT_MIGRATION_EPOCH: u64 = 352_000;
 pub const SENSOR_SEATS_EPOCH: u64 = 355_140; // Josh 2026-11-04 18:44 "turn on sponsorships"
 /// Bird names and cards (BIRD_OBSERVE / BIRD_NAME / BIRD_CARD_CLAIM / BIRD_CARD_SEND). Off.
 pub const BIRD_CARDS_EPOCH: u64 = u64::MAX;
+/// Relay credit (relay spec 2026-11-16 rule 5): the chain indexes accepted sensor records by
+/// record hash, and RELAY_CREDIT entries credit the hops that carried one (reputation `relay`
+/// domain). Off until Josh picks an epoch.
+pub const RELAY_CREDIT_EPOCH: u64 = u64::MAX;
+/// Paid relay storage (Josh 2026-11-16): storage-role holders earn record-bytes x time held,
+/// capped below the record's useful-data reward. Off until Josh picks an epoch.
+pub const RELAY_STORAGE_EPOCH: u64 = u64::MAX;
 /// Decide-by certified entry sets (setcert.rs). Off until rollout + Josh OK.
 pub const SET_CERT_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:08 local "ok, build it and turn it on"
 /// Scoped "agent" key role (Josh 2026-11-10 08:25): SET_AGENT_KEY / REVOKE_AGENT_KEY, and

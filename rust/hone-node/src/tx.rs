@@ -723,6 +723,14 @@ pub fn validate_and_apply(
             if signed_by != owner { bail!("SensorDataCommit: signed_by must equal owner"); }
             check_sensor_signature(chain, sensor_id, owner, entry, sig_hex)?;
             chain.apply_entry(entry)?;
+            // Relay index by record hash (no-op before RELAY_CREDIT_EPOCH).
+            crate::relay_credit::on_commit_accepted(chain, entry, sig_hex);
+        }
+        // Relay credit (gated RELAY_CREDIT_EPOCH): signed by the delivering relay.
+        LedgerEntry::RelayCredit { signed_by, .. } => {
+            crate::relay_credit::check(chain, entry)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
         }
         // StorageHeartbeat reward is attributed to `node_id` (storage_beat:… →
         // StorageReward). (Also gated by verify_storage_proof, but bind anyway.)
@@ -3158,24 +3166,9 @@ pub(crate) fn verify_against_pubkey(
     let sig_str = sig_hex
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow::anyhow!("signature required (device-signed sensor entry)"))?;
-    let pk_bytes = hex::decode(pubkey_hex)
-        .map_err(|_| anyhow::anyhow!("device pubkey is not valid hex"))?;
-    let pk_array: [u8; 32] = pk_bytes
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("device pubkey must be 32 bytes"))?;
-    let verifying_key = VerifyingKey::from_bytes(&pk_array)
-        .map_err(|e| anyhow::anyhow!("invalid device ed25519 public key: {}", e))?;
-    let sig_bytes = hex::decode(sig_str)
-        .map_err(|_| anyhow::anyhow!("signature is not valid hex"))?;
-    let sig_array: [u8; 64] = sig_bytes
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("signature must be 64 bytes"))?;
-    let signature = Signature::from_bytes(&sig_array);
+    // hone-record's verifier (same checks, same order, same error text).
     let message = canonical_signing_message(entry, &chain.chain_id)?;
-    verifying_key
-        .verify_strict(message.as_bytes(), &signature)
-        .map_err(|e| anyhow::anyhow!("device signature verification failed: {}", e))?;
-    Ok(())
+    hone_record::verify_hex(pubkey_hex, message.as_bytes(), sig_str).map_err(|e| anyhow::anyhow!("{}", e))
 }
 
 /// Authorize a sensor entry (`SensorReading` / `SensorDataCommit`) under the
@@ -3418,12 +3411,12 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "chain_id": chain_id, "type": "DEVICE_YIELD_UNSTAKE",
                 "device_serial": device_serial, "staker": staker, "amount": amount, "nonce": nonce,
             }),
+        // One message builder everywhere: hone-record (node, relays, app). Same bytes as the
+        // json! this replaced (locked: canonical_sensor_commit_format_is_locked and
+        // sensor_commit_message_matches_json_builder).
         LedgerEntry::SensorDataCommit { sensor_id, owner, batch_hash, reading_count, sensor_type, signed_by, .. } =>
-            serde_json::json!({
-                "chain_id": chain_id, "type": "SENSOR_DATA_COMMIT",
-                "sensor_id": sensor_id, "owner": owner, "batch_hash": batch_hash,
-                "reading_count": reading_count, "sensor_type": sensor_type, "signed_by": signed_by,
-            }),
+            return Ok(hone_record::sensor_commit_message(
+                chain_id, sensor_id, owner, batch_hash, *reading_count, sensor_type, signed_by)),
         LedgerEntry::StorageHeartbeat { node_id, bytes_proven, query_count, signed_by, .. } =>
             serde_json::json!({
                 "chain_id": chain_id, "type": "STORAGE_HEARTBEAT",
@@ -5391,4 +5384,234 @@ mod tests {
         assert!(crate::soulbound::get(&chain, "kyc1").unwrap().accepted);
     }
 
+}
+
+// ── hone-record on the node's commit path; relay gates (relay spec 2026-11-16) ──────────
+#[cfg(test)]
+mod relay_record_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use tempfile::TempDir;
+
+    /// Chain id "hone": the golden vectors are signed for the real chain.
+    fn chain_hone() -> (Chain, TempDir) {
+        let dir = tempfile::Builder::new().prefix("hone_relay_test_").tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path()).unwrap();
+        (Chain::new(store, "test-node".into(), "hone".into()), dir)
+    }
+
+    fn fund(chain: &Chain, account: &str) -> SigningKey {
+        chain.apply_entry(&LedgerEntry::AccountCreate {
+            account: account.into(), keys: Default::default(),
+            chain_proofs: vec![], epoch: 0, funded_by: None, machine_fingerprint: None,
+        }).ok();
+        let sk = SigningKey::from_bytes(&[account.bytes().next().unwrap(); 32]);
+        chain.apply_entry(&LedgerEntry::AccountUpdateKey {
+            account: account.into(), role: "posting".into(),
+            new_public_key: hex::encode(sk.verifying_key().to_bytes()), epoch: 0, signed_by: account.into(),
+        }).unwrap();
+        chain.apply_entry(&LedgerEntry::GenesisAlloc { account: account.into(), amount: 1_000_000_000_000, token: NATIVE_TOKEN.into() }).unwrap();
+        sk
+    }
+
+    fn sign(chain: &Chain, sk: &SigningKey, e: &LedgerEntry) -> String {
+        hex::encode(sk.sign(canonical_signing_message(e, &chain.chain_id).unwrap().as_bytes()).to_bytes())
+    }
+
+    fn enroll(chain: &Chain, sensor_id: &str, owner: &str, owner_sk: &SigningKey, pubkey_hex: &str) {
+        let e = LedgerEntry::SensorKeyRegister { sensor_id: sensor_id.into(), owner: owner.into(),
+            device_pubkey: pubkey_hex.into(), epoch: 0, signed_by: owner.into() };
+        let sig = sign(chain, owner_sk, &e);
+        validate_and_apply(chain, &e, Some(&sig)).expect("enroll");
+    }
+
+    fn commit_entry(c: &hone_record::Commit) -> LedgerEntry {
+        LedgerEntry::SensorDataCommit { sensor_id: c.sensor_id.clone(), owner: c.owner.clone(),
+            batch_hash: c.batch_hash.clone(), reading_count: c.reading_count, sensor_type: c.sensor_type.clone(),
+            epoch: 0, signed_by: c.owner.clone(), gateway_account: None }
+    }
+
+    /// The message builder moved to hone-record. Same bytes as the json! it replaced, for
+    /// every string serde_json escapes.
+    #[test]
+    fn sensor_commit_message_matches_json_builder() {
+        let strs = ["", "josh", "flipper-97be02c833a107d7-wifi", "a\"b", "back\\slash", "nl\nx\tq\r", "\u{0}\u{1}\u{1f}",
+            "é ü ñ 日本 🐦", "</script>", "\u{7f}\u{2028}"];
+        for (i, a) in strs.iter().enumerate() {
+            for b in strs.iter().take(4) {
+                let n = [0u64, 1, 42, u64::MAX][i % 4];
+                for cid in ["hone", "hone-testnet"] {
+                    let e = LedgerEntry::SensorDataCommit { sensor_id: a.to_string(), owner: b.to_string(), batch_hash: a.to_string(),
+                        reading_count: n, sensor_type: b.to_string(), epoch: 7, signed_by: a.to_string(), gateway_account: Some("gw".into()) };
+                    let want = serde_json::to_string(&serde_json::json!({
+                        "chain_id": cid, "type": "SENSOR_DATA_COMMIT",
+                        "sensor_id": a, "owner": b, "batch_hash": a,
+                        "reading_count": n, "sensor_type": b, "signed_by": a,
+                    })).unwrap();
+                    assert_eq!(canonical_signing_message(&e, cid).unwrap(), want);
+                }
+            }
+        }
+    }
+
+    fn vectors() -> Vec<serde_json::Value> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/flipper_frames.jsonl");
+        std::fs::read_to_string(&p).unwrap().lines().filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    /// Every commit vector through the node's real /api/sensor/commit validation (device key
+    /// enrolled on chain). Legacy commits: accept exactly as "expect" says. Seq'd commits: the
+    /// chain does not enforce device heads yet, so it rejects them (vector "node":
+    /// "needs-device-log"); this pins that until the heads gate opens.
+    #[test]
+    fn golden_vectors_through_the_node_commit_path() {
+        let (mut acc, mut rej) = (0, 0);
+        for v in vectors() {
+            if v["kind"] == "announce" { continue; }
+            let (chain, _d) = chain_hone();
+            let owner = v["owner"].as_str().unwrap();
+            let owner_sk = fund(&chain, owner);
+            let frame = hex::decode(v["frame_hex"].as_str().unwrap()).unwrap();
+            let pk: [u8; 32] = hex::decode(v["pubkey_hex"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let fc = hone_record::FrameCommit::parse(&frame).unwrap();
+            let c = fc.commit(owner);
+            enroll(&chain, &c.sensor_id, owner, &owner_sk, v["pubkey_hex"].as_str().unwrap());
+            let entry = commit_entry(&c);
+            let sig = hex::encode(fc.sig);
+            let node_ok = validate_and_apply(&chain, &entry, Some(&sig)).is_ok();
+            let want = match v["node"].as_str().unwrap() { "accept" => true, "reject" | "needs-device-log" => false, n => panic!("{n}") };
+            assert_eq!(node_ok, want, "{}", v["name"]);
+            // hone-record agrees with the node for every frame the chain takes as is.
+            if v["kind"] == "commit_c" {
+                let crate_ok = hone_record::Envelope::from_frame(&frame, Some(&pk), owner).and_then(|e| e.open()).is_ok();
+                assert_eq!(crate_ok, node_ok, "{}", v["name"]);
+            }
+            if node_ok { acc += 1 } else { rej += 1 }
+        }
+        assert!(acc >= 6 && rej >= 3, "accepted {acc} rejected {rej}");
+        eprintln!("node golden vectors: {acc} accepted, {rej} rejected as expected");
+    }
+
+    fn relay_state(chain: &Chain) -> Vec<String> {
+        chain.store.state_scan_prefix("").into_iter().map(|(k, _)| k)
+            .filter(|k| k.starts_with("relay_") || k.starts_with("rep_ev:")).collect()
+    }
+
+    fn all_state(chain: &Chain) -> std::collections::BTreeMap<String, Vec<u8>> {
+        chain.store.state_scan_prefix("").into_iter().collect()
+    }
+
+    /// One scenario: a device commits twice, then a relay files a credit.
+    fn scenario(gates: (u64, u64)) -> (std::collections::BTreeMap<String, Vec<u8>>, std::collections::BTreeMap<String, Vec<u8>>, Vec<bool>) {
+        crate::relay_credit::TEST_GATE.with(|g| g.set(gates));
+        let (chain, _d) = chain_hone();
+        let josh = fund(&chain, "josh");
+        let relay = fund(&chain, "relayer");
+        let dev = SigningKey::from_bytes(&[b'D'; 32]);
+        enroll(&chain, "pi-temp", "josh", &josh, &hex::encode(dev.verifying_key().to_bytes()));
+        let mut ok = vec![];
+        let mut hashes = vec![];
+        for n in 0..2u64 {
+            let c = hone_record::Commit { sensor_id: "pi-temp".into(), owner: "josh".into(), batch_hash: format!("{n:064x}"),
+                reading_count: 1, sensor_type: "sampled".into(), seq: None, prev_head: None };
+            let e = commit_entry(&c);
+            let sig = sign(&chain, &dev, &e);
+            hashes.push(hone_record::commit_record_hash(&c.message("hone"), &sig).unwrap());
+            ok.push(validate_and_apply(&chain, &e, Some(&sig)).is_ok());
+        }
+        let after_commits = all_state(&chain);
+        let credit = |h: &str| LedgerEntry::RelayCredit { record_hash: h.into(), epoch: 0, signed_by: "relayer".into(),
+            hops: vec![hone_types::RelayHop { account: "nebra".into(), held_bytes: 0, held_epochs: 0 },
+                       hone_types::RelayHop { account: "relayer".into(), held_bytes: 0, held_epochs: 0 }] };
+        for h in [&hashes[0], &hashes[0], &"00".repeat(32)] {
+            let e = credit(h);
+            let sig = sign(&chain, &relay, &e);
+            ok.push(validate_and_apply(&chain, &e, Some(&sig)).is_ok());
+        }
+        // replay path (no tx.rs) holds the gate too
+        ok.push(chain.apply_entry(&credit(&hashes[1])).is_ok());
+        let st = all_state(&chain);
+        crate::relay_credit::TEST_GATE.with(|g| g.set((u64::MAX, u64::MAX)));
+        (after_commits, st, ok)
+    }
+
+    /// Gates off (the production value): no relay index, no credit, no evidence; RELAY_CREDIT
+    /// is refused everywhere, and the state is exactly the gate-on state minus the relay keys.
+    #[test]
+    fn relay_gates_off_state_is_byte_identical() {
+        assert_eq!(hone_types::RELAY_CREDIT_EPOCH, u64::MAX);
+        assert_eq!(hone_types::RELAY_STORAGE_EPOCH, u64::MAX);
+        let (off, off_end, ok_off) = scenario((u64::MAX, u64::MAX));
+        assert_eq!(ok_off, vec![true, true, false, false, false, false]);
+        assert!(off_end.keys().all(|k| !k.starts_with("relay_") && !k.starts_with("rep_ev:")), "gate off wrote relay state");
+        assert_eq!(off_end, off, "gate off: refused relay credits changed nothing");
+
+        let (on_commits, on, ok_on) = scenario((0, 0));
+        // commits; first credit ok; same record again refused; unknown record refused; replay ok
+        assert_eq!(ok_on, vec![true, true, true, false, false, true]);
+        let relay_keys: Vec<&String> = on.keys().filter(|k| k.starts_with("relay_") || k.starts_with("rep_ev:")).collect();
+        assert!(!relay_keys.is_empty());
+        // The same commits with the gate on: the only difference is the relay index.
+        let stripped: std::collections::BTreeMap<_, _> = on_commits.iter()
+            .filter(|(k, _)| !k.starts_with("relay_") && !k.starts_with("rep_ev:"))
+            .map(|(k, v)| (k.clone(), v.clone())).collect();
+        assert_eq!(stripped, off, "relay hooks touched non-relay state");
+        let ev = |k: &str| on.get(k).map(|b| u64::from_le_bytes(b.as_slice().try_into().unwrap())).unwrap_or(0);
+        assert_eq!(ev("rep_ev:relayer:relay"), 2 * 500, "deliverer: half a unit per credited record (2 credited)");
+        assert_eq!(ev("rep_ev:nebra:relay"), 2 * 500, "earlier hop: the other half (validated credit + replayed credit)");
+        let _ = relay_state;
+    }
+
+    /// Paid storage end to end (both gates on): storage holders are paid record-bytes x time,
+    /// the owner pays the long hold, everything stays under the cap, and a useless record pays
+    /// carriers nothing from the pool.
+    #[test]
+    fn settle_pays_storage_holders_under_the_cap() {
+        crate::relay_credit::TEST_GATE.with(|g| g.set((0, 0)));
+        let (chain, _d) = chain_hone();
+        let josh = fund(&chain, "josh");
+        let relay = fund(&chain, "relayer");
+        for a in ["nebra", "relayer"] {
+            chain.store.state_set(&format!("role_stake:storage:{a}:josh"), br#"{"amount":1}"#).unwrap();
+            chain.store.state_set(&format!("storage_beat:0:{a}"), br#"{"proof_valid":true}"#).unwrap();
+        }
+        let dev = SigningKey::from_bytes(&[b'D'; 32]);
+        enroll(&chain, "pi-temp", "josh", &josh, &hex::encode(dev.verifying_key().to_bytes()));
+        let mut hashes = vec![];
+        for n in 0..2u64 {
+            let c = hone_record::Commit { sensor_id: "pi-temp".into(), owner: "josh".into(), batch_hash: format!("{n:064x}"),
+                reading_count: 1, sensor_type: "sampled".into(), seq: None, prev_head: None };
+            let e = commit_entry(&c);
+            let sig = sign(&chain, &dev, &e);
+            validate_and_apply(&chain, &e, Some(&sig)).unwrap();
+            let h = hone_record::commit_record_hash(&c.message("hone"), &sig).unwrap();
+            let cr = LedgerEntry::RelayCredit { record_hash: h.clone(), epoch: 0, signed_by: "relayer".into(), hops: vec![
+                hone_types::RelayHop { account: "nebra".into(), held_bytes: 171, held_epochs: 100 },
+                hone_types::RelayHop { account: "relayer".into(), held_bytes: 171, held_epochs: 3_000 }] };
+            let sig = sign(&chain, &relay, &cr);
+            validate_and_apply(&chain, &cr, Some(&sig)).unwrap();
+            hashes.push(h);
+        }
+        let bal = |a: &str| chain.store.get_balance(a, NATIVE_TOKEN);
+        let (j0, n0, r0) = (bal("josh"), bal("nebra"), bal("relayer"));
+        let reward = 100_000;
+        let p = crate::relay_credit::settle(&chain, &hashes[0], "josh", reward, 1).unwrap().unwrap();
+        assert!(p.carriers_total() <= reward * crate::relay_credit::RELAY_COST_RATIO_BPS / 10_000);
+        assert!(p.pays[0].pool > 0, "normal hold: pool pays");
+        assert_eq!(p.pays[0].owner, 0);
+        assert!(p.owner_charge > 0, "long hold: owner pays");
+        assert_eq!(bal("nebra") - n0, p.pays[0].pool + p.pays[0].owner);
+        assert_eq!(bal("relayer") - r0, p.pays[1].pool + p.pays[1].owner);
+        assert_eq!(j0 - bal("josh"), p.owner_charge);
+        assert!(crate::relay_credit::settle(&chain, &hashes[0], "josh", reward, 1).unwrap().is_none(), "settles once");
+        // a useless record: nothing from the pool
+        let n1 = bal("nebra");
+        let p = crate::relay_credit::settle(&chain, &hashes[1], "josh", 0, 1).unwrap().unwrap();
+        assert_eq!(p.carriers_total(), 0);
+        assert_eq!(bal("nebra"), n1);
+        // no stake, no pay
+        assert!(!crate::relay_credit::storage_holder(&chain, "josh", 0, 10));
+        crate::relay_credit::TEST_GATE.with(|g| g.set((u64::MAX, u64::MAX)));
+    }
 }

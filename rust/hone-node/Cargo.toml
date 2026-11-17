@@ -11,6 +11,9 @@ path = "src/main.rs"
 
 [dependencies]
 hone-types = { path = "crates/hone-types" }
+hone-record = { path = "../hone-record" }
+# LAN discovery: advertise the API as _hone._tcp (relay spec rule 7). Pure Rust.
+mdns-sd = "0.13"
 hone-contract-runtime = { path = "../hone-contract-runtime" }
 wasmtime = { version = "23" }
 # Async

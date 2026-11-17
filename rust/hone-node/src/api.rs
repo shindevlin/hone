@@ -126,6 +126,7 @@ async fn rate_limit_middleware(
 
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .merge(crate::relay::routes())
         // ── GET endpoints ────────────────────────────────────────────────
         .route("/api/accounts", get(get_all_accounts))
         .route("/api/balance/:account", get(get_balance))
@@ -4436,24 +4437,24 @@ struct SensorRegisterBody {
 }
 
 #[derive(Debug, Deserialize)]
-struct SensorCommitBody {
-    sensor_id: String,
-    owner: String,
+pub(crate) struct SensorCommitBody {
+    pub(crate) sensor_id: String,
+    pub(crate) owner: String,
     /// SHA-256 hex of the batch JSON stored off-chain.
-    batch_hash: String,
-    reading_count: u64,
+    pub(crate) batch_hash: String,
+    pub(crate) reading_count: u64,
     /// "continuous" | "event" | "sampled" | "pulse"
-    sensor_type: String,
+    pub(crate) sensor_type: String,
     /// Representative numeric value for cross-validation consensus.
     /// Stored in CF_META only; not part of the ledger entry.
     #[serde(default)]
-    value: Option<f64>,
+    pub(crate) value: Option<f64>,
     #[serde(default)]
-    signature: String,
+    pub(crate) signature: String,
     /// Account that relayed this commit (e.g. the phone that heard a Flipper over BLE).
     /// Not signed by the device; it only routes the gateway share of the reward.
     #[serde(default)]
-    gateway_account: Option<String>,
+    pub(crate) gateway_account: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4525,17 +4526,30 @@ async fn post_sensor_commit(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(body): Json<SensorCommitBody>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let epoch = s.chain.current_epoch();
+    let raw_ip = submitter_ip(&headers, &addr);
+    sensor_commit_inner(&s, &raw_ip, body)
+}
 
-    // ── Phase 1: Extract submitter /24 network prefix ─────────────────────────
-    let raw_ip = headers
+/// The submitter's IP: x-real-ip, then the first x-forwarded-for, then the socket peer.
+pub(crate) fn submitter_ip(headers: &HeaderMap, addr: &SocketAddr) -> String {
+    headers
         .get("x-real-ip")
         .or_else(|| headers.get("x-forwarded-for"))
         .and_then(|v| v.to_str().ok())
         .map(|s| s.split(',').next().unwrap_or(s).trim().to_owned())
-        .unwrap_or_else(|| addr.ip().to_string());
+        .unwrap_or_else(|| addr.ip().to_string())
+}
 
-    let submitter_net = ip_to_net_prefix(&raw_ip);
+/// The /api/sensor/commit pipeline, shared with relay deliveries (relay.rs).
+pub(crate) fn sensor_commit_inner(
+    s: &AppState,
+    raw_ip: &str,
+    body: SensorCommitBody,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let epoch = s.chain.current_epoch();
+
+    // ── Phase 1: Extract submitter /24 network prefix ─────────────────────────
+    let submitter_net = ip_to_net_prefix(raw_ip);
     let net_key = format!("sensor_net:{}:{}", body.sensor_id, epoch);
 
     // Load existing net entries for this sensor+epoch.
@@ -4575,7 +4589,7 @@ async fn post_sensor_commit(
         gateway_account: body.gateway_account.clone().filter(|g| !g.is_empty()),
     };
     let sig = non_empty(&body.signature);
-    let result = apply_and_broadcast(&s, entry, sig);
+    let result = apply_and_broadcast(s, entry, sig);
     if result.0["accepted"].as_bool() != Some(true) {
         // Authentication or admission failed. Never let rejected input alter
         // cross-validation, diversity, strike, or reward-driving side state.
@@ -4603,7 +4617,7 @@ async fn post_sensor_commit(
     );
 
     // ── Phase 2: 2-of-N consensus ─────────────────────────────────────────────
-    let status = sensor_cross_validate(&s, &body.sensor_id, epoch, &body.owner);
+    let status = sensor_cross_validate(s, &body.sensor_id, epoch, &body.owner);
 
     // ── Phase 3: strike tracking ──────────────────────────────────────────────
     let strikes_key = format!("sensor_strikes:{}", body.sensor_id);

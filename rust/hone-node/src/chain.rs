@@ -1829,6 +1829,7 @@ impl Chain {
                         "tier": tier.unwrap_or(1),
                     })).unwrap_or_default());
             }
+            LedgerEntry::RelayCredit { .. } => crate::relay_credit::apply(self, entry)?,
             LedgerEntry::HiveReplicaCommit { node_id, epoch, .. } => {
                 self.touch_alive(node_id, *epoch);
                 self.ensure_account(node_id, *epoch)?;

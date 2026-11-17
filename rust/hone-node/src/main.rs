@@ -78,6 +78,8 @@ mod net;
 mod sim;
 mod store;
 mod tx;
+mod relay;
+mod relay_credit;
 mod utils;
 mod wallet;
 mod scientific;
@@ -2345,6 +2347,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         i2p_handle,
         lorawan_handle,
     };
+    relay::spawn(app_state.clone(), cfg.api_port);
     api::serve(app_state, cfg.api_port).await?;
 
     Ok(())
