@@ -39,7 +39,8 @@ PREFIXES = ("/api/v1", "/api/birds/v1")
 PARTNER = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
 ROUTES = {
     "GET": [
-        ("/birds/range", "/api/birds/range", "lookup"), ("/birds/species/*", "/api/birds/species/", "lookup"),
+        ("/birds/range", "/api/birds/range", "lookup"), ("/birds/protected", "/api/birds/protected", "lookup"),
+        ("/birds/species/*", "/api/birds/species/", "lookup"),
         ("/birds/species", "/api/birds/species", "lookup"), ("/birds/catch_prior", "/api/birds/catch_prior", "lookup"),
         ("/birds/occupancy/map", "/api/birds/occupancy/map", "feed"),
         ("/birds/occupancy/changes", "/api/birds/occupancy/changes", "feed"),

@@ -351,6 +351,7 @@ import hone_console as console  # noqa: E402  buyer dashboard backend
 console.init(db, lock, api, pay)
 import hone_provider as provider  # noqa: E402  live snapshot, provider view, friends
 provider.init(db, lock, web._scope, accounts.NODE)
+import hone_protected as protected  # noqa: E402  protected birds by country (Birderlands N7)
 import hone_recordings as recordings  # noqa: E402  Library recordings intake (Birderlands N5)
 recordings.init(db, lock, DATA, devices.verify_env, lambda cell, latin: in_range(cell, latin), voicecheck.check_clip)
 hard.migrate(db, sqlite3)
@@ -1312,6 +1313,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, devices.get_coverage_map(a))
             if path == "/api/flipper/map":
                 return self._send(200, devices.get_frames_map(a))
+            if path == "/api/birds/protected":
+                return self._send(200, protected.protected(a))
             mr = re.fullmatch(r"/api/birds/recordings/(rec_[0-9a-f]{20})", path)
             if mr:
                 try:
