@@ -41,6 +41,22 @@ const RETRY_S: u64 = 60;
 const ANNOUNCE_TTL_S: u64 = 3_600;
 const HELD_TTL_S: u64 = 600;
 const REG_TTL_S: u64 = 3_600;
+/// A record the chain refused for want of its device key is retried this often.
+const HELD_RETRY_S: u64 = 300;
+/// Records handed to a node, followed to their entry status.
+const WATCH_MAX: usize = 2_048;
+const WATCH_RESEND_S: u64 = 600;
+const WATCH_GIVE_UP_S: u64 = 3_600;
+/// Records already delivered are not taken again when the device repeats them.
+const DONE_TTL_S: u64 = 72 * 3_600;
+const DONE_MAX: usize = 50_000;
+
+enum Outcome { Delivered(String), Duplicate, Held(String), Retry(String), Rejected(String) }
+
+struct Watch { hash: String, entry: String, target: String, env: Envelope, at: u64 }
+
+#[derive(Default)]
+struct Stats { posted: u64, accepted: u64, held: u64, rejected: u64, on_chain: u64, unreachable: u64 }
 
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 fn log(m: &str) { eprintln!("{} hone-relay: {m}", now()); }
@@ -70,6 +86,12 @@ struct Relay {
     dirty: bool,
     /// adverts with manufacturer data / HONE fragments since the last housekeeping log
     seen: (u64, u64),
+    /// targets without the relay API (answered 403/404/405): sensor commit path
+    legacy: std::collections::HashSet<String>,
+    watch: Vec<Watch>,
+    stats: Stats,
+    held_logged: std::collections::HashSet<String>,
+    done: HashMap<String, u64>,
 }
 
 impl Relay {
@@ -95,6 +117,7 @@ impl Relay {
             state: if offline { None } else { Some(env("HONE_RELAY_STATE").unwrap_or_else(|| "/var/lib/hone-relay/store.json".into())) },
             dirty: false,
             seen: (0, 0),
+            legacy: Default::default(), watch: vec![], stats: Stats::default(), held_logged: Default::default(), done: HashMap::new(),
         };
         let paid: usize = env_n("HONE_RELAY_PAID_BYTES").unwrap_or(0);
         if paid > 0 && r.storage_role() {
@@ -222,6 +245,7 @@ impl Relay {
                 return true;
             }
         }
+        if self.done.contains_key(&rec.hash) { return true; } // delivered already; the device repeats it
         match self.store.insert(&env, &rec, now()) {
             Insert::Stored { .. } => {
                 let j = if self.jitter == 0 { 0 } else { u64::from_le_bytes(hex::decode(&rec.hash[..16]).unwrap().try_into().unwrap()) % (self.jitter + 1) };
@@ -230,7 +254,7 @@ impl Relay {
             }
             Insert::Duplicate => {}
             // Own buffer full: hand it straight to the node (a paid storage holder) instead.
-            Insert::Full => { let _ = self.post(vec![env]); }
+            Insert::Full => { let _ = self.post(&[(rec.hash.clone(), env)]); }
         }
         true
     }
@@ -238,51 +262,99 @@ impl Relay {
     // ── Upload and receipts ───────────────────────────────────────────────
 
     fn apply(&mut self, r: &Receipt) {
+        if r.status.is_final() {
+            if self.done.len() >= DONE_MAX { let t = now(); self.done.retain(|_, at| t.saturating_sub(*at) < DONE_TTL_S / 4); }
+            self.done.insert(r.record_hash.clone(), now());
+        }
         if r.status.is_final() && self.store.apply_receipt(r, now()).is_some() {
             self.not_before.remove(&r.record_hash);
             self.dirty = true;
         }
     }
 
-    /// POST envelopes to the first target that takes them. Returns the per-record results.
-    fn post(&mut self, envs: Vec<Envelope>) -> Option<Vec<serde_json::Value>> {
-        if envs.is_empty() { return Some(vec![]); }
-        for u in self.targets() {
-            let body = serde_json::to_string(&envs).ok()?;
-            match self.http.post(&format!("{u}/api/relay/envelopes")).set("content-type", "application/json").send_string(&body) {
-                Ok(r) => {
-                    let v: serde_json::Value = r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-                    return v["results"].as_array().cloned();
-                }
-                // A node without relay endpoints: the existing sensor commit path.
-                Err(ureq::Error::Status(404, _)) | Err(ureq::Error::Status(405, _)) => {
-                    let mut out = vec![];
-                    for e in &envs {
-                        let Ok(rec) = e.open() else { continue };
-                        let c = rec.commit.as_ref().unwrap();
-                        let b = c.post_body(&rec.sig_hex(), e.hops.first().map(String::as_str)).to_string();
-                        let res = self.http.post(&format!("{u}/api/sensor/commit")).set("content-type", "application/json").send_string(&b);
-                        let v: serde_json::Value = match res {
-                            Ok(r) => r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
-                            Err(ureq::Error::Status(_, r)) => r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
-                            Err(_) => continue,
-                        };
-                        let st = if v["accepted"].as_bool() == Some(true) { "pending" }
-                            else if v["error"].as_str().is_some_and(|x| x.contains("already committed")) { "duplicate" }
-                            else { "rejected" };
-                        out.push(serde_json::json!({ "record_hash": rec.hash, "status": st, "entry_hash": v["hash"], "reason": v["error"] }));
-                    }
-                    return Some(out);
-                }
-                Err(_) => continue,
+    /// What a node's answer to a record means for this relay.
+    fn classify(v: &serde_json::Value) -> Outcome {
+        let err = v["error"].as_str().or(v["reason"].as_str()).unwrap_or("");
+        // /api/sensor/commit: {hash, accepted: true, status: "pending"}
+        if v["accepted"].as_bool() == Some(true) {
+            return Outcome::Delivered(v["hash"].as_str().unwrap_or("").to_owned());
+        }
+        match v["status"].as_str() {
+            Some("accepted") | Some("pending") if v["entry_hash"].is_string() => return Outcome::Delivered(v["entry_hash"].as_str().unwrap().to_owned()),
+            Some("accepted") => return Outcome::Delivered(String::new()),
+            Some("duplicate") => return Outcome::Duplicate,
+            Some("unregistered") => return Outcome::Held(err.to_owned()),
+            Some("full") | Some("queued") | Some("pending") => return Outcome::Retry(err.to_owned()),
+            _ => {}
+        }
+        if err.contains("already committed") { return Outcome::Duplicate; }
+        // This relay verified the origin's signature before storing, so a key / signature
+        // refusal means the chain does not have the device key yet (sensor not registered or
+        // not enrolled): hold it and retry when the key appears, never drop it.
+        if ["enrolled device key", "neither a posting key", "signature", "not registered", "is enrolled to"].iter().any(|k| err.contains(k)) {
+            return Outcome::Held(err.to_owned());
+        }
+        if ["not connected", "rebasing", "retry", "stale", "sync", "different network"].iter().any(|k| err.contains(k)) || err.is_empty() {
+            return Outcome::Retry(err.to_owned());
+        }
+        Outcome::Rejected(err.to_owned())
+    }
+
+    /// POST one record to `/api/sensor/commit` (nodes without relay endpoints, and
+    /// honemesh.net's proxy, which only passes the public API). None = target unreachable.
+    fn post_commit(&self, u: &str, e: &Envelope) -> Option<serde_json::Value> {
+        let rec = e.open().ok()?;
+        let c = rec.commit.as_ref()?;
+        let b = c.post_body(&rec.sig_hex(), e.hops.first().map(String::as_str)).to_string();
+        match self.http.post(&format!("{u}/api/sensor/commit")).set("content-type", "application/json").send_string(&b) {
+            Ok(r) => r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()),
+            Err(ureq::Error::Status(code, _)) if code == 429 || code >= 500 => {
+                Some(serde_json::json!({ "accepted": false, "error": format!("retry later: HTTP {code}") }))
             }
+            Err(ureq::Error::Status(code, r)) => {
+                let v: Option<serde_json::Value> = r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok());
+                Some(v.unwrap_or_else(|| serde_json::json!({ "accepted": false, "error": format!("HTTP {code}") })))
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Send records to the first target that answers. Returns (target, per-record answers).
+    fn post(&mut self, envs: &[(String, Envelope)]) -> Option<(String, Vec<(String, serde_json::Value)>)> {
+        if envs.is_empty() { return None; }
+        for u in self.targets() {
+            if !self.legacy.contains(&u) {
+                let body = serde_json::to_string(&envs.iter().map(|(_, e)| e).collect::<Vec<_>>()).ok()?;
+                match self.http.post(&format!("{u}/api/relay/envelopes")).set("content-type", "application/json").send_string(&body) {
+                    Ok(r) => {
+                        let v: serde_json::Value = r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+                        if let Some(rs) = v["results"].as_array() {
+                            let out = rs.iter().filter_map(|x| x["record_hash"].as_str().map(|h| (h.to_owned(), x.clone()))).collect();
+                            return Some((u, out));
+                        }
+                        self.legacy.insert(u.clone()); // answered, but not the relay API
+                    }
+                    // No relay endpoints here (404 / 405 / 501), or a proxy that only passes the
+                    // public API (403): the existing sensor commit path.
+                    Err(ureq::Error::Status(403 | 404 | 405 | 501, _)) => { self.legacy.insert(u.clone()); }
+                    Err(_) => continue,
+                }
+            }
+            let mut out = vec![];
+            for (h, e) in envs {
+                match self.post_commit(&u, e) {
+                    Some(v) => out.push((h.clone(), v)),
+                    None => break, // unreachable now: the rest wait for the next round
+                }
+            }
+            if !out.is_empty() { return Some((u, out)); }
         }
         None
     }
 
     fn flush(&mut self) {
         let t = now();
-        let batch: Vec<(String, Envelope)> = self.store.next_batch(t, BATCH * 2, RETRY_S).into_iter()
+        let batch: Vec<(String, Envelope)> = self.store.next_batch(t, BATCH * 4, RETRY_S).into_iter()
             .filter(|i| self.not_before.get(&i.hash).is_none_or(|nb| t >= *nb))
             .take(BATCH).map(|i| (i.hash.clone(), i.env())).collect();
         if batch.is_empty() { return; }
@@ -291,6 +363,7 @@ impl Relay {
         let hs: Vec<&str> = batch.iter().map(|(h, _)| h.as_str()).collect();
         let mut known: HashMap<String, Receipt> = HashMap::new();
         for u in self.targets() {
+            if self.legacy.contains(&u) { continue; }
             if let Some(d) = self.get_json(&format!("{u}/api/relay/receipts?hashes={}", hs.join(",")))
                 .and_then(|v| serde_json::from_value::<ReceiptDigest>(v).ok())
             {
@@ -306,29 +379,94 @@ impl Relay {
                 None => send.push((h, e)),
             }
         }
-        let (hashes, envs): (Vec<String>, Vec<Envelope>) = send.into_iter().unzip();
-        for h in &hashes { self.store.mark_tried(h, t); }
-        let Some(results) = self.post(envs) else { return };
-        for v in results {
-            let Some(h) = v["record_hash"].as_str().map(str::to_owned) else { continue };
-            let status = match v["status"].as_str() {
-                Some("accepted") => ReceiptStatus::Accepted,
-                Some("duplicate") => ReceiptStatus::Duplicate,
-                Some("rejected") | Some("invalid") | Some("unregistered") => ReceiptStatus::Rejected,
-                _ => continue, // pending / full / queued: keep the copy
-            };
-            if status == ReceiptStatus::Rejected { log(&format!("rejected {}: {}", &h[..12], v["reason"].as_str().unwrap_or(""))); }
-            self.apply(&Receipt { record_hash: h, status, entry_hash: None, epoch: None, reason: None });
+        for (h, _) in &send { self.store.mark_tried(h, t); }
+        let Some((target, results)) = self.post(&send) else {
+            if !send.is_empty() { self.stats.unreachable += 1; }
+            return;
+        };
+        let envs: HashMap<String, Envelope> = send.into_iter().collect();
+        for (h, v) in results {
+            self.stats.posted += 1;
+            let sensor = envs.get(&h).and_then(|e| e.open().ok()).and_then(|r| r.commit.map(|c| c.sensor_id)).unwrap_or_default();
+            match Self::classify(&v) {
+                Outcome::Delivered(eh) => {
+                    self.stats.accepted += 1;
+                    log(&format!("accepted {sensor} record {} entry {} via {target}", &h[..12], if eh.is_empty() { "?" } else { &eh }));
+                    if let Some(e) = envs.get(&h) {
+                        if !eh.is_empty() {
+                            if self.watch.len() >= WATCH_MAX { self.watch.remove(0); }
+                            self.watch.push(Watch { hash: h.clone(), entry: eh, target: target.clone(), env: e.clone(), at: t });
+                        }
+                    }
+                    self.apply(&Receipt { record_hash: h, status: ReceiptStatus::Accepted, entry_hash: None, epoch: None, reason: None });
+                }
+                Outcome::Duplicate => {
+                    self.apply(&Receipt { record_hash: h, status: ReceiptStatus::Duplicate, entry_hash: None, epoch: None, reason: None });
+                }
+                Outcome::Held(why) => {
+                    self.stats.held += 1;
+                    if self.held_logged.insert(sensor.clone()) { log(&format!("holding {sensor}: {why} (retrying every {HELD_RETRY_S} s until its key is on chain)")); }
+                    self.reg.remove(&sensor);
+                    self.not_before.insert(h, t + HELD_RETRY_S);
+                }
+                Outcome::Retry(why) => { if !why.is_empty() { log(&format!("retry {}: {why}", &h[..12])); } }
+                Outcome::Rejected(why) => {
+                    self.stats.rejected += 1;
+                    log(&format!("rejected {sensor} record {}: {why}", &h[..12]));
+                    self.apply(&Receipt { record_hash: h, status: ReceiptStatus::Rejected, entry_hash: None, epoch: None, reason: Some(why) });
+                }
+            }
         }
     }
 
+    /// Receipts: the relay API's digest where a node has one, and the entry status of every
+    /// record handed to a node, so an accepted-then-dropped entry is sent again.
     fn receipts(&mut self) {
         for u in self.targets() {
+            if self.legacy.contains(&u) { continue; }
             let since = self.cursor.get(&u).copied().unwrap_or(0);
             let Some(d) = self.get_json(&format!("{u}/api/relay/receipts?since={since}"))
                 .and_then(|v| serde_json::from_value::<ReceiptDigest>(v).ok()) else { continue };
             for r in &d.receipts { self.apply(r); }
             self.cursor.insert(u, d.next);
+        }
+        let t = now();
+        let mut keep = vec![];
+        let watch = std::mem::take(&mut self.watch);
+        for (i, w) in watch.into_iter().enumerate() {
+            if i >= 64 || t.saturating_sub(w.at) < 20 { keep.push(w); continue; }
+            let st = self.get_json(&format!("{}/api/entry/{}/status", w.target, w.entry));
+            match st.as_ref().and_then(|v| v["status"].as_str()) {
+                Some("committed") => {
+                    self.stats.on_chain += 1;
+                    log(&format!("on chain: record {} entry {}", &w.hash[..12], w.entry));
+                }
+                Some("rejected") => {
+                    let why = st.as_ref().and_then(|v| v["reason"].as_str().or(v["error"].as_str())).unwrap_or("").to_owned();
+                    if why.contains("already committed") { continue; }
+                    log(&format!("chain rejected record {} entry {}: {why}", &w.hash[..12], w.entry));
+                    if matches!(Self::classify(&serde_json::json!({ "accepted": false, "error": why })), Outcome::Held(_) | Outcome::Retry(_)) {
+                        self.requeue(&w.env, t + HELD_RETRY_S);
+                    }
+                }
+                // Never decided (dropped from the pool, or the node restarted): send it again.
+                Some("unknown") if t.saturating_sub(w.at) > WATCH_RESEND_S => {
+                    log(&format!("entry {} unknown after {} s: re-sending record {}", w.entry, t - w.at, &w.hash[..12]));
+                    self.requeue(&w.env, t);
+                }
+                _ if t.saturating_sub(w.at) > WATCH_GIVE_UP_S => { self.requeue(&w.env, t); }
+                _ => keep.push(w),
+            }
+        }
+        self.watch = keep;
+    }
+
+    fn requeue(&mut self, env: &Envelope, not_before: u64) {
+        if let Ok(rec) = env.open() {
+            if let Insert::Stored { .. } = self.store.insert(env, &rec, now()) {
+                self.not_before.insert(rec.hash, not_before);
+                self.dirty = true;
+            }
         }
     }
 
@@ -340,7 +478,12 @@ impl Relay {
         self.reg.retain(|_, v| t.saturating_sub(v.1) < REG_TTL_S);
         let live: std::collections::HashSet<String> = self.store.snapshot().into_iter().map(|i| i.hash).collect();
         self.not_before.retain(|h, _| live.contains(h));
-        log(&format!("heard {} adverts ({} HONE fragments); store {} records, {} B; {} devices", self.seen.0, self.seen.1, self.store.len(), self.store.used(), self.announces.len()));
+        let s = &self.stats;
+        log(&format!("heard {} adverts ({} HONE fragments); store {} records, {} B; {} devices; last min: {} posted, {} accepted, {} on chain, {} held, {} rejected{}; {} awaiting chain",
+            self.seen.0, self.seen.1, self.store.len(), self.store.used(), self.announces.len(),
+            s.posted, s.accepted, s.on_chain, s.held, s.rejected, if s.unreachable > 0 { format!(", upstream unreachable {}x", s.unreachable) } else { String::new() }, self.watch.len()));
+        self.stats = Stats::default();
+        self.done.retain(|_, at| t.saturating_sub(*at) < DONE_TTL_S);
         self.seen = (0, 0);
         self.save();
     }
@@ -478,5 +621,31 @@ fn main() {
         Some("fill") => std::process::exit(fill()),
         Some("--version") => println!("hone-relay {}", env!("CARGO_PKG_VERSION")),
         _ => { eprintln!("usage: hone-relay [run] | replay FILE | fill | --version"); std::process::exit(2) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(v: serde_json::Value) -> &'static str {
+        match Relay::classify(&v) { Outcome::Delivered(_) => "delivered", Outcome::Duplicate => "duplicate", Outcome::Held(_) => "held", Outcome::Retry(_) => "retry", Outcome::Rejected(_) => "rejected" }
+    }
+
+    #[test]
+    fn node_answers_map_to_what_the_relay_does() {
+        // /api/sensor/commit answers (the live nodes)
+        assert_eq!(c(serde_json::json!({ "hash": "ab", "accepted": true, "status": "pending" })), "delivered");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "sensor 'flipper-97be02c833a107d7-blecrowd': owner 'josh' has neither a posting key nor an enrolled device key — a signed commit is required" })), "held");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "signature verification failed: x" })), "held");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "batch ab of sensor 's' already committed" })), "duplicate");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "not connected to network — entry rejected to prevent local fork" })), "retry");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "retry later: HTTP 429" })), "retry");
+        assert_eq!(c(serde_json::json!({ "accepted": false, "error": "reading_count 99999 exceeds maximum 10000 per epoch" })), "rejected");
+        // /api/relay/envelopes answers (nodes with the relay API)
+        assert_eq!(c(serde_json::json!({ "record_hash": "h", "status": "pending", "entry_hash": "e" })), "delivered");
+        assert_eq!(c(serde_json::json!({ "record_hash": "h", "status": "unregistered", "reason": "no device key" })), "held");
+        assert_eq!(c(serde_json::json!({ "record_hash": "h", "status": "full" })), "retry");
+        assert_eq!(c(serde_json::json!({ "record_hash": "h", "status": "duplicate" })), "duplicate");
     }
 }
