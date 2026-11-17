@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.hone.app.birds.Places
 import network.hone.app.data.FlipperLog
@@ -187,6 +188,38 @@ fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}, onWifi: () ->
                 "and none verified since. Update the HONE app and the Flipper firmware so they match.")
             Tech("last good ${flAgo(health.lastGoodMs)} · last rejected ${flAgo(health.lastBadMs)}")
         }
+        // Sensors the chain cannot verify yet: commits for them are held, never dropped (HoneAnnounceScanner)
+        val mine = f.owner.isNotEmpty() && f.owner == remember { runCatching { network.hone.app.telemetry.Telemetry.account(ctx) }.getOrNull() }
+        val held = remember(tick, f.id) { network.hone.app.data.FlipperHealth.reasons(ctx, f.id) }
+        val needs by produceState<List<network.hone.app.data.FlipperEnroll.Need>?>(null, f.id, tick / 8) {
+            value = if (!mine) null else withContext(Dispatchers.IO) { runCatching { network.hone.app.data.FlipperEnroll.missing(f.id) }.getOrNull() }
+        }
+        var confirm by remember { mutableStateOf(false) }
+        var enrolling by remember { mutableStateOf(false) }
+        var enrollOut by remember { mutableStateOf<List<String>>(emptyList()) }
+        val scope = rememberCoroutineScope()
+        val missingNames = needs.orEmpty().map { network.hone.app.data.FlipperSync.GROUPS[it.group] }
+        if (held.isNotEmpty() || missingNames.isNotEmpty() || enrollOut.isNotEmpty()) HoneBox(border = HoneAmber) {
+            Text("Some sensors are not registered on chain", fontWeight = FontWeight.Bold, color = HoneText)
+            held.forEach { Dim("Flipper data held: $it") }
+            if (missingNames.isNotEmpty()) Dim("Not enrolled: ${missingNames.joinToString(", ")}. Their commits wait on this phone (and stay on the Flipper's SD card) until they are.")
+            if (mine && missingNames.isNotEmpty()) Button({ confirm = true }, Modifier.fillMaxWidth(), enabled = !enrolling,
+                colors = ButtonDefaults.buttonColors(containerColor = HoneOrange)) { Text(if (enrolling) "Enrolling..." else "Enroll missing sensors") }
+            enrollOut.forEach { Tech(it) }
+        }
+        if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text("Enroll missing sensors") },
+            text = { Text("Sign with your posting key on this phone and register this Flipper's device key for: " +
+                missingNames.joinToString(", ") + ". This is a chain transaction from your account.") },
+            confirmButton = { TextButton({
+                confirm = false; enrolling = true
+                val list = needs.orEmpty()
+                scope.launch {
+                    enrollOut = withContext(Dispatchers.IO) { network.hone.app.data.FlipperEnroll.enroll(ctx, f.id, f.owner, list) }
+                    enrolling = false
+                }
+            }) { Text("Sign and enroll", color = HoneOrange) } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
         Segmented(listOf("Last hour", "Today"), range) { range = it }
         // Timeline
         val buckets = if (range == 0) 12 else 24
