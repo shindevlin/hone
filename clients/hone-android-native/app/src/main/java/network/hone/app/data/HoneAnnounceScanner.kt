@@ -278,12 +278,85 @@ object HoneAnnounceScanner {
         scope.launch { flush() }
     }
 
-    /** Submit queued commits. 400 = rejected for good (e.g. already committed): drop it. */
+    // ── Held commits: the chain cannot verify them yet because their sensor has no device key
+    // enrolled (the node then checks the owner's posting key and refuses). Kept, never dropped, and
+    // posted again once GET /api/sensor/:id shows the device key (relay_held.json survives restarts).
+    private val held = ArrayList<JSONObject>()
+    private val regCache = HashMap<String, Pair<Long, Boolean>>()   // sensor id -> (at, has device key)
+
+    /** Does the chain hold a device key for this sensor? null = no node reachable. Cached 10 min (1 min when not). */
+    private fun deviceKeyOnChain(sensorId: String): Boolean? {
+        synchronized(regCache) {
+            regCache[sensorId]?.let { (t, v) -> if (System.currentTimeMillis() - t < (if (v) 600_000L else 60_000L)) return v }
+        }
+        val (code, body) = ChainHttp.getWithCode("/api/sensor/$sensorId") ?: return null
+        if (code >= 500) return null
+        val v = code in 200..299 && runCatching { JSONObject(body ?: "").optString("device_pubkey").length == 64 }.getOrDefault(false)
+        synchronized(regCache) { regCache[sensorId] = System.currentTimeMillis() to v }
+        return v
+    }
+
+    /** A refusal that means "this sensor is not enrolled", not "this commit is bad". */
+    private fun isEnrollmentRefusal(body: String): Boolean {
+        val b = body.lowercase()
+        return "signature verification failed" in b || "neither a posting key nor an enrolled device key" in b ||
+            "is enrolled to" in b || "signature required" in b
+    }
+
+    private fun groupOf(sensorId: String) = sensorId.substringAfterLast('-')
+
+    private fun hold(b: JSONObject, why: String) {
+        val sid = b.optString("sensor_id")
+        val devId = sid.split("-").getOrNull(1) ?: ""
+        synchronized(this) {
+            pending.removeAll { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }
+            if (held.none { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }) held.add(b)
+            savePending()
+        }
+        appCtx?.let { c -> FlipperHealth.noteUnregistered(c, devId, groupOf(sid)) }
+        Log.w(TAG, "commit $sid held: sensor ${groupOf(sid)} not registered on chain ($why)")
+        updateCounts(devId)
+    }
+
+    /** Held commits whose sensor now has a device key go back to the queue. */
+    private fun releaseHeld() {
+        val ids = synchronized(this) { held.map { it.optString("sensor_id") }.distinct() }
+        for (sid in ids) {
+            if (deviceKeyOnChain(sid) != true) continue
+            synchronized(this) {
+                val back = held.filter { it.optString("sensor_id") == sid }
+                held.removeAll(back.toSet()); pending.addAll(back); savePending()
+            }
+            appCtx?.let { c -> FlipperHealth.clearUnregistered(c, sid.split("-").getOrNull(1) ?: "", groupOf(sid)) }
+            Log.i(TAG, "sensor $sid now registered: held commits queued again")
+        }
+    }
+
+    /** Submit queued commits. Unregistered sensors: hold. 2xx: logged with the entry hash. Other 4xx: dropped. */
     private fun flush() {
+        releaseHeld()
         val batch = synchronized(this) { ArrayList(pending) }
         for (b in batch) {
+            val sid = b.optString("sensor_id")
+            // check registration first: a commit for a sensor without a device key cannot verify on chain
+            when (deviceKeyOnChain(sid)) {
+                null -> break                      // offline
+                false -> { hold(b, "no device key"); continue }
+                true -> {}
+            }
             val res = ChainHttp.postJson("/api/sensor/commit", b.toString()) ?: break // offline
-            val devId = b.optString("sensor_id").split("-").getOrNull(1) ?: ""
+            val devId = sid.split("-").getOrNull(1) ?: ""
+            if (res.first in 400..499 && isEnrollmentRefusal(res.second)) {
+                synchronized(regCache) { regCache.remove(sid) }
+                if (deviceKeyOnChain(sid) != true) { hold(b, "refused ${res.first}"); continue }
+                // the device key IS enrolled and still refused: a commit this key did not sign. Dropped below.
+                appCtx?.let { c -> FlipperHealth.record(c, devId, false) }
+            }
+            if (res.first in 200..299) {
+                val j = runCatching { JSONObject(res.second) }.getOrNull()
+                Log.i(TAG, "commit $sid batch ${b.optString("batch_hash").take(16)} relayed: HTTP ${res.first} " +
+                    "entry ${j?.optString("hash") ?: "?"} accepted=${j?.optBoolean("accepted")} body ${res.second.take(400)}")
+            }
             if (res.first in 200..299 || res.first in 400..499) {
                 synchronized(this) {
                     pending.removeAll { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }
@@ -302,7 +375,7 @@ object HoneAnnounceScanner {
     }
 
     private fun updateCounts(devId: String) {
-        val q = synchronized(this) { pending.count { it.optString("sensor_id").contains(devId) } }
+        val q = synchronized(this) { (pending + held).count { it.optString("sensor_id").contains(devId) } }
         _devices.value[devId]?.let {
             _devices.value = _devices.value + (devId to it.copy(relayed = relayedBy[devId] ?: 0, queued = q))
         }
@@ -310,13 +383,25 @@ object HoneAnnounceScanner {
 
     private fun queueFile() = appCtx?.filesDir?.resolve("hone-node/relay_queue.json")
 
+    private fun heldFile() = appCtx?.filesDir?.resolve("hone-node/relay_held.json")
+
     private fun savePending() {
         runCatching { queueFile()?.writeText(org.json.JSONArray(pending).toString()) }
+        runCatching { heldFile()?.writeText(org.json.JSONArray(held).toString()) }
     }
 
     private fun loadPending(ctx: Context) {
         appCtx = ctx.applicationContext
         account = runCatching { ctx.filesDir.resolve("hone-node/witness_account").readText().trim() }.getOrDefault("")
+        runCatching {
+            val arr = org.json.JSONArray(heldFile()?.readText() ?: return@runCatching)
+            synchronized(this) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    held.add(o); seenBatches.add(o.optString("batch_hash"))
+                }
+            }
+        }
         runCatching {
             val arr = org.json.JSONArray(queueFile()?.readText() ?: return)
             synchronized(this) {

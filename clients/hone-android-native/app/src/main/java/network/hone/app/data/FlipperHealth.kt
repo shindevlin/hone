@@ -22,6 +22,25 @@ object FlipperHealth {
         return State(p.getInt("bad_$devId", 0), p.getInt("good_$devId", 0), p.getLong("tbad_$devId", 0), p.getLong("tgood_$devId", 0))
     }
 
+    /** Groups whose commits are held because the chain has no device key for them ("sensor <group> not registered on chain"). */
+    fun unregistered(ctx: Context, devId: String): Set<String> =
+        prefs(ctx).getStringSet("unreg_$devId", emptySet()) ?: emptySet()
+
+    fun reasons(ctx: Context, devId: String): List<String> =
+        unregistered(ctx, devId).sorted().map { "sensor $it not registered on chain" }
+
+    @Synchronized
+    fun noteUnregistered(ctx: Context, devId: String, group: String) {
+        val s = unregistered(ctx, devId)
+        if (group !in s) prefs(ctx).edit().putStringSet("unreg_$devId", s + group).apply()
+    }
+
+    @Synchronized
+    fun clearUnregistered(ctx: Context, devId: String, group: String) {
+        val s = unregistered(ctx, devId)
+        if (group in s) prefs(ctx).edit().putStringSet("unreg_$devId", s - group).apply()
+    }
+
     @Synchronized
     fun record(ctx: Context, devId: String, ok: Boolean) {
         val p = prefs(ctx)
