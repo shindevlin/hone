@@ -2,6 +2,8 @@
 members = [
     "hone-node",
     "hone-node/crates/hone-types",
+    "hone-record",
+    "hone-relay",
     "hone-p2p",
     "hone-market",
     "hone-contract-runtime",

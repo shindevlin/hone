@@ -1,0 +1,29 @@
+# hone-relay: BLE relay for HONE devices (nebra, Pi, PCs). Separate from hone-node: a relay
+# restart never touches the node, and a node restart never stops the relay.
+#
+#   install -m 755 hone-relay /usr/local/bin/hone-relay
+#   install -m 644 hone-relay.service /etc/systemd/system/
+#   systemctl edit hone-relay   # set HONE_RELAY_ACCOUNT etc.
+#   systemctl enable --now hone-relay
+[Unit]
+Description=HONE BLE relay
+After=bluetooth.service network-online.target
+Wants=bluetooth.service
+
+[Service]
+ExecStart=/usr/local/bin/hone-relay run
+Environment=HONE_RELAY_HCI=0
+Environment=HONE_RELAY_UPSTREAM=mdns,https://honemesh.net
+Environment=HONE_RELAY_CLASS=pi
+Environment=HONE_RELAY_STATE=/var/lib/hone-relay/store.json
+StateDirectory=hone-relay
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+MemoryMax=64M
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
