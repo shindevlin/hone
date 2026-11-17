@@ -5392,3 +5392,90 @@ mod tests {
     }
 
 }
+
+/// Golden vectors for every HONE Flipper frame format (tests/vectors/flipper_frames.jsonl at the repo root,
+/// the same file as hone-firmware tests/vectors/ and the Android app's test resources; the firmware's
+/// scripts/hone_compat_gate.sh checks the copies are identical). Each commit vector goes through the code
+/// POST /api/sensor/commit runs: validate_and_apply -> SensorDataCommit -> check_sensor_signature against the
+/// enrolled device key, with the chain's canonical signing message on a chain whose chain_id is "hone".
+/// HONE_LIVE_VECTORS=<file> adds frames just captured from the real Flipper (the gate's live check).
+#[cfg(test)]
+mod flipper_vector_tests {
+    use super::*;
+    use hone_types::{LedgerEntry, NATIVE_TOKEN};
+
+    const GROUPS: [&str; 6] = ["subghz", "wifi", "tags", "ir", "blecrowd", "sightings"];
+    const TYPES: [&str; 6] = ["continuous", "continuous", "event", "event", "continuous", "event"];
+
+    fn chain_hone() -> (Chain, tempfile::TempDir) {
+        let dir = tempfile::Builder::new().prefix("hone_vec_test_").tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path()).unwrap();
+        (Chain::new(store, "test-node".into(), "hone".into()), dir)
+    }
+
+    /// Owner account with balance (fees), no posting key needed: the device key signs.
+    fn owner_account(chain: &Chain, owner: &str) {
+        chain.apply_entry(&LedgerEntry::AccountCreate {
+            account: owner.into(), keys: Default::default(),
+            chain_proofs: vec![], epoch: 0, funded_by: None, machine_fingerprint: None,
+        }).ok();
+        chain.apply_entry(&LedgerEntry::GenesisAlloc {
+            account: owner.into(), amount: 10_000_000_000_000, token: NATIVE_TOKEN.into(),
+        }).unwrap();
+    }
+
+    /// The device-key record SensorKeyRegister leaves (sensor_devkey:<sensor_id>).
+    fn enroll(chain: &Chain, sensor_id: &str, owner: &str, pubkey: &str) {
+        let rec = serde_json::json!({"sensor_id": sensor_id, "owner": owner, "device_pubkey": pubkey});
+        chain.store.state_set(&format!("sensor_devkey:{}", sensor_id), &serde_json::to_vec(&rec).unwrap()).unwrap();
+    }
+
+    /// Runs one vector; Some(accepted) for a legacy commit, None when this node has no rule for it.
+    fn run(v: &serde_json::Value) -> Option<bool> {
+        if v["kind"] != "commit_c" { return None; }
+        let f = hex::decode(v["frame_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(f.len(), 107, "{}", v["name"]);
+        let g = f[8] as usize;
+        let owner = v["owner"].as_str().unwrap();
+        let sensor_id = format!("flipper-{}-{}", hex::encode(&f[..8]), GROUPS[g]);
+        let (chain, _dir) = chain_hone();
+        owner_account(&chain, owner);
+        enroll(&chain, &sensor_id, owner, v["pubkey_hex"].as_str().unwrap());
+        let entry = LedgerEntry::SensorDataCommit {
+            sensor_id: sensor_id.clone(), owner: owner.into(), batch_hash: hex::encode(&f[11..43]),
+            reading_count: (f[9] as u64) | ((f[10] as u64) << 8), sensor_type: TYPES[g].into(),
+            epoch: chain.current_epoch(), signed_by: owner.into(), gateway_account: None,
+        };
+        let sig = hex::encode(&f[43..107]);
+        // the signature path alone, then the whole apply path the API runs
+        let sig_ok = check_sensor_signature(&chain, &sensor_id, owner, &entry, Some(&sig)).is_ok();
+        let applied = validate_and_apply(&chain, &entry, Some(&sig));
+        assert_eq!(sig_ok, applied.is_ok(), "{}: apply result {:?}", v["name"], applied.err());
+        Some(sig_ok)
+    }
+
+    fn check_file(text: &str) -> usize {
+        let mut n = 0;
+        for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            let want = match v["node"].as_str().unwrap_or("n/a") { "accept" => true, "reject" => false, _ => continue };
+            assert_eq!(run(&v), Some(want), "vector {} (node expects {})", v["name"], v["node"]);
+            n += 1;
+        }
+        n
+    }
+
+    #[test]
+    fn flipper_golden_vectors_pass_the_sensor_commit_path() {
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/vectors/flipper_frames.jsonl");
+        let n = check_file(&std::fs::read_to_string(p).expect("tests/vectors/flipper_frames.jsonl"));
+        assert!(n >= 4, "expected the legacy commit vectors, got {}", n);
+    }
+
+    #[test]
+    fn flipper_live_vectors_pass_the_sensor_commit_path() {
+        let Ok(p) = std::env::var("HONE_LIVE_VECTORS") else { return };
+        let n = check_file(&std::fs::read_to_string(&p).unwrap());
+        assert!(n >= 1, "no commit in the live capture {}", p);
+    }
+}
