@@ -5397,7 +5397,8 @@ mod tests {
 /// the same file as hone-firmware tests/vectors/ and the Android app's test resources; the firmware's
 /// scripts/hone_compat_gate.sh checks the copies are identical). Each commit vector goes through the code
 /// POST /api/sensor/commit runs: validate_and_apply -> SensorDataCommit -> check_sensor_signature against the
-/// enrolled device key, with the chain's canonical signing message on a chain whose chain_id is "hone".
+/// enrolled device key, with the chain's canonical signing message on a chain whose chain_id is "hone",
+/// and with the sensor registry each vector states ("registry": enrolled or not, the owner's posting key).
 /// HONE_LIVE_VECTORS=<file> adds frames just captured from the real Flipper (the gate's live check).
 #[cfg(test)]
 mod flipper_vector_tests {
@@ -5413,12 +5414,20 @@ mod flipper_vector_tests {
         (Chain::new(store, "test-node".into(), "hone".into()), dir)
     }
 
-    /// Owner account with balance (fees), no posting key needed: the device key signs.
-    fn owner_account(chain: &Chain, owner: &str) {
+    /// Owner account with balance (fees). With a posting key when the real owner has one (josh does):
+    /// then an unenrolled sensor falls back to checking that key, as on chain.
+    fn owner_account(chain: &Chain, owner: &str, posting: bool) {
         chain.apply_entry(&LedgerEntry::AccountCreate {
             account: owner.into(), keys: Default::default(),
             chain_proofs: vec![], epoch: 0, funded_by: None, machine_fingerprint: None,
         }).ok();
+        if posting {
+            let k = ed25519_dalek::SigningKey::from_bytes(&[0x7a; 32]); // not the device key
+            chain.apply_entry(&LedgerEntry::AccountUpdateKey {
+                account: owner.into(), role: "posting".into(),
+                new_public_key: hex::encode(k.verifying_key().to_bytes()), epoch: 0, signed_by: owner.into(),
+            }).unwrap();
+        }
         chain.apply_entry(&LedgerEntry::GenesisAlloc {
             account: owner.into(), amount: 10_000_000_000_000, token: NATIVE_TOKEN.into(),
         }).unwrap();
@@ -5439,8 +5448,13 @@ mod flipper_vector_tests {
         let owner = v["owner"].as_str().unwrap();
         let sensor_id = format!("flipper-{}-{}", hex::encode(&f[..8]), GROUPS[g]);
         let (chain, _dir) = chain_hone();
-        owner_account(&chain, owner);
-        enroll(&chain, &sensor_id, owner, v["pubkey_hex"].as_str().unwrap());
+        // the registry state the vector states (live captures: as read from the chain right then)
+        let reg = &v["registry"];
+        owner_account(&chain, owner, reg["owner_has_posting_key"].as_bool().unwrap_or(false));
+        if reg["enrolled"].as_bool().unwrap_or(true) {
+            enroll(&chain, &sensor_id, reg["owner"].as_str().unwrap_or(owner),
+                reg["device_pubkey"].as_str().filter(|k| !k.is_empty()).unwrap_or(v["pubkey_hex"].as_str().unwrap()));
+        }
         let entry = LedgerEntry::SensorDataCommit {
             sensor_id: sensor_id.clone(), owner: owner.into(), batch_hash: hex::encode(&f[11..43]),
             reading_count: (f[9] as u64) | ((f[10] as u64) << 8), sensor_type: TYPES[g].into(),
@@ -5459,7 +5473,8 @@ mod flipper_vector_tests {
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
             let v: serde_json::Value = serde_json::from_str(line).unwrap();
             let want = match v["node"].as_str().unwrap_or("n/a") { "accept" => true, "reject" => false, _ => continue };
-            assert_eq!(run(&v), Some(want), "vector {} (node expects {})", v["name"], v["node"]);
+            assert_eq!(run(&v), Some(want), "vector {} (node expects {}): {}", v["name"], v["node"],
+                if v["registry"]["enrolled"] == false { "sensor not enrolled on chain: the owner must register its device key" } else { "" });
             n += 1;
         }
         n
@@ -5477,5 +5492,19 @@ mod flipper_vector_tests {
         let Ok(p) = std::env::var("HONE_LIVE_VECTORS") else { return };
         let n = check_file(&std::fs::read_to_string(&p).unwrap());
         assert!(n >= 1, "no commit in the live capture {}", p);
+    }
+
+    /// Tools that look a relayed Flipper commit up on chain (GET /api/entry/:hash/status) recompute this
+    /// hash; keep the serialized form pinned.
+    #[test]
+    fn flipper_sensor_commit_entry_hash_format() {
+        let e = LedgerEntry::SensorDataCommit {
+            sensor_id: "flipper-0011223344556677-wifi".into(), owner: "josh".into(), batch_hash: "ab".into(),
+            reading_count: 6, sensor_type: "continuous".into(), epoch: 389500, signed_by: "josh".into(), gateway_account: None,
+        };
+        let js = "{\"type\":\"SENSOR_DATA_COMMIT\",\"sensor_id\":\"flipper-0011223344556677-wifi\",\"owner\":\"josh\",\"batch_hash\":\"ab\",\"reading_count\":6,\"sensor_type\":\"continuous\",\"epoch\":389500,\"signed_by\":\"josh\"}";
+        assert_eq!(serde_json::to_string(&e).unwrap(), js);
+        use sha2::Digest;
+        assert_eq!(e.hash(), hex::encode(sha2::Sha256::digest(js.as_bytes())));
     }
 }
