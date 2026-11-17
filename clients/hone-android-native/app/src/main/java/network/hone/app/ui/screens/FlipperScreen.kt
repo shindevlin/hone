@@ -179,6 +179,14 @@ fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}, onWifi: () ->
             })
             Tech("id ${f.id} · owner ${f.owner.ifEmpty { "?" }} · ${f.caps.joinToString(" ")} · ${f.rssi} dBm")
         }
+        // Field alarm: this phone keeps failing to verify what the Flipper signs (FlipperHealth)
+        val health = remember(tick, f.id) { network.hone.app.data.FlipperHealth.get(ctx, f.id) }
+        if (health.alarm) HoneBox(border = HoneAmber) {
+            Text("Flipper data rejected: update needed", fontWeight = FontWeight.Bold, color = HoneText)
+            Dim("This phone dropped ${health.bad} frames from this Flipper because their signatures did not check out, " +
+                "and none verified since. Update the HONE app and the Flipper firmware so they match.")
+            Tech("last good ${flAgo(health.lastGoodMs)} · last rejected ${flAgo(health.lastBadMs)}")
+        }
         Segmented(listOf("Last hour", "Today"), range) { range = it }
         // Timeline
         val buckets = if (range == 0) 12 else 24

@@ -146,6 +146,8 @@ val extractH3Jni by tasks.registering(Copy::class) {
 android {
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("h3jni"))
     if (emulatorBuild) listOf("debug", "phone").forEach { sourceSets[it].jniLibs.srcDir("src/emulator/jniLibs") }
+    // golden vectors shared with hone-firmware and the node (tests/vectors at the repo root)
+    sourceSets["test"].resources.srcDir("../../../tests/vectors")
     packaging {
         resources.excludes += listOf(
             "android-arm/**", "android-arm64/**", "darwin-arm64/**", "darwin-x64/**",
