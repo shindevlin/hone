@@ -30,9 +30,13 @@ end=$(now)
 for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
 
 w=$(avg_watts "$start" "$end")
-fields=$(python3 - "$LOG" "$w" <<'EOF'
+# Pi firmware's own flags: under-voltage, frequency capped or throttled since boot.
+thr=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2 || true)
+fields=$(python3 - "$LOG" "$w" "${thr:-null}" <<'EOF'
 import csv, glob, json, os, sys
-log, w = sys.argv[1], sys.argv[2]
+log, w, thr = sys.argv[1], sys.argv[2], sys.argv[3]
+fw_flags = None if thr == "null" else int(thr, 16)
+fw_ok = fw_flags is None or (fw_flags & 0x70000) == 0
 rows = list(csv.reader(open(log)))
 head, data = rows[0], rows[1:]
 pols = head[2:]
@@ -45,8 +49,9 @@ avg_w = None if w == "null" else float(w)
 print(json.dumps({
     "seconds": int(data[-1][0]) if data else 0, "max_temp_c": max_temp,
     "throttled_samples": throttled, "avg_w": avg_w, "thermal_log": os.path.basename(log),
-    "pass": (avg_w is not None and avg_w <= 6) and all(v == 0 for v in throttled.values()),
-    "pass_rule": "average <= 6 W and no throttled samples after the first minute",
+    "pi_throttled_flags": thr,
+    "pass": (avg_w is not None and avg_w <= 6) and all(v == 0 for v in throttled.values()) and fw_ok,
+    "pass_rule": "average <= 6 W, no throttled samples after the first minute, no under-voltage/cap/throttle flag",
 }))
 EOF
 )
