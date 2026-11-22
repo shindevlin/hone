@@ -98,7 +98,7 @@ struct Relay {
 /// Where a fixed relay (no GPS) hears from: HONE_RELAY_CELL (res 7 at home), stamped on each
 /// commit as `heard_at` and signed with this relay's own key (HONE_RELAY_KEY, made on first
 /// run), the same shape a phone sends with its GPS cell. No cell set, no stamp.
-struct Here { cell: String, src: String, key: ed25519_dalek::SigningKey }
+struct Here { cell: String, src: String, kind: String, key: ed25519_dalek::SigningKey }
 
 fn load_here() -> Option<Here> {
     use std::io::{Read, Write};
@@ -121,7 +121,8 @@ fn load_here() -> Option<Here> {
     };
     let key = ed25519_dalek::SigningKey::from_bytes(&seed);
     log(&format!("heard_at: cell {cell}, relay key {}", hex::encode(key.verifying_key().to_bytes())));
-    Some(Here { cell, src: env("HONE_RELAY_LOC_SRC").unwrap_or_else(|| "fixed".into()), key })
+    Some(Here { cell, src: env("HONE_RELAY_LOC_SRC").unwrap_or_else(|| "fixed".into()),
+        kind: env("HONE_RELAY_KEY_KIND").unwrap_or_else(|| "relay".into()), key })
 }
 
 impl Here {
@@ -136,7 +137,7 @@ impl Here {
         p.insert("t", now().into()); p.insert("gw", gw.into());
         let payload = serde_json::to_string(&p).unwrap_or_default();
         let sig = self.key.sign(payload.as_bytes());
-        serde_json::json!({ "payload": payload, "key": "relay",
+        serde_json::json!({ "payload": payload, "key": self.kind,
             "pub": hex::encode(self.key.verifying_key().to_bytes()), "sig": hex::encode(sig.to_bytes()) })
     }
 }
