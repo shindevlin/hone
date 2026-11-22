@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import network.hone.app.birds.BirdChainSubmitter
 import network.hone.app.birds.BirdsSync
 import network.hone.app.home.HomeState
+import network.hone.app.service.NodeService
 import network.hone.app.station.StationService
 import network.hone.app.station.StationSync
 import java.util.concurrent.TimeUnit
@@ -27,7 +28,7 @@ class StatusWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         // Watchdog (22 Nov): Android killed the node service on the moto and nothing restarted it
         // for 18 h. This worker survives kills; if the service isn't running in this process, start it.
         if (Telemetry.serviceStartedMs == 0L)
-            runCatching { network.hone.app.service.NodeService.start(c) }
+            runCatching { NodeService.start(c) }
                 .onFailure { Telemetry.error(c, "worker restart node", it) }
         runCatching { HomeState.tick(c) }.onFailure { Telemetry.error(c, "worker home", it) }
         runCatching { DeviceStatus.maybeSend(c) }.onFailure { Telemetry.error(c, "worker status", it) }
