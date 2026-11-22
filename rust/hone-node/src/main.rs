@@ -45,6 +45,7 @@ mod mem_profile;
 mod usefulness;
 mod sign_guard;
 mod sensor_seat;
+mod heard_at;
 mod bird_cards;
 mod peer_ident;
 mod inference_sidecar;

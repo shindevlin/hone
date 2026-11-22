@@ -281,6 +281,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/bird/card/:card", get(|State(s): State<AppState>, axum::extract::Path(x): axum::extract::Path<String>| async move { Json(crate::bird_cards::card_view(&s.chain, &x)) }))
         .route("/api/bird/:bird_id", get(|State(s): State<AppState>, axum::extract::Path(x): axum::extract::Path<String>| async move { Json(crate::bird_cards::bird_view(&s.chain, &x)) }))
         .route("/api/sensor/:id", get(get_sensor))
+        .route("/api/sensor/heard/:entry", get(get_heard_at))
         .route("/api/sensors/:sensor_id/consensus/:epoch", get(get_sensor_consensus))
         .route("/api/sensors/:sensor_id/strikes", get(get_sensor_strikes))
         .route("/api/gateway/heartbeat", post(post_gateway_heartbeat))
@@ -4454,6 +4455,9 @@ struct SensorCommitBody {
     /// Not signed by the device; it only routes the gateway share of the reward.
     #[serde(default)]
     gateway_account: Option<String>,
+    /// Where the relaying device heard it (heard_at.rs). Never part of the entry.
+    #[serde(default)]
+    heard_at: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4580,6 +4584,14 @@ async fn post_sensor_commit(
         // Authentication or admission failed. Never let rejected input alter
         // cross-validation, diversity, strike, or reward-driving side state.
         return (StatusCode::BAD_REQUEST, result);
+    }
+
+    if let (Some(stamp), Some(h)) = (body.heard_at.as_ref(), result.0["hash"].as_str()) {
+        match crate::heard_at::check(&s.chain, stamp, &body.sensor_id, &body.batch_hash, None,
+                                     body.gateway_account.as_deref().filter(|g| !g.is_empty())) {
+            Ok(rec) => crate::heard_at::store(&s.chain, h, &body.sensor_id, &rec),
+            Err(why) => tracing::info!("heard_at ignored for {} {}: {}", body.sensor_id, h, why),
+        }
     }
 
     // Only authenticated, accepted commits may affect sensor consensus state.
@@ -4872,6 +4884,7 @@ async fn get_sensor(
                 {
                     data["device_pubkey"] = serde_json::json!(pk);
                 }
+                if let Some(h) = crate::heard_at::last(&s.chain, &id) { data["last_heard"] = h; }
                 Ok(Json(data))
             }
             Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -11693,4 +11706,9 @@ mod partition_tests {
         let chain = Chain::new(store, format!("node-{}", label), "hone-testnet".to_string());
         (chain, dir)
     }
+}
+
+/// GET /api/sensor/heard/:entry: where the relaying devices heard this entry (heard_at.rs).
+async fn get_heard_at(State(s): State<AppState>, Path(entry): Path<String>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "entry": entry, "heard": crate::heard_at::for_entry(&s.chain, &entry) }))
 }
