@@ -53,6 +53,9 @@ object BirdsSync {
         runCatching { pushSightings(ctx) }.onFailure {
             Log.w(TAG, "sightings: ${it.message}"); Telemetry.upload(ctx, "birds", false, it.message)
         }
+        runCatching { pushPartner(ctx) }.onFailure {
+            Log.w(TAG, "partner: ${it.message}"); Telemetry.upload(ctx, "partner_heard", false, it.message)
+        }
         runCatching { pushWindows(ctx) }.onFailure {
             Log.w(TAG, "windows: ${it.message}"); Telemetry.upload(ctx, "windows", false, it.message)
         }
@@ -154,6 +157,73 @@ object BirdsSync {
             prefs(ctx).edit().putLong("sent_window", w).apply()
         }
         if (last < current - 1) prefs(ctx).edit().putLong("sent_window", current - 1).apply()
+    }
+
+    /**
+     * Birds Birderlands heard with its own mic (PartnerHeard), as sightings of this phone's Hone account. Same
+     * rules as Hone's own: home area at res 7, weak one-offs and unlikely-here species stay on the phone, and only
+     * closed windows go. Each species carries via/src (and level for genus or group) so the indexer can tell them apart.
+     */
+    private fun pushPartner(ctx: Context) {
+        val rows = PartnerHeard.pending(ctx)
+        if (rows.isEmpty()) return
+        val acct = account(ctx) ?: return
+        val current = System.currentTimeMillis() / WINDOW_MS
+        val range = Range.current(ctx)
+        val tier = tiered(ctx)
+        val show = prefs(ctx).getBoolean("show_name", false)
+        val held = HashSet<String>()
+        // (window, public cell) -> name -> rows
+        val by = sortedMapOf<Pair<Long, String>, HashMap<String, MutableList<JSONObject>>>(compareBy({ it.first }, { it.second }))
+        for (r in rows) {
+            val w = r.getLong("t") / WINDOW_MS
+            if (w >= current) continue                                  // window still open
+            val c = Cells.center(r.getString("cell"))
+            val cell = c?.let { publicCell(ctx, it.first, it.second, 0f, PUBLIC_MAX_RES) }
+            if (cell == null) { held += r.getString("id"); continue }
+            if (r.optString("level", "species") == "species" && range?.contains(r.getString("name")) == false) {
+                held += r.getString("id"); continue                     // unlikely here: kept on the phone, like Hone's own
+            }
+            by.getOrPut(w to cell) { HashMap() }.getOrPut(r.getString("name")) { ArrayList() } += r
+        }
+        PartnerHeard.mark(ctx, held, "held")
+        for ((key, names) in by) {
+            val (w, cell) = key
+            val keep = names.filter { (name, rs) -> publishable(rs.maxOf { it.getDouble("conf") }, rs.size, range?.contains(name), tier) }
+            val weak = names.keys - keep.keys
+            PartnerHeard.mark(ctx, weak.flatMap { names.getValue(it) }.map { it.getString("id") }.toSet(), "private")
+            for (chunk in keep.entries.chunked(20)) pushPartnerWindow(ctx, acct, w, cell, chunk.associate { it.key to it.value }, show)
+        }
+    }
+
+    /** One sighting upload: up to 20 names (the indexer reads no more per payload). */
+    private fun pushPartnerWindow(ctx: Context, acct: String, w: Long, cell: String, keep: Map<String, List<JSONObject>>, show: Boolean) {
+        run {
+            val ids = keep.values.flatten().map { it.getString("id") }.toSet()
+            // Same rows give the same sid, so a retry after a network error is not stored twice.
+            val sid = "bl-" + java.security.MessageDigest.getInstance("SHA-256").digest(ids.sorted().joinToString("\n").toByteArray())
+                .joinToString("") { "%02x".format(it) }.take(24)
+            val payload = JSONObject().put("v", 1).put("sid", sid).put("window", w).put("cell", cell)
+                .put("model", "birderlands").put("source", "phone")
+                .put("species", JSONArray().apply {
+                    keep.forEach { (name, rs) ->
+                        val best = rs.maxBy { it.getDouble("conf") }
+                        put(JSONObject().put("name", name).put("conf_q8", (best.getDouble("conf") * 2.55).toInt().coerceIn(0, 255))
+                            .put("frames", rs.size).put("t", rs.minOf { it.getLong("t") } / 1000)
+                            .put("via", "birderlands").put("src", best.getString("src"))
+                            .apply { if (best.optString("level", "species") != "species") put("level", best.getString("level")) })
+                    }
+                })
+                .put("account", acct).put("show_name", show).put("home_set", prefs(ctx).contains("home_lat"))
+            try {
+                post("$BASE/sightings", signed(ctx, acct, payload.toString()))
+                PartnerHeard.mark(ctx, ids, "sent")
+                Telemetry.upload(ctx, "partner_heard", true)
+            } catch (e: Refused) {
+                PartnerHeard.mark(ctx, ids, "refused")                   // a final answer: never blocks later rows
+                Telemetry.upload(ctx, "partner_heard", false, e.message)
+            }
+        }
     }
 
     /**

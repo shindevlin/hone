@@ -11,11 +11,12 @@ import network.hone.app.telemetry.Telemetry
 
 /**
  * Lets Birderlands use Hone's listening and Hone's account on the same phone, so only one app holds the
- * microphone and the player never types an account name. Read only. Guarded by
- * network.hone.permission.READ_HEARD, which the player grants to Birderlands from an Android prompt.
+ * microphone and the player never types an account name. Guarded by network.hone.permission.READ_HEARD,
+ * which the player grants to Birderlands from an Android prompt; writes also check Birderlands' signature.
  *
  *   content://<applicationId>.heard/heard?since=<epoch ms>  -> t, name, conf (0..100), cell (H3 res 9 or null)
  *   content://<applicationId>.heard/account                 -> account, handle, referrer
+ *   insert content://<applicationId>.heard/register         <- what Birderlands heard with its own mic (PartnerHeard)
  *
  * Raw coordinates never leave Hone (positions go out as res-9 cells). No audio, no keys.
  */
@@ -42,7 +43,20 @@ class HeardProvider : ContentProvider() {
     }
 
     override fun getType(uri: Uri) = "vnd.android.cursor.dir/vnd.hone.${uri.lastPathSegment}"
-    override fun insert(uri: Uri, values: ContentValues?) = null
+    /**
+     * content://<applicationId>.heard/register: one bird Birderlands heard while it held the microphone.
+     * Only Birderlands (its package and release certificate). A Uri means Hone took the row (kept, held or
+     * rejected) and Birderlands may delete it; null means not now (no Hone account yet), so it retries later.
+     */
+    override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        val ctx = context ?: return null
+        if (uri.lastPathSegment != "register" || values == null) return null
+        if (!PartnerHeard.isBirderlands(ctx, android.os.Binder.getCallingUid())) throw SecurityException("Birderlands only")
+        return when (val r = PartnerHeard.take(ctx, values)) {
+            is PartnerHeard.Result.Taken -> uri.buildUpon().appendPath(Uri.encode(r.id)).build()
+            PartnerHeard.Result.Later -> null
+        }
+    }
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 }

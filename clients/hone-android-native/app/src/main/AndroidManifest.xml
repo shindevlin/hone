@@ -62,6 +62,11 @@
          phone stamps only while the app is open. -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
+    <!-- Android 11+: lets Hone check Birderlands' signing certificate before taking its heard rows. -->
+    <queries>
+        <package android:name="net.honemesh.birderlands" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
@@ -150,6 +155,7 @@
             android:name=".birds.HeardProvider"
             android:authorities="${applicationId}.heard"
             android:exported="true"
-            android:readPermission="network.hone.permission.READ_HEARD" />
+            android:readPermission="network.hone.permission.READ_HEARD"
+            android:writePermission="network.hone.permission.READ_HEARD" />
     </application>
 </manifest>
