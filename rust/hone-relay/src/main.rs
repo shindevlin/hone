@@ -92,6 +92,53 @@ struct Relay {
     stats: Stats,
     held_logged: std::collections::HashSet<String>,
     done: HashMap<String, u64>,
+    here: Option<Here>,
+}
+
+/// Where a fixed relay (no GPS) hears from: HONE_RELAY_CELL (res 7 at home), stamped on each
+/// commit as `heard_at` and signed with this relay's own key (HONE_RELAY_KEY, made on first
+/// run), the same shape a phone sends with its GPS cell. No cell set, no stamp.
+struct Here { cell: String, src: String, key: ed25519_dalek::SigningKey }
+
+fn load_here() -> Option<Here> {
+    use std::io::{Read, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+    let cell = env("HONE_RELAY_CELL")?;
+    if cell.len() != 15 || !cell.chars().all(|c| c.is_ascii_hexdigit()) {
+        log("HONE_RELAY_CELL is not an H3 cell: no heard_at"); return None;
+    }
+    let path = env("HONE_RELAY_KEY").unwrap_or_else(|| "/var/lib/hone-relay/relay.key".into());
+    let seed: [u8; 32] = match std::fs::read(&path) {
+        Ok(b) if b.len() == 32 => b.try_into().ok()?,
+        _ => {
+            let mut b = [0u8; 32];
+            std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut b).ok()?;
+            let w = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)
+                .and_then(|mut f| f.write_all(&b));
+            if let Err(e) = w { log(&format!("relay key {path}: {e}: no heard_at")); return None; }
+            b
+        }
+    };
+    let key = ed25519_dalek::SigningKey::from_bytes(&seed);
+    log(&format!("heard_at: cell {cell}, relay key {}", hex::encode(key.verifying_key().to_bytes())));
+    Some(Here { cell, src: env("HONE_RELAY_LOC_SRC").unwrap_or_else(|| "fixed".into()), key })
+}
+
+impl Here {
+    /// Signed envelope {payload, key, pub, sig}; payload is canonical JSON (sorted keys).
+    fn stamp(&self, body: &serde_json::Value, gw: &str) -> serde_json::Value {
+        use ed25519_dalek::Signer;
+        let mut p = std::collections::BTreeMap::<&str, serde_json::Value>::new();
+        p.insert("v", 1.into()); p.insert("kind", "heard_at".into());
+        p.insert("sensor_id", body["sensor_id"].clone()); p.insert("batch_hash", body["batch_hash"].clone());
+        if !body["seq"].is_null() { p.insert("seq", body["seq"].clone()); }
+        p.insert("cell", self.cell.clone().into()); p.insert("loc_src", self.src.clone().into());
+        p.insert("t", now().into()); p.insert("gw", gw.into());
+        let payload = serde_json::to_string(&p).unwrap_or_default();
+        let sig = self.key.sign(payload.as_bytes());
+        serde_json::json!({ "payload": payload, "key": "relay",
+            "pub": hex::encode(self.key.verifying_key().to_bytes()), "sig": hex::encode(sig.to_bytes()) })
+    }
 }
 
 impl Relay {
@@ -118,6 +165,7 @@ impl Relay {
             dirty: false,
             seen: (0, 0),
             legacy: Default::default(), watch: vec![], stats: Stats::default(), held_logged: Default::default(), done: HashMap::new(),
+            here: if offline { None } else { load_here() },
         };
         let paid: usize = env_n("HONE_RELAY_PAID_BYTES").unwrap_or(0);
         if paid > 0 && r.storage_role() {
@@ -305,7 +353,9 @@ impl Relay {
     fn post_commit(&self, u: &str, e: &Envelope) -> Option<serde_json::Value> {
         let rec = e.open().ok()?;
         let c = rec.commit.as_ref()?;
-        let b = c.post_body(&rec.sig_hex(), e.hops.first().map(String::as_str)).to_string();
+        let mut v = c.post_body(&rec.sig_hex(), e.hops.first().map(String::as_str));
+        if let (Some(h), Some(a)) = (&self.here, &self.account) { v["heard_at"] = h.stamp(&v, a); }
+        let b = v.to_string();
         match self.http.post(&format!("{u}/api/sensor/commit")).set("content-type", "application/json").send_string(&b) {
             Ok(r) => r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()),
             Err(ureq::Error::Status(code, _)) if code == 429 || code >= 500 => {
