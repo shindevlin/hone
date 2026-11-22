@@ -200,11 +200,11 @@ object HoneAnnounceScanner {
             // Announce not caught yet: take the device key + owner from the chain instead.
             scope.launch {
                 val known = chainKey(devId) ?: return@launch
-                verifyAndQueue(devId, group, count, hash, sig, known.first, known.second)
+                verifyAndQueue(devId, group, count, hash, sig, known.first, known.second, result.rssi)
             }
             return
         }
-        verifyAndQueue(devId, group, count, hash, sig, heard.pubkey, heard.owner)
+        verifyAndQueue(devId, group, count, hash, sig, heard.pubkey, heard.owner, result.rssi)
     }
 
     // ── Seq'd commits ('HS', firmware >= 2.3.0, sync before submit): the Flipper signs the chain
@@ -218,18 +218,19 @@ object HoneAnnounceScanner {
         if (heard == null) {
             scope.launch {
                 val known = chainKey(c.devId) ?: return@launch
-                verifyAndQueueSynced(c, known.first, known.second)
+                verifyAndQueueSynced(c, known.first, known.second, result.rssi)
             }
             return
         }
-        verifyAndQueueSynced(c, heard.pubkey, heard.owner)
+        verifyAndQueueSynced(c, heard.pubkey, heard.owner, result.rssi)
     }
 
-    private fun verifyAndQueueSynced(c: FlipperSync.SCommit, pubkey: String, owner: String) {
+    private fun verifyAndQueueSynced(c: FlipperSync.SCommit, pubkey: String, owner: String, rssi: Int? = null) {
         val type = FlipperSync.TYPES[c.group]
         val msg = FlipperSync.message(c.sensorId, owner, c.hash, c.count, type, c.seq, c.prevHead)
         if (!verify(pubkey, msg, c.sig)) { Log.w(TAG, "seq'd commit from ${c.devId}: bad signature, dropped"); return }
         val body = FlipperSync.body(c, owner, account)
+        stampHeard(body, c.sensorId, c.hash, c.seq.toLong(), rssi)
         synchronized(this) {
             if (!seenBatches.add("${c.hash}/${c.seq}")) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
@@ -270,9 +271,16 @@ object HoneAnnounceScanner {
         return (pk to owner).also { chainKeys[devId] = it }
     }
 
+    /** Ties the relayed record to this phone's GPS (signed by the phone; the device's signature is untouched). */
+    private fun stampHeard(body: JSONObject, sensorId: String, hash: String, seq: Long?, rssi: Int?) {
+        val ctx = appCtx ?: return
+        RelayStats.add(ctx, "heard")
+        HeardAt.stamp(ctx, sensorId, hash, seq, rssi)?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
+    }
+
     private fun verifyAndQueue(
         devId: String, group: Int, count: Int, hash: String, sig: ByteArray,
-        pubkey: String, owner: String,
+        pubkey: String, owner: String, rssi: Int? = null,
     ) {
         val sensorId = "flipper-$devId-${GROUPS[group]}"
         val msg = "{\"chain_id\":\"hone\",\"type\":\"SENSOR_DATA_COMMIT\"," +
@@ -292,6 +300,7 @@ object HoneAnnounceScanner {
             .put("reading_count", count).put("sensor_type", GROUP_TYPE[group])
             .put("signature", sig.hex())
         if (account.isNotEmpty()) body.put("gateway_account", account)
+        stampHeard(body, sensorId, hash, null, rssi)
         synchronized(this) {
             if (!seenBatches.add(hash)) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
@@ -327,6 +336,7 @@ object HoneAnnounceScanner {
                 }
                 if (res.first in 200..299) relayedBy[devId] = (relayedBy[devId] ?: 0) + 1
                 else Log.w(TAG, "commit ${b.optString("sensor_id")} refused ${res.first}: ${res.second.take(160)}")
+                appCtx?.let { c -> RelayStats.add(c, if (res.first in 200..299) "accepted" else "refused") }
                 updateCounts(devId)
             }
         }
