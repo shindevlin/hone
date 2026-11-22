@@ -24,6 +24,11 @@ import java.util.concurrent.TimeUnit
 class StatusWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
+        // Watchdog (22 Nov): Android killed the node service on the moto and nothing restarted it
+        // for 18 h. This worker survives kills; if the service isn't running in this process, start it.
+        if (Telemetry.serviceStartedMs == 0L)
+            runCatching { network.hone.app.service.NodeService.start(c) }
+                .onFailure { Telemetry.error(c, "worker restart node", it) }
         runCatching { HomeState.tick(c) }.onFailure { Telemetry.error(c, "worker home", it) }
         runCatching { DeviceStatus.maybeSend(c) }.onFailure { Telemetry.error(c, "worker status", it) }
         runCatching { BirdsSync.syncNow(c) }.onFailure { Telemetry.error(c, "worker birds", it) }

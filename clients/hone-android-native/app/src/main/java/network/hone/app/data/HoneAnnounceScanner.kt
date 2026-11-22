@@ -85,18 +85,42 @@ object HoneAnnounceScanner {
             .setManufacturerData(COMPANY, byteArrayOf('H'.code.toByte(), k.code.toByte()),
                 byteArrayOf(0xFF.toByte(), 0xFF.toByte()))
             .build()
+        val mode = wantedMode(ctx)
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .setScanMode(mode)
             .build()
         runCatching { scanner.startScan(listOf(f('A'), f('C'), f('S')), settings, callback) }
-            .onSuccess { running = true; Log.i(TAG, "scanning for HONE announces") }
+            .onSuccess { running = true; scanMode = mode; Log.i(TAG, "scanning for HONE announces (mode $mode)") }
             .onFailure { Log.e(TAG, "startScan failed", it) }
+    }
+
+    // Battery (22 Nov): the scan ran BALANCED all day. With the screen off and no HONE device heard
+    // for 10 min it drops to LOW_POWER (the radio's own duty cycle); back to BALANCED on screen-on
+    // or a hit. NodeService calls retune() every loop.
+    @Volatile private var scanMode = -1
+    @Volatile private var lastHitMs = 0L
+
+    private fun wantedMode(ctx: Context): Int {
+        val on = ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        val recent = System.currentTimeMillis() - lastHitMs < 10 * 60_000L
+        return if (on || recent) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER
+    }
+
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun retune(ctx: Context) {
+        if (!running || wantedMode(ctx) == scanMode) return
+        val scanner = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner ?: return
+        runCatching { scanner.stopScan(callback) }
+        running = false
+        start(ctx)
     }
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val md = result.scanRecord?.getManufacturerSpecificData(COMPANY) ?: return
             if (md.size < 5 || md[0] != 'H'.code.toByte()) return
+            lastHitMs = System.currentTimeMillis()
             if (md[1] == 'C'.code.toByte() || md[1] == 'S'.code.toByte()) { onCommitFragment(result, md); return }
             if (md[1] != 'A'.code.toByte()) return
             val seq = md[2].toInt() and 0xFF

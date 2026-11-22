@@ -201,6 +201,7 @@ class NodeService : Service() {
 
         while (scope.isActive) {
             delay(COMMIT_INTERVAL_MS)
+            runCatching { network.hone.app.data.HoneAnnounceScanner.retune(applicationContext) }
             publishPublic()
             val avail = capture.availableCount()
             if (sub == null || keystore == null || coordinator == null) {
@@ -332,7 +333,15 @@ class NodeService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
+    // Battery (22 Nov): the loop re-posted the notification every 30 s (1,041 posts and 4 min of
+    // wake lock in 11 h on the Pixel). Post only when the text changes, at most every 5 min.
+    @Volatile private var lastNotifText = ""
+    @Volatile private var lastNotifMs = 0L
+
     private fun updateNotification(status: String) {
+        val now = System.currentTimeMillis()
+        if (status == lastNotifText || now - lastNotifMs < 5 * 60_000L) return
+        lastNotifText = status; lastNotifMs = now
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(status))
     }
 
