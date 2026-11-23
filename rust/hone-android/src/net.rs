@@ -94,6 +94,8 @@ pub async fn run_swarm(
         .mesh_n(mesh_n)
         .mesh_n_low(mesh_lo)
         .mesh_n_high(mesh_hi)
+        // Light seats announce what they hold to fewer peers each heartbeat (default 6).
+        .gossip_lazy(if light { 2 } else { 6 })
         .build()
         .expect("gossipsub config");
 

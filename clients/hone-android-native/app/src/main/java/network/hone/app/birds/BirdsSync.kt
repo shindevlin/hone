@@ -74,11 +74,11 @@ object BirdsSync {
     fun publicCell(ctx: Context, lat: Double, lon: Double, acc: Float, maxRes: Int = 13): String? {
         val p = prefs(ctx)
         // Without a saved home we can't tell home from away, so nothing finer than res 7 goes out.
-        if (!p.contains("home_lat")) return Cells.cell(lat, lon, 7)
-        if (network.hone.app.home.HomeState.onHomeWifi(ctx)) return Cells.cell(lat, lon, 7)
+        if (!p.contains("home_lat")) return Cells.cell(lat, lon, minOf(7, maxRes))
+        if (network.hone.app.home.HomeState.onHomeWifi(ctx)) return Cells.cell(lat, lon, minOf(7, maxRes))
         val d = FloatArray(1)
         Location.distanceBetween(lat, lon, p.getFloat("home_lat", 0f).toDouble(), p.getFloat("home_lon", 0f).toDouble(), d)
-        if (d[0] <= p.getFloat("home_radius_m", 500f) + acc) return Cells.cell(lat, lon, 7)
+        if (d[0] <= p.getFloat("home_radius_m", 500f) + acc) return Cells.cell(lat, lon, minOf(7, maxRes))
         // Away from home: a block (res 9) at most, never a house.
         val res = (13 downTo 5).firstOrNull { Cells.EDGE_M[it] >= acc } ?: return null
         return Cells.cell(lat, lon, minOf(res, maxRes, PUBLIC_MAX_RES))
@@ -178,8 +178,11 @@ object BirdsSync {
         for (r in rows) {
             val w = r.getLong("t") / WINDOW_MS
             if (w >= current) continue                                  // window still open
-            val c = Cells.center(r.getString("cell"))
-            val cell = c?.let { publicCell(ctx, it.first, it.second, 0f, PUBLIC_MAX_RES) }
+            // Never finer than the cell Birderlands sent: a protected bird arrives at res 7, 5 or 3, and its
+            // centre must not come back out as a res-9 block.
+            val got = r.getString("cell")
+            val c = Cells.center(got)
+            val cell = c?.let { publicCell(ctx, it.first, it.second, 0f, minOf(PUBLIC_MAX_RES, Cells.res(got))) }
             if (cell == null) { held += r.getString("id"); continue }
             if (r.optString("level", "species") == "species" && range?.contains(r.getString("name")) == false) {
                 held += r.getString("id"); continue                     // unlikely here: kept on the phone, like Hone's own
@@ -187,6 +190,7 @@ object BirdsSync {
             by.getOrPut(w to cell) { HashMap() }.getOrPut(r.getString("name")) { ArrayList() } += r
         }
         PartnerHeard.mark(ctx, held, "held")
+        if (held.isNotEmpty()) Log.i(TAG, "partner held rows=${held.size} (unlikely here, or no usable cell)")
         for ((key, names) in by) {
             val (w, cell) = key
             val keep = names.filter { (name, rs) -> publishable(rs.maxOf { it.getDouble("conf") }, rs.size, range?.contains(name), tier) }
@@ -219,7 +223,9 @@ object BirdsSync {
                 post("$BASE/sightings", signed(ctx, acct, payload.toString()))
                 PartnerHeard.mark(ctx, ids, "sent")
                 Telemetry.upload(ctx, "partner_heard", true)
+                Log.i(TAG, "partner sent rows=${ids.size} names=${keep.size} res=${Cells.res(cell)}")
             } catch (e: Refused) {
+                Log.i(TAG, "partner refused rows=${ids.size} ${e.message?.take(80)}")
                 PartnerHeard.mark(ctx, ids, "refused")                   // a final answer: never blocks later rows
                 Telemetry.upload(ctx, "partner_heard", false, e.message)
             }

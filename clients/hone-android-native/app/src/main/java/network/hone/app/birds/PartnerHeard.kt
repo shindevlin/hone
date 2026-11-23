@@ -75,6 +75,7 @@ object PartnerHeard {
         val id = "${map["t"]}|${map["name"]}|${map["src"]}"
         if (row == null) {
             Telemetry.skipped(ctx, "partner_heard", "bad row from Birderlands: ${map.keys.sorted()}")
+            android.util.Log.i(TAG, "taken status=rejected keys=${map.keys.sorted()}")
             return Result.Taken("rejected")
         }
         if (row.has("cell") && Cells.center(row.getString("cell")) == null) row.remove("cell")
@@ -84,7 +85,17 @@ object PartnerHeard {
         row.put("id", id).put("status", if (row.has("cell")) "queued" else "no_cell")
         (map["photo"] as? String)?.let { keepPhoto(ctx, row, Uri.parse(it)) }
         f.appendText(row.toString() + "\n")
+        log(row)
         return Result.Taken(id)
+    }
+
+    private const val TAG = "HonePartnerHeard"
+
+    /** One logcat line per row taken, for checking the handoff over adb: never a name, a cell or a photo. */
+    private fun log(row: JSONObject) {
+        val res = row.optString("cell").takeIf { it.length >= 2 }?.let { it[1].digitToIntOrNull(16) }
+        android.util.Log.i(TAG, "taken status=${row.optString("status")} level=${row.optString("level")} src=${row.optString("src")} " +
+            "res=${res ?: "none"} proof=${row.optInt("proof")} ufl=${row.has("ufl")} photo_held=${row.has("photo_held")}")
     }
 
     /** Copies the photo once (the grant may not last). It uploads only with the player's UFL agreement. */
