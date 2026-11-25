@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.hone.app.birds.Places
 import network.hone.app.data.FlipperLog
@@ -102,6 +103,8 @@ fun FlipperDevicesCard(onOpen: () -> Unit, showEmpty: Boolean = true, title: Str
                     Icon(Icons.Filled.ChevronRight, contentDescription = "Open", tint = HoneTextDim)
                 }
                 Dim(f.statusLine())
+                Dim("Can sense: " + network.hone.app.raw.Capabilities.flipper(f.caps).sorted().joinToString(", ") +
+                    if ("wifi" !in f.caps) " · no Wi-Fi board (crowd counts come from Bluetooth, lower precision)" else "", color = HoneTextFaint)
                 Dim(if (f.connected) "This phone is relaying it" + (if (f.relayed > 0) " · ${f.relayed} batches sent" else "") + ". Tap to see what it sees."
                     else "Not heard by this phone lately. Another HONE phone may be carrying it.", color = HoneTextFaint)
             }
@@ -111,7 +114,7 @@ fun FlipperDevicesCard(onOpen: () -> Unit, showEmpty: Boolean = true, title: Str
 
 /** What the Flipper is seeing, in plain English. Counts and scrambled ids only. */
 @Composable
-fun FlipperScreen(onBack: () -> Unit) {
+fun FlipperScreen(onBack: () -> Unit, onFirmware: () -> Unit = {}, onWifi: () -> Unit = {}) {
     val ctx = LocalContext.current
     val live by HoneAnnounceScanner.devices.collectAsStateWithLifecycle()
     val cov by SightingsEngine.live.collectAsStateWithLifecycle()
@@ -151,6 +154,12 @@ fun FlipperScreen(onBack: () -> Unit) {
         }
         Dim("Your Flipper is a pocket radio sensor. It notices Wi-Fi, radio, infrared and tags around it and sends HONE " +
             "counts through your phone, never what it heard. Here is what it noticed and why that helps.")
+        OutlinedButton(onFirmware, modifier = Modifier.fillMaxWidth()) {
+            Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_open))
+        }
+        OutlinedButton(onWifi, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Wifi, null); Spacer(Modifier.width(8.dp)); Text("Wi-Fi networks")
+        }
         if (f == null) {
             HoneBox { Dim("No Flipper heard yet. Turn on Bluetooth and bring a HONE Flipper close to this phone.") }
             return@Column
@@ -171,6 +180,46 @@ fun FlipperScreen(onBack: () -> Unit) {
             })
             Tech("id ${f.id} · owner ${f.owner.ifEmpty { "?" }} · ${f.caps.joinToString(" ")} · ${f.rssi} dBm")
         }
+        // Field alarm: this phone keeps failing to verify what the Flipper signs (FlipperHealth)
+        val health = remember(tick, f.id) { network.hone.app.data.FlipperHealth.get(ctx, f.id) }
+        if (health.alarm) HoneBox(border = HoneAmber) {
+            Text("Flipper data rejected: update needed", fontWeight = FontWeight.Bold, color = HoneText)
+            Dim("This phone dropped ${health.bad} frames from this Flipper because their signatures did not check out, " +
+                "and none verified since. Update the HONE app and the Flipper firmware so they match.")
+            Tech("last good ${flAgo(health.lastGoodMs)} · last rejected ${flAgo(health.lastBadMs)}")
+        }
+        // Sensors the chain cannot verify yet: commits for them are held, never dropped (HoneAnnounceScanner)
+        val mine = f.owner.isNotEmpty() && f.owner == remember { runCatching { network.hone.app.telemetry.Telemetry.account(ctx) }.getOrNull() }
+        val held = remember(tick, f.id) { network.hone.app.data.FlipperHealth.reasons(ctx, f.id) }
+        val needs by produceState<List<network.hone.app.data.FlipperEnroll.Need>?>(null, f.id, tick / 8) {
+            value = if (!mine) null else withContext(Dispatchers.IO) { runCatching { network.hone.app.data.FlipperEnroll.missing(f.id) }.getOrNull() }
+        }
+        var confirm by remember { mutableStateOf(false) }
+        var enrolling by remember { mutableStateOf(false) }
+        var enrollOut by remember { mutableStateOf<List<String>>(emptyList()) }
+        val scope = rememberCoroutineScope()
+        val missingNames = needs.orEmpty().map { network.hone.app.data.FlipperSync.GROUPS[it.group] }
+        if (held.isNotEmpty() || missingNames.isNotEmpty() || enrollOut.isNotEmpty()) HoneBox(border = HoneAmber) {
+            Text("Some sensors are not registered on chain", fontWeight = FontWeight.Bold, color = HoneText)
+            held.forEach { Dim("Flipper data held: $it") }
+            if (missingNames.isNotEmpty()) Dim("Not enrolled: ${missingNames.joinToString(", ")}. Their commits wait on this phone (and stay on the Flipper's SD card) until they are.")
+            if (mine && missingNames.isNotEmpty()) Button({ confirm = true }, Modifier.fillMaxWidth(), enabled = !enrolling,
+                colors = ButtonDefaults.buttonColors(containerColor = HoneOrange)) { Text(if (enrolling) "Enrolling..." else "Enroll missing sensors") }
+            enrollOut.forEach { Tech(it) }
+        }
+        if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text("Enroll missing sensors") },
+            text = { Text("Sign with your posting key on this phone and register this Flipper's device key for: " +
+                missingNames.joinToString(", ") + ". This is a chain transaction from your account.") },
+            confirmButton = { TextButton({
+                confirm = false; enrolling = true
+                val list = needs.orEmpty()
+                scope.launch {
+                    enrollOut = withContext(Dispatchers.IO) { network.hone.app.data.FlipperEnroll.enroll(ctx, f.id, f.owner, list) }
+                    enrolling = false
+                }
+            }) { Text("Sign and enroll", color = HoneOrange) } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
         Segmented(listOf("Last hour", "Today"), range) { range = it }
         // Timeline
         val buckets = if (range == 0) 12 else 24

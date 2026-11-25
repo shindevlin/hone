@@ -144,6 +144,7 @@ object DeviceStatus {
                 "validated" to (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true),
                 "metered" to (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false)),
             "cell7" to cell7,
+            "relay" to network.hone.app.data.RelayStats.snapshot(ctx),
             "sensors" to mapOf(
                 "sound" to mapOf("enabled" to soundOn, "mic_permission" to mic, "listening" to sound.listening,
                     "status" to sound.status.take(80), "last_event_s" to ageS(Telemetry.birdLastMs, now),

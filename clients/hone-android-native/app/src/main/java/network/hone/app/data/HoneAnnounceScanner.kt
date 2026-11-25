@@ -41,6 +41,8 @@ data class HoneDevice(
     val lastSeenMs: Long,
     val relayed: Int = 0,          // batch commits this phone submitted to the chain
     val queued: Int = 0,           // heard but not yet accepted (no node reachable, etc.)
+    val historyMismatch: Boolean = false, // fw >= 2.3.0: chain head not in its history, commits paused
+    val syncOn: Boolean = false,          // fw >= 2.3.0: signs seq'd 'HS' commits (sync before submit)
 )
 
 /**
@@ -58,8 +60,8 @@ object HoneAnnounceScanner {
     private val _devices = MutableStateFlow<Map<String, HoneDevice>>(emptyMap())
     val devices: StateFlow<Map<String, HoneDevice>> = _devices.asStateFlow()
 
-    private val frags = HashMap<String, HashMap<Int, ByteArray>>()
-    private val done = LinkedHashSet<String>()
+    /** Announces repeat for 30 s under one seq; a partial older than a minute is from another frame. */
+    private val annAsm = FlipperFrames.Assembler(ttlMs = 60_000, doneMs = 25_000)
     private val chainChecked = HashMap<String, Pair<Boolean?, Long>>() // deviceId -> (ok, at)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var running = false
@@ -83,40 +85,66 @@ object HoneAnnounceScanner {
             .setManufacturerData(COMPANY, byteArrayOf('H'.code.toByte(), k.code.toByte()),
                 byteArrayOf(0xFF.toByte(), 0xFF.toByte()))
             .build()
+        val mode = wantedMode(ctx)
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .setScanMode(mode)
             .build()
-        runCatching { scanner.startScan(listOf(f('A'), f('C')), settings, callback) }
-            .onSuccess { running = true; Log.i(TAG, "scanning for HONE announces") }
+        runCatching { scanner.startScan(listOf(f('A'), f('C'), f('S')), settings, callback) }
+            .onSuccess { running = true; scanMode = mode; Log.i(TAG, "scanning for HONE announces (mode $mode)") }
             .onFailure { Log.e(TAG, "startScan failed", it) }
+    }
+
+    // Battery (22 Nov): the scan ran BALANCED all day. With the screen off and no HONE device heard
+    // for 10 min it drops to LOW_POWER (the radio's own duty cycle); back to BALANCED on screen-on
+    // or a hit. NodeService calls retune() every loop.
+    @Volatile private var scanMode = -1
+    @Volatile private var lastHitMs = 0L
+
+    private fun wantedMode(ctx: Context): Int {
+        val on = ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        val recent = System.currentTimeMillis() - lastHitMs < 10 * 60_000L
+        return if (on || recent) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER
+    }
+
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun retune(ctx: Context) {
+        if (!running || wantedMode(ctx) == scanMode) return
+        val scanner = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner ?: return
+        runCatching { scanner.stopScan(callback) }
+        running = false
+        start(ctx)
     }
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val md = result.scanRecord?.getManufacturerSpecificData(COMPANY) ?: return
             if (md.size < 5 || md[0] != 'H'.code.toByte()) return
-            if (md[1] == 'C'.code.toByte()) { onCommitFragment(result, md); return }
+            lastHitMs = System.currentTimeMillis()
+            if (md[1] == 'C'.code.toByte() || md[1] == 'S'.code.toByte()) { onCommitFragment(result, md); return }
             if (md[1] != 'A'.code.toByte()) return
             val seq = md[2].toInt() and 0xFF
             val idx = (md[3].toInt() and 0xFF) shr 4
             val total = md[3].toInt() and 0x0F
             if (total == 0 || idx >= total) return
             val key = "${result.device.address}/$seq"
+            val now = System.currentTimeMillis()
             synchronized(this@HoneAnnounceScanner) {
-                if (key in done) { touch(result); return }
-                val m = frags.getOrPut(key) { HashMap() }
-                m[idx] = md.copyOfRange(4, md.size)
-                if (m.size < total) return
-                done.add(key); frags.remove(key)
-                while (done.size > 256) done.remove(done.first())
-                if (frags.size > 256) frags.clear()
-                val frame = (0 until total).fold(ByteArray(0)) { acc, i -> acc + m.getValue(i) }
-                parse(frame, result.rssi)?.let {
-                    addrToId[result.device.address] = it.deviceId
-                    publish(it)
-                    network.hone.app.sightings.SightingsEngine.onFlipperFrame(it.deviceId, "announce", result.rssi)
-                    runCatching { network.hone.app.raw.RawRecorder.onFlipperSigned(it.deviceId, "announce", frame, result.rssi, it.owner.ifEmpty { null }) }
+                if (annAsm.isDone(key, now)) { touch(result); return }
+                val frame = annAsm.add(key, idx, total, md.copyOfRange(4, md.size), now) ?: return
+                val it = parse(frame, result.rssi) ?: return
+                if (!it.signatureOk) {
+                    // never publish an unverified announce; a clean copy repeats within seconds
+                    annAsm.reject(key)
+                    appCtx?.let { c -> FlipperHealth.record(c, it.deviceId, false) }
+                    Log.w(TAG, "announce ${it.deviceId}: bad signature, dropped (will retry)")
+                    return
                 }
+                appCtx?.let { c -> FlipperHealth.record(c, it.deviceId, true) }
+                addrToId[result.device.address] = it.deviceId
+                publish(it, result.device.address)
+                network.hone.app.sightings.SightingsEngine.onFlipperFrame(it.deviceId, "announce", result.rssi)
+                runCatching { network.hone.app.raw.RawRecorder.onFlipperSigned(it.deviceId, "announce", frame, result.rssi, it.owner.ifEmpty { null }) }
             }
         }
         override fun onScanFailed(errorCode: Int) {
@@ -129,10 +157,12 @@ object HoneAnnounceScanner {
     // ── Batch commits ('HC'): the Flipper signs the chain's SENSOR_DATA_COMMIT
     // message itself; this phone only carries it to a node, so it can do that from
     // anywhere with a connection. Queue survives restarts (relay_queue.json).
-    private val GROUPS = listOf("subghz", "wifi", "tags", "ir")
-    private val GROUP_TYPE = listOf("continuous", "continuous", "event", "event")
-    private val commitFrags = HashMap<String, HashMap<Int, ByteArray>>()
-    private val commitDone = LinkedHashSet<String>()
+    // All six groups (subghz, wifi, tags, ir, blecrowd, sightings): earlier versions knew only four and
+    // silently dropped blecrowd and sightings commits.
+    private val GROUPS = FlipperFrames.GROUPS
+    private val GROUP_TYPE = FlipperFrames.TYPES
+    /** A commit is re-broadcast for 15 min, one slot per announce cycle: its fragments may take minutes. */
+    private val commitAsm = FlipperFrames.Assembler(ttlMs = 5 * 60_000, doneMs = 16 * 60_000)
     private val seenBatches = LinkedHashSet<String>()       // batch hashes handled
     private val pending = ArrayList<JSONObject>()            // signed commits awaiting a node
     private val relayedBy = HashMap<String, Int>()
@@ -144,20 +174,11 @@ object HoneAnnounceScanner {
         val idx = (md[3].toInt() and 0xFF) shr 4
         val total = md[3].toInt() and 0x0F
         if (total == 0 || idx >= total) return
-        val key = "${result.device.address}/$seq"
-        val data: ByteArray
-        synchronized(this) {
-            if (key in commitDone) return
-            val m = commitFrags.getOrPut(key) { HashMap() }
-            m[idx] = md.copyOfRange(4, md.size)
-            if (m.size < total) return
-            commitDone.add(key); commitFrags.remove(key)
-            while (commitDone.size > 512) commitDone.remove(commitDone.first())
-            if (commitFrags.size > 256) commitFrags.clear()
-            data = (0 until total).fold(ByteArray(0)) { acc, i -> acc + m.getValue(i) }
-        }
-        if (data.size != 107) return
-        val devId = data.copyOfRange(0, 8).hex()
+        val key = "${md[1].toInt().toChar()}/${result.device.address}/$seq"
+        val data = commitAsm.add(key, idx, total, md.copyOfRange(4, md.size), System.currentTimeMillis()) ?: return
+        if (md[1] == 'S'.code.toByte()) { onSyncedCommit(result, data, key); return }
+        val lc = FlipperFrames.parseLegacy(data) ?: return
+        val devId = lc.devId
         // Stamp the frame with this phone's location (private layer; relay unchanged).
         network.hone.app.sightings.SightingsEngine.onFlipperFrame(devId, "commit", result.rssi)
         // Any owner's Flipper: keep its signed commit frame unaltered in this phone's raw record (relay).
@@ -173,12 +194,67 @@ object HoneAnnounceScanner {
             // Announce not caught yet: take the device key + owner from the chain instead.
             scope.launch {
                 val known = chainKey(devId) ?: return@launch
-                verifyAndQueue(devId, group, count, hash, sig, known.first, known.second)
+                verifyAndQueue(devId, group, count, hash, sig, known.first, known.second, key, result.rssi)
             }
             return
         }
-        verifyAndQueue(devId, group, count, hash, sig, heard.pubkey, heard.owner)
+        verifyAndQueue(devId, group, count, hash, sig, heard.pubkey, heard.owner, key, result.rssi)
     }
+
+    // ── Seq'd commits ('HS', firmware >= 2.3.0, sync before submit): the Flipper signs the chain
+    // message with seq and prev_head (the chain head this phone's owner wrote to it); relayed as is.
+    private fun onSyncedCommit(result: ScanResult, data: ByteArray, key: String) {
+        val c = FlipperSync.parseS(data) ?: return
+        network.hone.app.sightings.SightingsEngine.onFlipperFrame(c.devId, "commit", result.rssi)
+        runCatching { network.hone.app.raw.RawRecorder.onFlipperSigned(c.devId, "commit", data, result.rssi, _devices.value[c.devId]?.owner?.ifEmpty { null }) }
+        synchronized(this) { if ("${c.hash}/${c.seq}" in seenBatches) return }
+        val heard = _devices.value[c.devId]?.takeIf { it.signatureOk && it.owner.isNotEmpty() }
+        if (heard == null) {
+            scope.launch {
+                val known = chainKey(c.devId) ?: return@launch
+                verifyAndQueueSynced(c, known.first, known.second, key, result.rssi)
+            }
+            return
+        }
+        verifyAndQueueSynced(c, heard.pubkey, heard.owner, key, result.rssi)
+    }
+
+    private fun verifyAndQueueSynced(c: FlipperSync.SCommit, pubkey: String, owner: String, key: String, rssi: Int? = null) {
+        val type = FlipperSync.TYPES[c.group]
+        if (!FlipperFrames.verifySynced(c, pubkey, owner)) {
+            commitAsm.reject(key)
+            appCtx?.let { ctx -> FlipperHealth.record(ctx, c.devId, false) }
+            Log.w(TAG, "seq'd commit from ${c.devId}: bad signature, dropped (will retry)"); return
+        }
+        appCtx?.let { ctx -> FlipperHealth.record(ctx, c.devId, true) }
+        val body = FlipperSync.body(c, owner, account)
+        stampHeard(body, c.sensorId, c.hash, c.seq.toLong(), rssi)
+        synchronized(this) {
+            if (!seenBatches.add("${c.hash}/${c.seq}")) return
+            while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
+            pending.add(body)
+            savePending()
+        }
+        val group = FlipperSync.GROUPS[c.group]
+        appCtx?.let { ctx ->
+            runCatching { FlipperLog.add(ctx, c.devId, group, c.count, c.hash) }
+            runCatching { network.hone.app.sightings.SightingsEngine.onFlipperCommit(group, c.count) }
+            network.hone.app.telemetry.FlipperPublisher.record(ctx, c.sensorId, owner, c.hash, c.count, type,
+                FlipperSync.hex(c.sig), pubkey, null)
+        }
+        Log.i(TAG, "commit ${c.sensorId} x${c.count} seq ${c.seq} heard, queued")
+        updateCounts(c.devId)
+        scope.launch { flush() }
+    }
+
+    private fun verify(pubkey: String, msg: String, sig: ByteArray): Boolean = runCatching {
+        Ed25519Signer().run {
+            init(false, Ed25519PublicKeyParameters(pubkey.unhex(), 0))
+            val b = msg.toByteArray()
+            update(b, 0, b.size)
+            verifySignature(sig)
+        }
+    }.getOrDefault(false)
 
     private val chainKeys = HashMap<String, Pair<String, String>>() // devId -> (pubkey, owner)
 
@@ -193,28 +269,31 @@ object HoneAnnounceScanner {
         return (pk to owner).also { chainKeys[devId] = it }
     }
 
+    /** Ties the relayed record to this phone's GPS (signed by the phone; the device's signature is untouched). */
+    private fun stampHeard(body: JSONObject, sensorId: String, hash: String, seq: Long?, rssi: Int?) {
+        val ctx = appCtx ?: return
+        RelayStats.add(ctx, "heard")
+        HeardAt.stamp(ctx, sensorId, hash, seq, rssi)?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
+    }
+
     private fun verifyAndQueue(
         devId: String, group: Int, count: Int, hash: String, sig: ByteArray,
-        pubkey: String, owner: String,
+        pubkey: String, owner: String, key: String, rssi: Int? = null,
     ) {
         val sensorId = "flipper-$devId-${GROUPS[group]}"
-        val msg = "{\"chain_id\":\"hone\",\"type\":\"SENSOR_DATA_COMMIT\"," +
-            "\"sensor_id\":\"$sensorId\",\"owner\":\"${owner}\",\"batch_hash\":\"$hash\"," +
-            "\"reading_count\":$count,\"sensor_type\":\"${GROUP_TYPE[group]}\",\"signed_by\":\"${owner}\"}"
-        val ok = runCatching {
-            Ed25519Signer().run {
-                init(false, Ed25519PublicKeyParameters(pubkey.unhex(), 0))
-                val b = msg.toByteArray()
-                update(b, 0, b.size)
-                verifySignature(sig)
-            }
-        }.getOrDefault(false)
-        if (!ok) { Log.w(TAG, "commit from $devId: bad signature, dropped"); return }
+        val ok = FlipperFrames.verifyLegacy(FlipperFrames.Legacy(devId, group, count, hash, sig), pubkey, owner)
+        if (!ok) {
+            commitAsm.reject(key)
+            appCtx?.let { c -> FlipperHealth.record(c, devId, false) }
+            Log.w(TAG, "commit from $devId: bad signature, dropped (will retry)"); return
+        }
+        appCtx?.let { c -> FlipperHealth.record(c, devId, true) }
         val body = JSONObject()
             .put("sensor_id", sensorId).put("owner", owner).put("batch_hash", hash)
             .put("reading_count", count).put("sensor_type", GROUP_TYPE[group])
             .put("signature", sig.hex())
         if (account.isNotEmpty()) body.put("gateway_account", account)
+        stampHeard(body, sensorId, hash, null, rssi)
         synchronized(this) {
             if (!seenBatches.add(hash)) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
@@ -232,23 +311,105 @@ object HoneAnnounceScanner {
         scope.launch { flush() }
     }
 
-    /** Submit queued commits. 400 = rejected for good (e.g. already committed): drop it. */
+    // ── Held commits: the chain cannot verify them yet because their sensor has no device key
+    // enrolled (the node then checks the owner's posting key and refuses). Kept, never dropped, and
+    // posted again once GET /api/sensor/:id shows the device key (relay_held.json survives restarts).
+    private val held = ArrayList<JSONObject>()
+    private val regCache = HashMap<String, Pair<Long, Boolean>>()   // sensor id -> (at, has device key)
+
+    /** Does the chain hold a device key for this sensor? null = no node reachable. Cached 10 min (1 min when not). */
+    private fun deviceKeyOnChain(sensorId: String): Boolean? {
+        synchronized(regCache) {
+            regCache[sensorId]?.let { (t, v) -> if (System.currentTimeMillis() - t < (if (v) 600_000L else 60_000L)) return v }
+        }
+        val (code, body) = ChainHttp.getWithCode("/api/sensor/$sensorId") ?: return null
+        if (code >= 500) return null
+        val v = code in 200..299 && runCatching { JSONObject(body ?: "").optString("device_pubkey").length == 64 }.getOrDefault(false)
+        synchronized(regCache) { regCache[sensorId] = System.currentTimeMillis() to v }
+        return v
+    }
+
+    /** A refusal that means "this sensor is not enrolled", not "this commit is bad". */
+    private fun isEnrollmentRefusal(body: String): Boolean {
+        val b = body.lowercase()
+        return "signature verification failed" in b || "neither a posting key nor an enrolled device key" in b ||
+            "is enrolled to" in b || "signature required" in b
+    }
+
+    private fun groupOf(sensorId: String) = sensorId.substringAfterLast('-')
+
+    private fun hold(b: JSONObject, why: String) {
+        val sid = b.optString("sensor_id")
+        val devId = sid.split("-").getOrNull(1) ?: ""
+        synchronized(this) {
+            pending.removeAll { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }
+            if (held.none { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }) held.add(b)
+            savePending()
+        }
+        appCtx?.let { c -> FlipperHealth.noteUnregistered(c, devId, groupOf(sid)) }
+        Log.w(TAG, "commit $sid held: sensor ${groupOf(sid)} not registered on chain ($why)")
+        updateCounts(devId)
+    }
+
+    /** Held commits whose sensor now has a device key go back to the queue. */
+    private fun releaseHeld() {
+        val ids = synchronized(this) { held.map { it.optString("sensor_id") }.distinct() }
+        for (sid in ids) {
+            if (deviceKeyOnChain(sid) != true) continue
+            synchronized(this) {
+                val back = held.filter { it.optString("sensor_id") == sid }
+                held.removeAll(back.toSet()); pending.addAll(back); savePending()
+            }
+            appCtx?.let { c -> FlipperHealth.clearUnregistered(c, sid.split("-").getOrNull(1) ?: "", groupOf(sid)) }
+            Log.i(TAG, "sensor $sid now registered: held commits queued again")
+        }
+    }
+
+    /** Submit queued commits. Unregistered sensors: hold. 2xx: logged with the entry hash. Other 4xx: dropped. */
     private fun flush() {
+        releaseHeld()
         val batch = synchronized(this) { ArrayList(pending) }
         for (b in batch) {
+            val sid = b.optString("sensor_id")
+            // check registration first: a commit for a sensor without a device key cannot verify on chain
+            when (deviceKeyOnChain(sid)) {
+                null -> break                      // offline
+                false -> { hold(b, "no device key"); continue }
+                true -> {}
+            }
             val res = ChainHttp.postJson("/api/sensor/commit", b.toString()) ?: break // offline
-            val devId = b.optString("sensor_id").split("-").getOrNull(1) ?: ""
+            val devId = sid.split("-").getOrNull(1) ?: ""
+            if (res.first in 400..499 && isEnrollmentRefusal(res.second)) {
+                synchronized(regCache) { regCache.remove(sid) }
+                if (deviceKeyOnChain(sid) != true) { hold(b, "refused ${res.first}"); continue }
+                // the device key IS enrolled and still refused: a commit this key did not sign. Dropped below.
+                appCtx?.let { c -> FlipperHealth.record(c, devId, false) }
+            }
+            if (res.first in 200..299) {
+                val j = runCatching { JSONObject(res.second) }.getOrNull()
+                Log.i(TAG, "commit $sid batch ${b.optString("batch_hash").take(16)} relayed: HTTP ${res.first} " +
+                    "entry ${j?.optString("hash") ?: "?"} accepted=${j?.optBoolean("accepted")} body ${res.second.take(400)}")
+            }
             if (res.first in 200..299 || res.first in 400..499) {
-                synchronized(this) { pending.removeAll { it.optString("batch_hash") == b.optString("batch_hash") }; savePending() }
+                synchronized(this) {
+                    pending.removeAll { it.optString("batch_hash") == b.optString("batch_hash") && it.optLong("seq", -1) == b.optLong("seq", -1) }
+                    savePending()
+                }
+                // seq'd commit: tell the owner's Flipper the new head (or that it must resync)
+                if (b.has("seq")) appCtx?.let { c ->
+                    if (res.first in 200..299) FlipperSync.onRelayAccepted(c, devId, b.optString("owner"))
+                    else FlipperSync.onRelayRefused(c, devId, b.optString("owner"), res.second)
+                }
                 if (res.first in 200..299) relayedBy[devId] = (relayedBy[devId] ?: 0) + 1
                 else Log.w(TAG, "commit ${b.optString("sensor_id")} refused ${res.first}: ${res.second.take(160)}")
+                appCtx?.let { c -> RelayStats.add(c, if (res.first in 200..299) "accepted" else "refused") }
                 updateCounts(devId)
             }
         }
     }
 
     private fun updateCounts(devId: String) {
-        val q = synchronized(this) { pending.count { it.optString("sensor_id").contains(devId) } }
+        val q = synchronized(this) { (pending + held).count { it.optString("sensor_id").contains(devId) } }
         _devices.value[devId]?.let {
             _devices.value = _devices.value + (devId to it.copy(relayed = relayedBy[devId] ?: 0, queued = q))
         }
@@ -256,13 +417,25 @@ object HoneAnnounceScanner {
 
     private fun queueFile() = appCtx?.filesDir?.resolve("hone-node/relay_queue.json")
 
+    private fun heldFile() = appCtx?.filesDir?.resolve("hone-node/relay_held.json")
+
     private fun savePending() {
         runCatching { queueFile()?.writeText(org.json.JSONArray(pending).toString()) }
+        runCatching { heldFile()?.writeText(org.json.JSONArray(held).toString()) }
     }
 
     private fun loadPending(ctx: Context) {
         appCtx = ctx.applicationContext
         account = runCatching { ctx.filesDir.resolve("hone-node/witness_account").readText().trim() }.getOrDefault("")
+        runCatching {
+            val arr = org.json.JSONArray(heldFile()?.readText() ?: return@runCatching)
+            synchronized(this) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    held.add(o); seenBatches.add(o.optString("batch_hash"))
+                }
+            }
+        }
         runCatching {
             val arr = org.json.JSONArray(queueFile()?.readText() ?: return)
             synchronized(this) {
@@ -286,46 +459,27 @@ object HoneAnnounceScanner {
     }
 
     private fun parse(f: ByteArray, rssi: Int): HoneDevice? {
-        if (f.size < 32 + 64 || f[0] != 'H'.code.toByte() || f[1] != '2'.code.toByte()) return null
-        val type = f[2].toInt() and 0xFF
-        val blen = f[3].toInt() and 0xFF
-        if (type != 8 || f.size != 32 + blen + 64 || blen < 56) return null
-        val bb = ByteBuffer.wrap(f).order(ByteOrder.LITTLE_ENDIAN)
-        val devId = f.copyOfRange(4, 12)
-        val counter = bb.getInt(12).toLong() and 0xFFFFFFFFL
-        val body = f.copyOfRange(32, 32 + blen)
-        val sig = f.copyOfRange(32 + blen, f.size)
-        val pk = body.copyOfRange(0, 32)
-        val b = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)
-        val caps = b.getShort(32).toInt() and 0xFFFF
-        val newest = b.getInt(34).toLong() and 0xFFFFFFFFL
-        val batt = body[38].toInt() and 0xFF
-        val flags = body[39].toInt() and 0xFF
-        val owner = String(body.copyOfRange(40, 56), Charsets.UTF_8).trimEnd('\u0000').trim()
-        val sigOk = runCatching {
-            Ed25519Signer().run {
-                init(false, Ed25519PublicKeyParameters(pk, 0))
-                update(f, 0, 32 + blen)
-                verifySignature(sig)
-            }
-        }.getOrDefault(false) && devId.contentEquals(pk.copyOfRange(0, 8))
-        val id = devId.hex()
+        val a = FlipperFrames.parseAnnounce(f) ?: return null
+        val id = a.devId.hex()
         return HoneDevice(
-            deviceId = id, pubkey = pk.hex(), owner = owner, signatureOk = sigOk,
+            deviceId = id, pubkey = a.pubkey.hex(), owner = a.owner, signatureOk = a.sigOk,
             chainOwnerOk = chainChecked[id]?.first,
-            batteryPct = batt, caps = CAPS.filterIndexed { i, _ -> (caps shr i) and 1 == 1 },
-            extPower = flags and 1 != 0, paused = flags and 2 != 0,
-            counter = counter, newestReading = newest, rssi = rssi,
+            batteryPct = a.battery, caps = CAPS.filterIndexed { i, _ -> (a.caps shr i) and 1 == 1 },
+            extPower = a.flags and 1 != 0, paused = a.flags and 2 != 0,
+            historyMismatch = a.flags and FlipperSync.ANN_MISMATCH != 0, syncOn = a.flags and FlipperSync.ANN_SYNC_ON != 0,
+            counter = a.counter, newestReading = a.newest, rssi = rssi,
             lastSeenMs = System.currentTimeMillis(),
         )
     }
 
-    private fun publish(d0: HoneDevice) {
+    private fun publish(d0: HoneDevice, address: String) {
         val prev = _devices.value[d0.deviceId]
         val d = d0.copy(relayed = relayedBy[d0.deviceId] ?: 0, queued = prev?.queued ?: 0)
         _devices.value = _devices.value + (d.deviceId to d)
         appCtx?.let { c -> runCatching { FlipperLog.seen(c, d) } }
-        Log.i(TAG, "announce ${d.deviceId} owner=${d.owner} sig=${d.signatureOk} batt=${d.batteryPct}%")
+        Log.i(TAG, "announce ${d.deviceId} owner=${d.owner} sig=${d.signatureOk} batt=${d.batteryPct}%" +
+            (if (d.syncOn) " sync" else "") + (if (d.historyMismatch) " HISTORY-MISMATCH" else ""))
+        appCtx?.let { c -> runCatching { FlipperSync.onAnnounce(c, d, address) } }
         val last = chainChecked[d.deviceId]
         if (d.signatureOk && (last == null || System.currentTimeMillis() - last.second > 300_000)) {
             chainChecked[d.deviceId] = (last?.first) to System.currentTimeMillis()

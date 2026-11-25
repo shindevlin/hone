@@ -46,7 +46,7 @@ import java.security.MessageDigest
  *
  * Settings example (written by the operator, e.g. via adb run-as):
  *   {"chain_id":"hone","owner":"josh","node_url":"https://honemesh.net/chain",
- *    "sensor_id_prefix":"moto-gpower","sensor_type":"continuous",
+ *    "sensor_id_prefix":"moto-gpower","sensor_type":"continuous",   (new installs: model + phone key hash)
  *    "channels":["accel","gyro","mag","baro","light","proximity"]}
  * GNSS is never submitted by default: its value would publish the phone's location.
  *
@@ -76,7 +76,9 @@ class NodeService : Service() {
         startForegroundCompat(buildNotification("Starting sensor node…"))
         if (network.hone.app.telemetry.Telemetry.serviceStartedMs == 0L)
             network.hone.app.telemetry.Telemetry.serviceStartedMs = System.currentTimeMillis()
-        capture.start()
+        // Only what an operator asked to submit; nothing when no channels are configured (battery).
+        capture.stop()
+        capture.startBackground(loadSubmission()?.channels.orEmpty())
         // Keep listening for HONE device announces while the node runs in the background.
         network.hone.app.data.HoneAnnounceScanner.start(applicationContext)
         // Coverage sensing + rotating-id advert (spec 1a/1b/2a).
@@ -88,11 +90,56 @@ class NodeService : Service() {
             (network.hone.app.data.NodeRepositories.get(applicationContext)
                 as? network.hone.app.data.BridgeNodeRepository)?.ensureStarted()
         }
+        watchNetwork()
         if (loop?.isActive != true) loop = scope.launch { runLoop() }
         return START_STICKY
     }
 
     private fun dataDir(): File = File(filesDir, "hone-node").apply { mkdirs() }
+
+    // ── Seat and network changes (battery, 14 Nov) ─────────────────────────────────
+    // The seat's libp2p connections stay on the network they were opened on. Opened on mobile
+    // data, they kept streaming over (roaming) mobile data for hours after the phone was back
+    // on Wi-Fi. When the default network changes between Wi-Fi and mobile data, the seat is
+    // restarted so it reconnects over the new one (at most once every 2 min).
+    private var netCb: android.net.ConnectivityManager.NetworkCallback? = null
+    @Volatile private var lastTransport: String? = null
+    @Volatile private var lastSeatRestartMs = 0L
+
+    private fun watchNetwork() {
+        if (netCb != null) return
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(n: android.net.Network, caps: android.net.NetworkCapabilities) {
+                val t = when {
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                    else -> "other"
+                }
+                val prev = lastTransport
+                lastTransport = t
+                if (prev != null && prev != t) restartSeat("default network $prev -> $t")
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netCb = cb }
+    }
+
+    private fun restartSeat(why: String) {
+        if (!File(dataDir(), "witness_account").exists()) return
+        val now = System.currentTimeMillis()
+        if (now - lastSeatRestartMs < 120_000L) return
+        lastSeatRestartMs = now
+        scope.launch {
+            delay(5_000)   // let the new network settle
+            val repo = network.hone.app.data.NodeRepositories.get(applicationContext)
+                as? network.hone.app.data.BridgeNodeRepository ?: return@launch
+            Log.i(TAG, "restarting the seat: $why")
+            runCatching { repo.stop() }
+            delay(1_000)
+            runCatching { repo.ensureStarted() }
+        }
+    }
 
     private fun loadSubmission(): Submission? = runCatching {
         val f = File(dataDir(), "sensor_settings.json")
@@ -102,7 +149,13 @@ class NodeService : Service() {
             chainId = j.getString("chain_id"),
             owner = j.getString("owner"),
             nodeUrl = publicNodeUrl(j.getString("node_url")),
-            sensorIdPrefix = j.getString("sensor_id_prefix"),
+            // A saved prefix is kept (enrolled ids); a settings file without one gets this phone's own
+            // per-key prefix (PhoneSensorId), written back so it never changes afterwards.
+            sensorIdPrefix = j.optString("sensor_id_prefix").trim().ifEmpty {
+                network.hone.app.data.PhoneSensorId.forThisPhone(this, null).also {
+                    runCatching { f.writeText(j.put("sensor_id_prefix", it).toString(2)) }
+                }
+            },
         )
         val chans = j.optJSONArray("channels")
         val set = buildSet { if (chans != null) for (i in 0 until chans.length()) add(chans.getString(i)) }
@@ -124,6 +177,7 @@ class NodeService : Service() {
         runCatching { network.hone.app.birds.BirdsSync.syncNow(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "birds", it) }
         runCatching { network.hone.app.raw.RawUploader.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "raw", it) }
         runCatching { network.hone.app.telemetry.CoverageSubmitter.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "coverage", it) }
+        runCatching { network.hone.app.birds.BirdChainSubmitter.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "bird chain", it) }
         runCatching { network.hone.app.telemetry.FlipperPublisher.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "flipper", it) }
         runCatching { network.hone.app.telemetry.DeviceStatus.maybeSend(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "status", it) }
     }
@@ -136,15 +190,18 @@ class NodeService : Service() {
                 .getOrNull()
         } else null
         val coordinator = sub?.let {
-            SensorSubmissionCoordinator(SensorCommitClient(it.settings.chainId, NodeSensorTransport(it.settings.nodeUrl)))
+            SensorSubmissionCoordinator(SensorCommitClient(it.settings.chainId, NodeSensorTransport(it.settings.nodeUrl),
+                network.hone.app.data.DeviceSync.engine(this, it.settings.nodeUrl)))
         }
         val identities = HashMap<String, DeviceSensorIdentity>()
+        val lastSent = HashMap<String, Pair<Double, Long>>()   // channel -> (value, ms): commit on change
         var accepted = 0L
         var rejected = 0L
         var lastError = ""
 
         while (scope.isActive) {
             delay(COMMIT_INTERVAL_MS)
+            runCatching { network.hone.app.data.HoneAnnounceScanner.retune(applicationContext) }
             publishPublic()
             val avail = capture.availableCount()
             if (sub == null || keystore == null || coordinator == null) {
@@ -155,6 +212,10 @@ class NodeService : Service() {
                 if (!ch.available || ch.id !in sub.channels) continue
                 val n = capture.drainSampleCount(ch.id)
                 if (n == 0L) continue
+                val prev = lastSent[ch.id]
+                val nowMs = System.currentTimeMillis()
+                if (prev != null && nowMs - prev.second < 15 * 60_000L && !changed(ch.id, prev.first, ch.value)) continue
+                lastSent[ch.id] = ch.value to nowMs
                 val sensorId = sub.settings.sensorId(ch.id)
                 val identity = identities[sensorId]
                     ?: runCatching { keystore.getOrCreate(sensorId) }
@@ -204,6 +265,17 @@ class NodeService : Service() {
         }
     }
 
+    /** Did a channel's value move beyond its noise band since the last commit? */
+    private fun changed(id: String, a: Double, b: Double): Boolean {
+        if (a.isNaN() || b.isNaN()) return a.isNaN() != b.isNaN()
+        val d = kotlin.math.abs(a - b)
+        return when (id) {
+            "accel" -> d > 0.5; "gyro" -> d > 0.2; "mag" -> d > 5.0; "baro" -> d > 0.5
+            "light" -> d > maxOf(20.0, 0.5 * kotlin.math.abs(a)); "proximity" -> d > 0.0
+            else -> d > 0.1 * maxOf(1.0, kotlin.math.abs(a))
+        }
+    }
+
     private fun writePubkeys(ids: Map<String, DeviceSensorIdentity>) {
         if (ids.isEmpty()) return
         val j = JSONObject()
@@ -215,6 +287,8 @@ class NodeService : Service() {
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     override fun onDestroy() {
+        netCb?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        netCb = null
         network.hone.app.sightings.SightingsEngine.stop()
         network.hone.app.sound.SoundSensing.stop()
         capture.stop()
@@ -259,7 +333,15 @@ class NodeService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
+    // Battery (22 Nov): the loop re-posted the notification every 30 s (1,041 posts and 4 min of
+    // wake lock in 11 h on the Pixel). Post only when the text changes, at most every 5 min.
+    @Volatile private var lastNotifText = ""
+    @Volatile private var lastNotifMs = 0L
+
     private fun updateNotification(status: String) {
+        val now = System.currentTimeMillis()
+        if (status == lastNotifText || now - lastNotifMs < 5 * 60_000L) return
+        lastNotifText = status; lastNotifMs = now
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(status))
     }
 

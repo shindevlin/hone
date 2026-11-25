@@ -53,6 +53,9 @@ object BirdsSync {
         runCatching { pushSightings(ctx) }.onFailure {
             Log.w(TAG, "sightings: ${it.message}"); Telemetry.upload(ctx, "birds", false, it.message)
         }
+        runCatching { pushPartner(ctx) }.onFailure {
+            Log.w(TAG, "partner: ${it.message}"); Telemetry.upload(ctx, "partner_heard", false, it.message)
+        }
         runCatching { pushWindows(ctx) }.onFailure {
             Log.w(TAG, "windows: ${it.message}"); Telemetry.upload(ctx, "windows", false, it.message)
         }
@@ -71,11 +74,11 @@ object BirdsSync {
     fun publicCell(ctx: Context, lat: Double, lon: Double, acc: Float, maxRes: Int = 13): String? {
         val p = prefs(ctx)
         // Without a saved home we can't tell home from away, so nothing finer than res 7 goes out.
-        if (!p.contains("home_lat")) return Cells.cell(lat, lon, 7)
-        if (network.hone.app.home.HomeState.onHomeWifi(ctx)) return Cells.cell(lat, lon, 7)
+        if (!p.contains("home_lat")) return Cells.cell(lat, lon, minOf(7, maxRes))
+        if (network.hone.app.home.HomeState.onHomeWifi(ctx)) return Cells.cell(lat, lon, minOf(7, maxRes))
         val d = FloatArray(1)
         Location.distanceBetween(lat, lon, p.getFloat("home_lat", 0f).toDouble(), p.getFloat("home_lon", 0f).toDouble(), d)
-        if (d[0] <= p.getFloat("home_radius_m", 500f) + acc) return Cells.cell(lat, lon, 7)
+        if (d[0] <= p.getFloat("home_radius_m", 500f) + acc) return Cells.cell(lat, lon, minOf(7, maxRes))
         // Away from home: a block (res 9) at most, never a house.
         val res = (13 downTo 5).firstOrNull { Cells.EDGE_M[it] >= acc } ?: return null
         return Cells.cell(lat, lon, minOf(res, maxRes, PUBLIC_MAX_RES))
@@ -92,6 +95,8 @@ object BirdsSync {
         val acct = account(ctx) ?: run { Telemetry.skipped(ctx, "birds", "no account"); return }
         // window -> cell -> species -> (best conf, count)
         val byWin = sortedMapOf<Long, HashMap<String, HashMap<String, Pair<Double, Int>>>>()
+        // "window|cell|species" -> (first heard ms, highest speaker score or -1): hard-birds broadcast checks
+        val firstPb = HashMap<String, Pair<Long, Double>>()
         val labels = Birds.labels(ctx)
         val rejected = labels.filterValues { !it }.keys
         var unlocated = 0
@@ -110,6 +115,9 @@ object BirdsSync {
             val sp = byWin.getOrPut(w) { HashMap() }.getOrPut(cell) { HashMap() }
             val prev = sp[j.getString("name")]
             sp[j.getString("name")] = Pair(maxOf(prev?.first ?: 0.0, j.getDouble("conf")), (prev?.second ?: 0) + 1)
+            val fk = "$w|$cell|${j.getString("name")}"
+            val fp = firstPb[fk]
+            firstPb[fk] = Pair(minOf(fp?.first ?: Long.MAX_VALUE, j.getLong("t")), maxOf(fp?.second ?: -1.0, j.optDouble("pb", -1.0)))
         }
         if (unlocated > 0) Telemetry.skipped(ctx, "birds", "$unlocated detections without a location fix")
         val show = prefs(ctx).getBoolean("show_name", false)
@@ -124,7 +132,12 @@ object BirdsSync {
                     .put("window", w).put("cell", cell).put("model", Perch.MODEL_ID)
                     .put("species", JSONArray().apply {
                         sp.forEach { (name, v) ->
-                            put(JSONObject().put("name", name).put("conf_q8", (v.first * 2.55).toInt().coerceIn(0, 255)).put("frames", v.second))
+                            val o = JSONObject().put("name", name).put("conf_q8", (v.first * 2.55).toInt().coerceIn(0, 255)).put("frames", v.second)
+                            firstPb["$w|$cell|$name"]?.let { (t0, pb) ->
+                                o.put("t", t0 / 1000)
+                                if (pb >= 0) o.put("playback_q8", (pb * 255).toInt().coerceIn(0, 255))
+                            }
+                            put(o)
                         }
                     })
                 payload.put("account", acct).put("show_name", show).put("occ", 1)
@@ -144,6 +157,79 @@ object BirdsSync {
             prefs(ctx).edit().putLong("sent_window", w).apply()
         }
         if (last < current - 1) prefs(ctx).edit().putLong("sent_window", current - 1).apply()
+    }
+
+    /**
+     * Birds Birderlands heard with its own mic (PartnerHeard), as sightings of this phone's Hone account. Same
+     * rules as Hone's own: home area at res 7, weak one-offs and unlikely-here species stay on the phone, and only
+     * closed windows go. Each species carries via/src (and level for genus or group) so the indexer can tell them apart.
+     */
+    private fun pushPartner(ctx: Context) {
+        val rows = PartnerHeard.pending(ctx)
+        if (rows.isEmpty()) return
+        val acct = account(ctx) ?: return
+        val current = System.currentTimeMillis() / WINDOW_MS
+        val range = Range.current(ctx)
+        val tier = tiered(ctx)
+        val show = prefs(ctx).getBoolean("show_name", false)
+        val held = HashSet<String>()
+        // (window, public cell) -> name -> rows
+        val by = sortedMapOf<Pair<Long, String>, HashMap<String, MutableList<JSONObject>>>(compareBy({ it.first }, { it.second }))
+        for (r in rows) {
+            val w = r.getLong("t") / WINDOW_MS
+            if (w >= current) continue                                  // window still open
+            // Never finer than the cell Birderlands sent: a protected bird arrives at res 7, 5 or 3, and its
+            // centre must not come back out as a res-9 block.
+            val got = r.getString("cell")
+            val c = Cells.center(got)
+            val cell = c?.let { publicCell(ctx, it.first, it.second, 0f, minOf(PUBLIC_MAX_RES, Cells.res(got))) }
+            if (cell == null) { held += r.getString("id"); continue }
+            if (r.optString("level", "species") == "species" && range?.contains(r.getString("name")) == false) {
+                held += r.getString("id"); continue                     // unlikely here: kept on the phone, like Hone's own
+            }
+            by.getOrPut(w to cell) { HashMap() }.getOrPut(r.getString("name")) { ArrayList() } += r
+        }
+        PartnerHeard.mark(ctx, held, "held")
+        if (held.isNotEmpty()) Log.i(TAG, "partner held rows=${held.size} (unlikely here, or no usable cell)")
+        for ((key, names) in by) {
+            val (w, cell) = key
+            val keep = names.filter { (name, rs) -> publishable(rs.maxOf { it.getDouble("conf") }, rs.size, range?.contains(name), tier) }
+            val weak = names.keys - keep.keys
+            PartnerHeard.mark(ctx, weak.flatMap { names.getValue(it) }.map { it.getString("id") }.toSet(), "private")
+            for (chunk in keep.entries.chunked(20)) pushPartnerWindow(ctx, acct, w, cell, chunk.associate { it.key to it.value }, show)
+        }
+    }
+
+    /** One sighting upload: up to 20 names (the indexer reads no more per payload). */
+    private fun pushPartnerWindow(ctx: Context, acct: String, w: Long, cell: String, keep: Map<String, List<JSONObject>>, show: Boolean) {
+        run {
+            val ids = keep.values.flatten().map { it.getString("id") }.toSet()
+            // Same rows give the same sid, so a retry after a network error is not stored twice.
+            val sid = "bl-" + java.security.MessageDigest.getInstance("SHA-256").digest(ids.sorted().joinToString("\n").toByteArray())
+                .joinToString("") { "%02x".format(it) }.take(24)
+            val payload = JSONObject().put("v", 1).put("sid", sid).put("window", w).put("cell", cell)
+                .put("model", "birderlands").put("source", "phone")
+                .put("species", JSONArray().apply {
+                    keep.forEach { (name, rs) ->
+                        val best = rs.maxBy { it.getDouble("conf") }
+                        put(JSONObject().put("name", name).put("conf_q8", (best.getDouble("conf") * 2.55).toInt().coerceIn(0, 255))
+                            .put("frames", rs.size).put("t", rs.minOf { it.getLong("t") } / 1000)
+                            .put("via", "birderlands").put("src", best.getString("src"))
+                            .apply { if (best.optString("level", "species") != "species") put("level", best.getString("level")) })
+                    }
+                })
+                .put("account", acct).put("show_name", show).put("home_set", prefs(ctx).contains("home_lat"))
+            try {
+                post("$BASE/sightings", signed(ctx, acct, payload.toString()))
+                PartnerHeard.mark(ctx, ids, "sent")
+                Telemetry.upload(ctx, "partner_heard", true)
+                Log.i(TAG, "partner sent rows=${ids.size} names=${keep.size} res=${Cells.res(cell)}")
+            } catch (e: Refused) {
+                Log.i(TAG, "partner refused rows=${ids.size} ${e.message?.take(80)}")
+                PartnerHeard.mark(ctx, ids, "refused")                   // a final answer: never blocks later rows
+                Telemetry.upload(ctx, "partner_heard", false, e.message)
+            }
+        }
     }
 
     /**

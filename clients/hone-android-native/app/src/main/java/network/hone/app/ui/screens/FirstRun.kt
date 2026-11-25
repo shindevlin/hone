@@ -70,10 +70,10 @@ fun BigButton(t: String, enabled: Boolean = true, onClick: () -> Unit) =
     }
 
 @Composable
-fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> Unit) {
+fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> Unit, startMode: String = "signup") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf("signup") }
+    var mode by remember { mutableStateOf(startMode) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
@@ -85,9 +85,11 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
     val consent = if (ref.isBlank() || ref == "none") stringResource(R.string.ob_consent_pool) else stringResource(R.string.ob_consent_ref, ref.trim().lowercase())
 
     if (verify) { VerifyForm(onDone = onSignedIn); return }
+    if (mode == "reset") { ResetForm(email, onDone = { e -> email = e; mode = "login"; err = null }); return }
     Page {
         Title(stringResource(R.string.ob_welcome_title))
         Body(stringResource(R.string.ob_welcome_sub), dim = true)
+        AccountStore.chainAccount(ctx)?.let { Body("This email account becomes @$it: the same account and data as this phone.", dim = true) }
         if (mode == "signup") OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.ob_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
@@ -117,9 +119,56 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
         TextButton({ mode = if (mode == "signup") "login" else "signup"; err = null }) {
             Text(stringResource(if (mode == "signup") R.string.ob_have_account else R.string.ob_new_account))
         }
+        if (mode == "login") TextButton({ mode = "reset"; err = null }) { Text("Forgot your password?") }
         TextButton(onSkip) { Text(stringResource(R.string.ob_skip), color = HoneTextDim) }
         Spacer(Modifier.height(12.dp))
         TextButton(onImportKey) { Text(stringResource(R.string.ob_import_key), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
+    }
+}
+
+/** Forgot password: a 6-digit code to the email, then a new password. Every session is signed out. */
+@Composable
+fun ResetForm(startEmail: String, onDone: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf(startEmail) }
+    var code by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    Page {
+        Title("Reset your password")
+        Body("We'll email you a 6-digit code. It works for 10 minutes.", dim = true)
+        OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+        if (sent) {
+            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit code") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(pw, { pw = it }, label = { Text("New password (10 characters or more)") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth())
+        }
+        msg?.let { Body(it, dim = true) }
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        if (!sent) BigButton("Send code", enabled = email.contains("@") && !busy) {
+            busy = true; err = null
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { AccountStore.resetStart(ctx, email) } }
+                    .onSuccess { msg = it.ifEmpty { null }; sent = true }.onFailure { err = it.message }
+                busy = false
+            }
+        } else BigButton("Set new password", enabled = code.length == 6 && pw.length >= 10 && !busy) {
+            busy = true; err = null
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { AccountStore.resetFinish(ctx, email, code, pw) } }
+                    .onSuccess { pw = ""; onDone(email) }.onFailure { err = it.message }
+                busy = false
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        TextButton({ onDone(email) }) { Text("Back to sign in") }
     }
 }
 
