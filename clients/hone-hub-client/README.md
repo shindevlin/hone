@@ -1,0 +1,7 @@
+# Hone hub client (in development)
+
+Android library for partner applications. Include this directory as a Gradle library module. The partner supplies a persistent, already bound Ed25519 seat signer; the library does not create, bind, or store a key. Request `network.hone.permission.READ_HEARD` at runtime before using the Hone provider. Call on a background thread and retain each row in a durable queue until `Taken`; retain `Retry` and surface `Refused` for review. A stable row ID, unique for the seat, is required for retries. A `Taken` response is not proof of credit.
+
+The published Hone package is detected using Android package visibility. If present, the client hands birds to `.hub/register` or the existing `.heard/register`. When Hone is absent, it signs the exact JSON payload with the partner seat and posts to the sightings endpoint. An unbound seat can be accepted but is held by the indexer. `readBirds` returns a cursor which the caller closes. It reads `.hub/read/birds` when available or `.heard/heard` on current Hone.
+
+This is a partial integration: the current `.heard` provider authorizes only the known Birderlands release certificate and rejects other `via` values. Fieldwork Scout submission returns `Retry` until its real package and release certificate are verified and the provider and indexer support it. Cross-collector deduplication, sensor submission, other reads, status, durable scheduling, and complete end-to-end verification are not implemented here. Do not release this library as the completed hub.
