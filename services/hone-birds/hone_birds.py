@@ -181,6 +181,44 @@ def area(cell):
     return h3.latlng_to_cell(*h3.cell_to_latlng(cell), 3)
 
 
+def _keys_of(account):
+    """Every key an account has signed with or linked (call with the lock held)."""
+    ks = {r[0] for r in db.execute("SELECT DISTINCT lower(pub) FROM sightings WHERE account=?", (account,))}
+    for sql in ("SELECT lower(pub) FROM seat_keys WHERE account=?", "SELECT lower(seat_pub) FROM user_seats WHERE handle=?"):
+        try:
+            ks |= {r[0] for r in db.execute(sql, (account,))}
+        except sqlite3.OperationalError:
+            pass
+    return ks
+
+
+def same_owner(a, b):
+    """For confirmations, two accounts are one person when they share a signing key or a linked device seat.
+    (Two phones with two keys still look like two people: Sybil checks belong to Hone's reputation, later.)"""
+    return a == b or bool(_keys_of(a) & _keys_of(b))
+
+
+def recheck_confirms():
+    """24 Nov: own photos no longer confirm or release, and a rare report needs another person. Re-check what
+    the old rules let through: photo releases go back to review (5); rare confirmations (4) with no report
+    from another person in the same res-3 area within 72 h go back to unconfirmed (3). Idempotent."""
+    with lock:
+        n_rel = db.execute("UPDATE sightings SET verified=?, hold='review' WHERE verified=1 AND hold='released-photo'",
+                           (hard.HELD_REVIEW,)).rowcount
+        back = []
+        for sid, latin, acct, win, cell in db.execute(
+                "SELECT sid, latin, account, window, cell FROM sightings WHERE verified=4").fetchall():
+            c3 = area(cell)
+            if not any(area(c) == c3 and not same_owner(acct, a) for c, a in db.execute(
+                    "SELECT cell, account FROM sightings WHERE latin=? AND verified IN (3,4) AND account<>? AND ABS(window-?)<=288",
+                    (latin, acct, win)).fetchall()):
+                back.append(sid)
+        db.executemany("UPDATE sightings SET verified=3 WHERE sid=?", [(s,) for s in back])
+        db.commit()
+    print(f"recheck: {n_rel} photo releases back to review, {len(back)} rare confirmations back to unconfirmed", flush=True)
+    return {"released_back": n_rel, "rare_back": len(back)}
+
+
 _range_q = set()
 
 
@@ -580,16 +618,16 @@ def add_sighting(body):
                 if extra[r[0]][0] != "species":
                     continue  # occupancy scores species only
                 occupancy.ingest_sighting(r[2], r[4], r[5], r[6], r[1], occupancy.listener_of(r[8]), r[11])
-        # A rare report is confirmed (4) when a different account reports the same species
-        # in the same res-3 area within 72 h (288 windows).
+        # A rare report is confirmed (4) when a different person reports the same species
+        # in the same res-3 area within 72 h (288 windows). Same signing key or linked seat = same person.
         for r in rows:
             if r[11] != 3:
                 continue
             c3 = area(r[2])
             others = [o for o in db.execute(
-                "SELECT sid, cell, res FROM sightings WHERE latin=? AND verified IN (3,4) AND account<>? AND ABS(window-?)<=288",
+                "SELECT sid, cell, res, account FROM sightings WHERE latin=? AND verified IN (3,4) AND account<>? AND ABS(window-?)<=288",
                 (r[4], r[8], r[1])).fetchall()
-                if area(o[1]) == c3]
+                if area(o[1]) == c3 and not same_owner(r[8], o[3])]
             if others:
                 db.executemany("UPDATE sightings SET verified=4 WHERE sid=?", [(o[0],) for o in others] + [(r[0],)])
         # Broadcast check: the same taxon at the same minute from many accounts far apart (hone_hard.py).
@@ -649,18 +687,12 @@ def add_photo(body):
                    (pid, p["latin"], int(p["t"]), "UFL", p["account"], pub, h, int(time.time()),
                     verified, 1 if p.get("show_name") else 0, int(p["ufl_agreed_ms"]),
                     dh, json.dumps(ev) if ev else None, 1 if ev_ok else 0))
-        # An in-app photo with good evidence confirms that account's rare report of the species (±72 h).
-        if ev_ok and verified:
-            w = int(p["t"]) // 900_000
-            db.execute("UPDATE sightings SET verified=4 WHERE verified=3 AND latin=? AND account=? AND ABS(window-?)<=288",
-                       (p["latin"], p["account"], w))
-        # Hard birds: the same photo releases this account's held (5) reports of the species, and with a cell it is
-        # a sighting of its own and upgrades a nearby genus/group record (hone_hard.py).
+        # 24 Nov (Birderlands play-test): a player's own photo never confirms their own rare report or releases their
+        # own held one. The phone reports the photo's evidence itself, so that would be the player confirming the
+        # player. Rare reports need another person (add_sighting); held ones need a Hone review (admin release).
+        # With a cell the photo is still a sighting of its own and can name a nearby genus/group record (hone_hard.py).
         added, upgraded = 0, []
         if ev_ok and verified == 1:
-            w = int(p["t"]) // 900_000
-            db.execute("UPDATE sightings SET verified=1, hold='released-photo' WHERE verified=? AND latin=? AND account=? "
-                       "AND ABS(window-?)<=288", (hard.HELD_REVIEW, p["latin"], p["account"], w))
             if p.get("cell"):
                 added, upgraded = hard.photo_sighting(db, pid, p["latin"], p["account"], pub, p["t"], str(p["cell"]),
                                                       1 if p.get("show_name") else 0, in_range, int(time.time()))
@@ -825,6 +857,17 @@ class H(BaseHTTPRequestHandler):
                 if ctx["partner"] not in recordings.IMPORT_PARTNERS:
                     self._send(403, {"error": "this partner can't read players' listening"}); return True
                 self._send(200, game.listening_daily({k: v[0] for k, v in parse_qs(u.query).items()}))
+            except api.ApiError as e:
+                self._send(e.code, {"error": str(e)})
+            except ValueError as e:
+                self._send(400, {"error": str(e)[:200]})
+            return True
+        if method == "GET" and sub == "/birds/heard-days":   # Birderlands' patches and claims from Hone's verdicts (24 Nov)
+            try:
+                ctx = api.authenticate(self.headers)
+                if ctx["partner"] not in recordings.IMPORT_PARTNERS:
+                    self._send(403, {"error": "this partner can't read players' listening"}); return True
+                self._send(200, game.heard_days({k: v[0] for k, v in parse_qs(u.query).items()}))
             except api.ApiError as e:
                 self._send(e.code, {"error": str(e)})
             except ValueError as e:
@@ -1339,4 +1382,5 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    recheck_confirms()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

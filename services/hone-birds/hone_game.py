@@ -17,7 +17,9 @@ N3 POST /api/birds/sightings/mine            signed {"kind":"sightings_mine","ac
                                              rows with Hone's verdict: accepted | checking | held | rejected.
    POST /api/birds/sightings now also returns each row's id and status.
 """
-import json, threading, time
+import json, re, threading, time
+
+import h3
 
 _db = _lock = _gbif = _gbif_name = _groups = None
 COUNTRY_TTL = 30 * 86400
@@ -164,6 +166,64 @@ def ids_and_status(sids):
         rows = _db.execute(f"SELECT sid, latin, verified, hold FROM sightings WHERE sid IN ({','.join('?' * len(sids))})",
                            sids).fetchall() if sids else []
     return [{"id": r[0], "latin": r[1], "status": status_of(r[2]), "reason": r[3]} for r in rows]
+
+
+# ── Heard days: Hone's checked numbers per hex-day, so the game stops trusting the phone (24 Nov) ─────────
+SETTLE_DAYS = 7      # a day's numbers can still change for 7 days (late uploads, 72 h rare confirmations, reviews)
+ACCEPTED = (1, 4, 6)  # public; rare confirmed by another person; group record later named by a photo
+KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def heard_days(a):
+    """GET /api/v1/birds/heard-days?account=<Hone account | 64-hex device key>&from=<day>&to=<day>
+    (trusted partner key only). Birderlands' play-test (24 Nov): patches, claim confirmations and citizenship use
+    these numbers instead of the phone's.
+      day       days since 1970-01-01 in the hex's local solar time (UTC offset = round(longitude / 15) hours)
+      accepted  heard rows Hone accepted in that hex that day: public (1), rare confirmed by another person (4),
+                group record later named (6). Not counted: held (2, 5), rare unconfirmed (3), photo rows
+      strength  sum of 25 x confidence (conf_q8 / 255) over those rows
+      cell      as Hone stores it: res 9, or res 7 at the player's home and for protected birds. A coarser cell
+                holds the phone's res-9 hexes inside it; cap their sum by it
+      settled   false while the day can still change (SETTLE_DAYS)
+    By device key: rows that key signed. By account: rows of the account and the handles merged into it.
+    Up to 31 days per call."""
+    acct = str(a.get("account", "")).strip()
+    by_key = bool(KEY_RE.match(acct))
+    if not acct or (len(acct) > 32 and not by_key):
+        raise ValueError("account required: a Hone account or a 64-hex device key")
+    try:
+        d0 = int(a.get("from"))
+        d1 = int(a.get("to") or d0)
+    except (TypeError, ValueError):
+        raise ValueError("from and to are day numbers (days since 1970-01-01)")
+    if d1 < d0 or d1 - d0 > 30:
+        raise ValueError("31 days at most, from <= to")
+    if by_key:
+        who, col = [acct.lower()], "lower(pub)"
+    else:
+        import hone_accounts
+        who, col = [acct] + hone_accounts.aliases(acct), "account"
+    w0, w1 = (d0 - 1) * 96, (d1 + 2) * 96   # 15-min windows, with a day of slack for the local offset
+    with _lock:
+        rows = _db.execute(f"SELECT window, cell, conf_q8 FROM sightings WHERE {col} IN ({','.join('?' * len(who))}) "
+                           f"AND window>=? AND window<? AND verified IN ({','.join('?' * len(ACCEPTED))}) "
+                           "AND COALESCE(source, 'phone') IN ('phone', 'station')", (*who, w0, w1, *ACCEPTED)).fetchall()
+    out, offs = {}, {}
+    for w, cell, q in rows:
+        off = offs.get(cell)
+        if off is None:
+            off = offs[cell] = round(h3.cell_to_latlng(cell)[1] / 15) * 3600
+        day = (w * 900 + 450 + off) // 86400
+        if d0 <= day <= d1:
+            e = out.setdefault((day, cell), [0, 0.0])
+            e[0] += 1
+            e[1] += 25 * (q or 0) / 255
+    now = int(time.time())
+    checked = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    return {"account": acct, "from": d0, "to": d1, "settle_days": SETTLE_DAYS,
+            "days": [{"day": d, "cell": c, "res": h3.get_resolution(c), "accepted": n, "strength": round(s, 2),
+                      "settled": now - (d + 1) * 86400 > SETTLE_DAYS * 86400 + 14 * 3600, "last_checked": checked}
+                     for (d, c), (n, s) in sorted(out.items())]}
 
 
 # ── N4: accepted listening per account per day, res 7 (server to server) ──────────────────

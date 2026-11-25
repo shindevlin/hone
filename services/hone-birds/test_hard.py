@@ -116,7 +116,7 @@ check("a photo far away doesn't upgrade", out["upgraded"] == 0)
 
 out = B.add_photo({"payload": json.dumps({"v": 1, "latin": "Turdus grayi", "t": T * 1000, "license": "UFL", "ufl_agreed_ms": 1,
                                           "account": "a2", "evidence": EV}), "jpeg_b64": jpeg()})
-check("a photo releases the same account's held report", row("pb1")[0]["verified"] == 1 and row("pb1")[0]["hold"] == "released-photo")
+check("a player's own photo never releases their own held report", row("pb1")[0]["verified"] == 5 and row("pb1")[0]["hold"] == "playback")
 check("...but never a known-recording hold", row("fp1")[0]["verified"] == 2)
 out = B.add_photo({"payload": json.dumps({"v": 1, "latin": "Turdus grayi", "t": T * 1000, "license": "UFL", "ufl_agreed_ms": 1,
                                           "account": "a3", "evidence": {"in_app": False}, "cell": far}), "jpeg_b64": jpeg()})
@@ -139,6 +139,7 @@ a1 = {r["sid"]: (r["metric"], r["value"]) for r in H.chain_rows(B.db, "a1", 0, l
 check("species, genus and group metrics", a1.get("sp1:0") == ("bird.sp:turdus_grayi", 1)
       and a1.get("ge1:0") == ("bird.ge:amazona", 1) and a1.get("gr1:0") == ("bird.gr:ducks", 1))
 check("a genus held back as unlikely is not offered", "ge2:0" not in a1)
+B.db.execute("UPDATE sightings SET verified=1, hold='released' WHERE sid='pb1:0'"); B.db.commit()   # a Hone review
 a2 = {r["sid"] for r in H.chain_rows(B.db, "a2", 0, late)["rows"]}
 check("held rows never go to the chain; released ones do", "fp1:0" not in a2 and "pb1:0" in a2)
 check("broadcast-held rows never go to the chain", not H.chain_rows(B.db, "d0", 0, late)["rows"])
@@ -158,5 +159,58 @@ for bad in (cr_req(ts=int(time.time()) - 3600), cr_req(kind="sightings")):
         B.chain_rows(bad); check("stale or wrong-kind request refused", False)
     except ValueError:
         check("stale or wrong-kind request refused", True)
+
+
+# 8. no self-confirming (Birderlands play-test, 24 Nov)
+RARE = [{"name": "Aythya affinis", "conf_q8": 240}]
+sighting("r2", SS, RARE, sid="rare2")
+check("a rare report waits for confirmation", row("rare2")[0]["verified"] == 3)
+B.add_photo({"payload": json.dumps({"v": 1, "latin": "Aythya affinis", "t": T * 1000, "license": "UFL", "ufl_agreed_ms": 1,
+                                    "account": "r2", "evidence": EV}), "jpeg_b64": jpeg()})
+check("a player's own photo doesn't confirm their own rare report", row("rare2")[0]["verified"] == 3)
+real_verify = B.verify
+B.verify = lambda body: (json.loads(body["payload"]), "pub-r2", 1)   # a second account signing with r2's key
+sighting("r2b", SS, RARE, sid="rare3")
+B.verify = real_verify
+check("a second account on the same key doesn't confirm", row("rare2")[0]["verified"] == 3 and row("rare3")[0]["verified"] == 3)
+sighting("r4", SA, RARE, sid="rare4")
+check("another person in the same area confirms", all(row(s)[0]["verified"] == 4 for s in ("rare2", "rare3", "rare4")))
+# what the old rules let through is put back
+sighting("a9", SS, [{"name": "Turdus grayi", "conf_q8": 220, "playback_q8": 200}], sid="pb9")
+sighting("r5", SM, [{"name": "Aythya collaris", "conf_q8": 240}], sid="rare5")
+B.db.execute("UPDATE sightings SET verified=1, hold='released-photo' WHERE sid='pb9:0'")
+B.db.execute("UPDATE sightings SET verified=4 WHERE sid='rare5:0'"); B.db.commit()
+rc = B.recheck_confirms()
+check("recheck: a photo release goes back to review", row("pb9")[0]["verified"] == 5 and rc["released_back"] == 1)
+check("recheck: a self-confirmed rare goes back, real ones stay", row("rare5")[0]["verified"] == 3 and rc["rare_back"] == 1
+      and row("rare2")[0]["verified"] == 4 and row("pb1")[0]["verified"] == 1)
+check("recheck runs again with nothing to do", B.recheck_confirms() == {"released_back": 0, "rare_back": 0})
+
+# 9. heard days: Hone's checked numbers per hex-day for Birderlands
+import hone_game as G
+day = (now_w * 900 + 450 + round(SS[1] / 15) * 3600) // 86400
+hd = G.heard_days({"account": "a1", "from": str(day - 1), "to": str(day)})
+mine = [e for e in hd["days"] if e["day"] == day]
+cell9 = h3.latlng_to_cell(*SS, 9)
+check("heard days: accepted rows only (held genus left out)", len(mine) == 1 and mine[0]["cell"] == cell9 and mine[0]["accepted"] == 4)
+check("heard days: strength is 25 x confidence", abs(mine[0]["strength"] - 25 * (200 + 200 + 190 + 200) / 255) < 0.01)
+check("heard days: today isn't settled", mine[0]["settled"] is False and mine[0]["res"] == 9 and hd["settle_days"] == 7)
+u1 = [e for e in G.heard_days({"account": "u1", "from": str(day), "to": str(day)})["days"]]
+check("heard days: photo rows don't count, the named group record does", [e["accepted"] for e in u1] == [1])
+a2d = G.heard_days({"account": "a2", "from": str(day), "to": str(day)})["days"]
+check("heard days: held reports don't count, reviewed ones do", sum(e["accepted"] for e in a2d) == 2)   # pb1 (reviewed), pb2
+r2d = G.heard_days({"account": "r2", "from": str(day), "to": str(day)})["days"]
+check("heard days: a rare bird counts once another person confirms it", sum(e["accepted"] for e in r2d) == 1)
+check("heard days: unconfirmed rare doesn't count", G.heard_days({"account": "r5", "from": str(day), "to": str(day)})["days"] == [])
+KEY = "ab" * 32
+B.verify = lambda body: (json.loads(body["payload"]), KEY, 1)
+sighting("k1", SA, [{"name": "Turdus grayi", "conf_q8": 255}], sid="key1")
+B.verify = real_verify
+kd = G.heard_days({"account": KEY.upper(), "from": str(day - 1), "to": str(day + 1)})["days"]
+check("heard days by device key", [(e["accepted"], e["strength"]) for e in kd] == [(1, 25.0)])
+for bad in ({"account": "a1", "from": "x"}, {"account": "a1", "from": str(day), "to": str(day + 40)},
+            {"account": "", "from": str(day)}, {"account": "a1", "from": str(day), "to": str(day - 1)}):
+    try: G.heard_days(bad); check("bad heard-days request refused", False)
+    except ValueError: check("bad heard-days request refused", True)
 
 print(f"\n{ok} checks passed")
