@@ -186,6 +186,7 @@ def heard_days(a):
                 holds the phone's res-9 hexes inside it; cap their sum by it
       settled   false while the day can still change (SETTLE_DAYS)
     By device key: rows that key signed. By account: rows of the account and the handles merged into it.
+    The account can come in the X-Hone-Account header instead of the query (preferred: keeps it out of URLs and logs).
     Up to 31 days per call."""
     acct = str(a.get("account", "")).strip()
     by_key = bool(KEY_RE.match(acct))

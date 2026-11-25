@@ -147,6 +147,15 @@ try:
     c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=pl&from={today}", headers=BK)
     mins = sum(d["minutes"] for d in r.get("days", []))
     check("listening/daily: accepted minutes at res 7", c == 200 and mins == 30 and all(x["cell"] == c7 for d in r["days"] for x in d["cells"]))
+    c, r = jcall("GET", f"/api/v1/birds/listening/daily?from={today}", headers=dict(BK, **{"X-Hone-Account": "pl"}))
+    check("listening/daily: account in a header", c == 200 and sum(d["minutes"] for d in r["days"]) == 30)
+    hd = int(time.time()) // 86400
+    c, r = jcall("GET", f"/api/v1/birds/heard-days?from={hd - 1}&to={hd + 1}"); check("heard-days needs a partner key", c == 401)
+    c, r = jcall("GET", f"/api/v1/birds/heard-days?from={hd - 1}&to={hd + 1}", headers=dict(AK, **{"X-Hone-Account": "pl"}))
+    check("heard-days: trusted partners only", c == 403)
+    c, r = jcall("GET", f"/api/v1/birds/heard-days?from={hd - 1}&to={hd + 1}", headers=dict(BK, **{"X-Hone-Account": "pl"}))
+    check("heard-days: account in a header", c == 200 and r["account"] == "pl" and "days" in r)
+    c, r = jcall("GET", f"/api/v1/birds/heard-days?from={hd - 1}&to={hd + 1}", headers=BK); check("heard-days: no account refused", c == 400)
     c, r = jcall("GET", f"/api/v1/birds/listening/daily?account=newbie&from={today}", headers=BK)
     check("listening/daily: an unknown key's windows aren't accepted", c == 200 and r["days"] == [])
 

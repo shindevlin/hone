@@ -856,7 +856,7 @@ class H(BaseHTTPRequestHandler):
                 ctx = api.authenticate(self.headers)
                 if ctx["partner"] not in recordings.IMPORT_PARTNERS:
                     self._send(403, {"error": "this partner can't read players' listening"}); return True
-                self._send(200, game.listening_daily({k: v[0] for k, v in parse_qs(u.query).items()}))
+                self._send(200, game.listening_daily(self._partner_q(u)))
             except api.ApiError as e:
                 self._send(e.code, {"error": str(e)})
             except ValueError as e:
@@ -867,7 +867,7 @@ class H(BaseHTTPRequestHandler):
                 ctx = api.authenticate(self.headers)
                 if ctx["partner"] not in recordings.IMPORT_PARTNERS:
                     self._send(403, {"error": "this partner can't read players' listening"}); return True
-                self._send(200, game.heard_days({k: v[0] for k, v in parse_qs(u.query).items()}))
+                self._send(200, game.heard_days(self._partner_q(u)))
             except api.ApiError as e:
                 self._send(e.code, {"error": str(e)})
             except ValueError as e:
@@ -899,6 +899,14 @@ class H(BaseHTTPRequestHandler):
         self.path = r[0] + (("?" + u.query) if u.query else "")
         self._api = (ctx, r[1])
         return False
+
+    def _partner_q(self, u):
+        """Query args; the player may come in the X-Hone-Account header instead, so it stays out of URLs and logs."""
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        h = self.headers.get("X-Hone-Account", "").strip()
+        if h:
+            q["account"] = h
+        return q
 
     def _console(self, method, sub):
         """Buyer console and payment webhooks (hone_console.py, hone_pay.py)."""
