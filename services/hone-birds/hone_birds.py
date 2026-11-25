@@ -1145,6 +1145,11 @@ class H(BaseHTTPRequestHandler):
             if not devices.admin(self.headers):
                 raise accounts.AuthError("forbidden")
             return accounts.admin_delete(body)
+        if path in ("/api/accounts/code/start", "/api/accounts/code/finish"):
+            ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+            if limited("code:" + ip, 30, 3600):
+                raise accounts.Refused("Too many tries from here. Please try again in an hour.")
+            return accounts.code_start(body) if path.endswith("start") else accounts.code_finish(body, ip)
         if path == "/api/accounts/reset/start":
             return accounts.reset_start(body)
         if path == "/api/accounts/reset/finish":

@@ -85,6 +85,11 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
     val consent = if (ref.isBlank() || ref == "none") stringResource(R.string.ob_consent_pool) else stringResource(R.string.ob_consent_ref, ref.trim().lowercase())
 
     if (verify) { VerifyForm(onDone = onSignedIn); return }
+    if (mode == "code") {
+        CodeForm(email, ref, consent, onSignedIn, onPassword = { e -> email = e; mode = "login"; err = null },
+            onNew = { e -> email = e; mode = "signup"; err = null })
+        return
+    }
     if (mode == "reset") { ResetForm(email, onDone = { e -> email = e; mode = "login"; err = null }); return }
     Page {
         Title(stringResource(R.string.ob_welcome_title))
@@ -116,13 +121,68 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        TextButton({ mode = if (mode == "signup") "login" else "signup"; err = null }) {
+        TextButton({ mode = if (mode == "signup") "code" else "signup"; err = null }) {
             Text(stringResource(if (mode == "signup") R.string.ob_have_account else R.string.ob_new_account))
         }
         if (mode == "login") TextButton({ mode = "reset"; err = null }) { Text("Forgot your password?") }
+        if (mode == "login") TextButton({ mode = "code"; err = null }) { Text(stringResource(R.string.ob_use_code)) }
         TextButton(onSkip) { Text(stringResource(R.string.ob_skip), color = HoneTextDim) }
         Spacer(Modifier.height(12.dp))
         TextButton(onImportKey) { Text(stringResource(R.string.ob_import_key), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
+    }
+}
+
+/**
+ * Main sign-in: email, then the 6-digit code we email (no password). Signs in, or makes the account if the email is new
+ * (then it asks for the consent tick). "Use a password instead" stays as a small link.
+ */
+@Composable
+fun CodeForm(startEmail: String, ref: String, consent: String, onSignedIn: () -> Unit, onPassword: (String) -> Unit, onNew: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf(startEmail) }
+    var code by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(false) }
+    var needTick by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    Page {
+        Title(stringResource(R.string.ob_sign_in))
+        Body(stringResource(R.string.ob_code_hint), dim = true)
+        AccountStore.chainAccount(ctx)?.let { Body("This email account becomes @$it: the same account and data as this phone.", dim = true) }
+        OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true, enabled = !sent,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+        if (sent) {
+            // ponytail: no one-time-code autofill hint yet; Compose 1.8+ has ContentType.SmsOtpCode (this app is on BOM 2024.10)
+            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.ob_code_label)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+            if (needTick) Row(verticalAlignment = Alignment.Top) {
+                Checkbox(tick, { tick = it })
+                Text(consent, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        if (!sent) BigButton(stringResource(R.string.ob_send_code), enabled = email.contains("@") && !busy) {
+            busy = true; err = null
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { AccountStore.codeStart(email) } }.onSuccess { sent = true }.onFailure { err = it.message }
+                busy = false
+            }
+        } else BigButton(stringResource(R.string.ob_sign_in), enabled = code.length == 6 && (!needTick || tick) && !busy) {
+            busy = true; err = null
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { runCatching { AccountStore.codeFinish(ctx, email, code, ref, if (tick) consent else null) } }
+                busy = false
+                r.onSuccess { onSignedIn() }.onFailure { e ->
+                    if (e.message?.contains("tick the box") == true) { needTick = true; err = null } else err = e.message
+                }
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (sent) TextButton({ sent = false; code = ""; err = null }) { Text(stringResource(R.string.ob_send_code)) }
+        TextButton({ onPassword(email) }) { Text(stringResource(R.string.ob_use_password), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
+        TextButton({ onNew(email) }) { Text(stringResource(R.string.ob_new_account), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
     }
 }
 

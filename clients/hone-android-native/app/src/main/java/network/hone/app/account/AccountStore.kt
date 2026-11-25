@@ -130,6 +130,23 @@ object AccountStore {
         saveSession(ctx, withChain(ctx, email, JSONObject().put("email", email.trim()).put("password", password).put("seat", seatProof(ctx, email)), "/login"))
     }
 
+    /** Sign in with an emailed code. The answer never says whether the email has an account. */
+    fun codeStart(email: String) {
+        try { CodeSignIn.start(API, email, java.util.Locale.getDefault().language) } catch (e: CodeSignIn.Failure) { throw Failure(e.message ?: "") }
+    }
+
+    /** Finish with the code. Signs in, or makes a new account (consent = the ticked sign-up text, null if not ticked yet). */
+    fun codeFinish(ctx: Context, email: String, code: String, ref: String?, consentText: String?) {
+        val extra = JSONObject().put("ref", ref?.trim()?.lowercase()?.ifEmpty { null } ?: "none")
+        if (consentText != null) extra.put("consent", true).put("consent_text", consentText)
+        val seat = seatProof(ctx, email)
+        fun go(x: JSONObject) = try { CodeSignIn.finish(API, email, code, seat, x) } catch (e: CodeSignIn.Failure) { throw Failure(e.message ?: "") }
+        val proof = chainProof(ctx, email)
+        val r = if (proof == null) go(extra) else try { go(JSONObject(extra.toString()).put("chain", proof)) }
+            catch (e: Failure) { if (e.message?.contains("posting key") == true) go(extra) else throw e }
+        saveSession(ctx, r)
+    }
+
     /** Settings › Account: tie the signed-in email account to this phone's chain account (posting key). */
     fun tieChain(ctx: Context) {
         val email = email(ctx) ?: throw Failure("Please sign in first.")

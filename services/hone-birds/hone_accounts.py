@@ -28,7 +28,10 @@ API (JSON):
   POST /api/accounts/admin/plan {email,plan,note}  (X-Hone-Admin) give an address a plan, now or at sign-up
   POST /api/accounts/reset/start  {email}                  always {ok}; a 6-digit code if the account exists
   POST /api/accounts/reset/finish {email,code,password}    new password; every session signed out
-  POST /api/accounts/delete       {password}               (Bearer) delete this email account
+  POST /api/accounts/delete       {password | code}        (Bearer) delete this email account (no password: a fresh sign-in code)
+  POST /api/accounts/code/start   {email,lang?}            always {ok}; emails a 6-digit sign-in code (10 min, one use)
+  POST /api/accounts/code/finish  {email,code,seat,ref?,consent?,consent_text?,kind?,business?,name?,lang?,chain?}
+                                  -> {token,user,new}: signs in, or creates a verified account with no password
   POST /api/accounts/chain        {chain: posting proof}   (Bearer) tie this signed-in email account to the chain account
   POST /api/accounts/admin/delete {email}                  (X-Hone-Admin)
   POST /api/v1/accounts/attest    {handle,email_sha,seat_pub,evidence:"same-device"}  (partner key) -> {attest}
@@ -83,7 +86,10 @@ _db = _lock = _bind = None
 _posting_key = lambda _a: None
 _ref_cache = {}
 _login_rate = {}
-_code_rate = {}   # handle -> [window start, codes sent]
+_code_rate = {}   # handle (or "c:"+email sha) -> [window start, codes sent]
+_new_ip = {}      # ip -> [window start, accounts made by code]
+CODE_TRIES = 5
+NEW_PER_IP_HOUR = 5
 
 
 class AuthError(Exception):
@@ -110,6 +116,7 @@ def init(db, lock, bind, posting_key=None):
       kind TEXT, created INTEGER, sent INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS plan_grants(email_sha TEXT PRIMARY KEY, plan TEXT, note TEXT, created INTEGER);
     CREATE TABLE IF NOT EXISTS user_resets(handle TEXT PRIMARY KEY, code_hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS login_codes(email_sha TEXT PRIMARY KEY, salt TEXT, code_hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS chain_attests(id_hash TEXT PRIMARY KEY, partner TEXT, handle TEXT, email_sha TEXT,
       seat_pub TEXT, evidence TEXT, created INTEGER, used INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS handle_aliases(old TEXT PRIMARY KEY, handle TEXT, merged INTEGER);
@@ -513,18 +520,24 @@ def ack(ids):
     return {"ok": True, "acked": len(ids)}
 
 
-def _new_user(b, email, ch=None, seat_pub=None):
-    """Checks and creates the account row; the caller links a phone (app) or not (website).
-    ch = (chain handle, proof): the account takes the chain handle instead of a new u-... one."""
-    pw = str(b.get("password", ""))
-    if len(pw) < 10 or len(pw) > 200:
-        raise Refused("Please use a password of at least 10 characters.")
+def _check_new(b, handle=None, seat_pub=None):
+    """The sign-up rules (consent, invite code, name, kind). Returns (ref, ref_club, name, kind, business json)."""
     if b.get("consent") is not True:
         raise Refused("Please tick the box to continue.")
     name = re.sub(r"[\x00-\x1f<>]", "", str(b.get("name", "")))[:40].strip()
-    kind, biz = _kind(b)
-    handle = ch[0] if ch else None
     ref, ref_club = _referrers(b, handle, seat_pub)
+    return (ref, ref_club, name) + _kind(b)
+
+
+def _new_user(b, email, ch=None, seat_pub=None, by_code=False):
+    """Checks and creates the account row; the caller links a phone (app) or not (website).
+    ch = (chain handle, proof): the account takes the chain handle instead of a new u-... one.
+    by_code: made by an emailed sign-in code: no password, and the email is already verified."""
+    pw = str(b.get("password", ""))
+    if not by_code and (len(pw) < 10 or len(pw) > 200):
+        raise Refused("Please use a password of at least 10 characters.")
+    handle = ch[0] if ch else None
+    ref, ref_club, name, kind, biz = _check_new(b, handle, seat_pub)
     with _lock:
         if _db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise Refused("That email already has an account. Tap \"I already have an account\" to sign in.")
@@ -532,12 +545,13 @@ def _new_user(b, email, ch=None, seat_pub=None):
             raise Refused(f"@{handle} already has an email account. Sign in with that email.")
         handle = handle or "u-" + secrets.token_hex(5)
         _db.execute("INSERT INTO users(handle,email,pw,name,ref,ref_club,verified,consent_text,consent_ms,created,kind,business,chain_proof) "
-                    "VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?)",
-                    (handle, email, ph.hash(pw), name, ref, ref_club, str(b.get("consent_text", ""))[:300], int(time.time() * 1000),
-                     int(time.time()), kind, biz, ch[1] if ch else ""))
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (handle, email, "" if by_code else ph.hash(pw), name, ref, ref_club, int(by_code), str(b.get("consent_text", ""))[:300],
+                     int(time.time() * 1000), int(time.time()), kind, biz, ch[1] if ch else ""))
         _db.commit()
     _apply_grant(handle, email)
-    _queue_code(handle, email, name)
+    if not by_code:
+        _queue_code(handle, email, name)
     return handle
 
 
@@ -705,6 +719,117 @@ def reset_finish(b):
     return {"ok": True}
 
 
+# ── sign in with an emailed code (no password) ───────────────────────────────────────────
+# (subject, body) per app language; {c} is the code. Short on purpose: the code, 10 minutes, ignore if not you.
+MAIL = {
+    "en": ("Your HONE code is {c}", "Your HONE sign-in code is {c}.\n\nIt works for 10 minutes. If this wasn't you, ignore this email."),
+    "es": ("Tu código de HONE es {c}", "Tu código para entrar a HONE es {c}.\n\nVale 10 minutos. Si no fuiste tú, ignora este correo."),
+    "fr": ("Votre code HONE : {c}", "Votre code de connexion HONE est {c}.\n\nIl est valable 10 minutes. Si ce n'était pas vous, ignorez cet e-mail."),
+    "de": ("Dein HONE-Code: {c}", "Dein HONE-Anmeldecode lautet {c}.\n\nEr gilt 10 Minuten. Falls du das nicht warst, ignoriere diese E-Mail."),
+    "pt": ("Seu código HONE é {c}", "Seu código de acesso ao HONE é {c}.\n\nVale por 10 minutos. Se não foi você, ignore este e-mail."),
+    "it": ("Il tuo codice HONE è {c}", "Il tuo codice di accesso a HONE è {c}.\n\nVale 10 minuti. Se non sei stato tu, ignora questa e-mail."),
+    "nl": ("Je HONE-code is {c}", "Je HONE-inlogcode is {c}.\n\nHij is 10 minuten geldig. Was jij het niet? Negeer deze e-mail."),
+    "ja": ("HONE の認証コード: {c}", "HONE のログインコードは {c} です。\n\n有効期限は10分です。心当たりがない場合は、このメールを無視してください。"),
+    "zh": ("您的 HONE 验证码：{c}", "您的 HONE 登录验证码是 {c}。\n\n10 分钟内有效。如果不是您本人操作，请忽略此邮件。"),
+    "ko": ("HONE 인증 코드: {c}", "HONE 로그인 코드는 {c} 입니다.\n\n10분 동안 유효합니다. 본인이 요청하지 않았다면 이 이메일을 무시하세요."),
+    "ar": ("رمز HONE الخاص بك: {c}", "رمز تسجيل الدخول إلى HONE هو {c}.\n\nيصلح لمدة 10 دقائق. إذا لم تكن أنت، تجاهل هذه الرسالة."),
+    "hi": ("आपका HONE कोड: {c}", "आपका HONE साइन-इन कोड {c} है।\n\nयह 10 मिनट तक मान्य है। अगर यह आप नहीं थे, तो इस ईमेल को अनदेखा करें।"),
+}
+
+
+def _lang(b, email):
+    """The account's saved language, else the request's, else English."""
+    with _lock:
+        r = _db.execute("SELECT settings FROM users WHERE email=?", (email,)).fetchone()
+    try:
+        saved = json.loads(r[0] or "{}").get("lang") if r else None
+    except ValueError:
+        saved = None
+    for l in (saved, b.get("lang")):
+        l = str(l or "").lower().replace("_", "-").split("-")[0]
+        if l in MAIL:
+            return l
+    return "en"
+
+
+def code_start(b):
+    """Always {ok:true}: never says whether the address has an account. 1 a minute, 5 an hour per address."""
+    email = _norm_email(b.get("email"))
+    k, now = _h(email), time.time()
+    key = "c:" + k
+    with _lock:
+        last = _db.execute("SELECT expires FROM login_codes WHERE email_sha=?", (k,)).fetchone()
+    w = _code_rate.get(key)
+    recent = last and last[0] - CODE_S > now - RESEND_GAP_S
+    if not recent and not (w and now - w[0] < 3600 and w[1] >= RESEND_MAX_HOUR):
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        subject, body = MAIL[_lang(b, email)]
+        salt = secrets.token_hex(8)
+        _code_rate[key] = [w[0], w[1] + 1] if w and now - w[0] < 3600 else [now, 1]
+        with _lock:
+            _db.execute("INSERT OR REPLACE INTO login_codes VALUES(?,?,?,?,0)", (k, salt, _h(salt + k + code), int(now) + CODE_S))
+            _db.execute("DELETE FROM login_codes WHERE expires < ?", (int(now) - 3600,))
+            _db.execute("DELETE FROM mail_outbox WHERE to_email=? AND kind='code' AND sent=0", (email,))
+            _db.execute("INSERT INTO mail_outbox(to_email,subject,body,kind,created) VALUES(?,?,?,?,?)",
+                        (email, subject.format(c=code), body.format(c=code), "code", int(now)))
+            _db.commit()
+        if _agentmail_key():
+            _mail_kick.set()
+        elif os.environ.get("HONE_MAIL_WEBHOOK"):
+            threading.Thread(target=_push_outbox, args=(os.environ["HONE_MAIL_WEBHOOK"],), daemon=True).start()
+    return {"ok": True, "note": "If that address can get a code, one is on its way. It works for 10 minutes."}
+
+
+def _code_ok(email, code):
+    """Raises unless `code` is the live code for this address (wrong tries are counted; 5 void the code).
+    Returns the stored hash; _code_use() then uses the code up."""
+    k, code = _h(email), re.sub(r"\D", "", str(code or ""))
+    with _lock:
+        r = _db.execute("SELECT salt, code_hash, expires, tries FROM login_codes WHERE email_sha=?", (k,)).fetchone()
+        if not r or r[2] < time.time() or r[3] >= CODE_TRIES:
+            raise Refused("That code has expired. Ask for a new one.")
+        if not hmac.compare_digest(r[1], _h(r[0] + k + code)):
+            _db.execute("UPDATE login_codes SET tries=tries+1 WHERE email_sha=?", (k,)); _db.commit()
+            raise Refused("That code is wrong. Check the email and try again.")
+        return r[1]
+
+
+def _code_use(email, ch):
+    """Use the code up: one use, even for two requests at once."""
+    with _lock:
+        n = _db.execute("DELETE FROM login_codes WHERE email_sha=? AND code_hash=?", (_h(email), ch)).rowcount
+        _db.commit()
+    if not n:
+        raise Refused("That code has expired. Ask for a new one.")
+
+
+def code_finish(b, ip=""):
+    email = _norm_email(b.get("email"))
+    pub, label = _seat(b.get("seat"), email)
+    ch = _code_ok(email, b.get("code"))
+    with _lock:
+        r = _db.execute("SELECT handle FROM users WHERE email=?", (email,)).fetchone()
+    now = time.time()
+    if not r:
+        _check_new(b, None, pub)   # consent and invite code first, so a missed tick doesn't spend the code
+        w = _new_ip.get(ip)
+        if ip and w and now - w[0] < 3600 and w[1] >= NEW_PER_IP_HOUR:
+            raise Refused("Too many new accounts from here. Please try again in an hour.")
+    chain = _chain(b.get("chain"), email, pub)
+    _code_use(email, ch)
+    if r:
+        handle = _claim(r[0], email, chain) if chain else r[0]
+        with _lock:
+            _db.execute("UPDATE users SET verified=1 WHERE handle=?", (handle,)); _db.commit()   # the code proves the email
+    else:
+        handle = _new_user(b, email, chain, pub, by_code=True)
+        w = _new_ip.get(ip)
+        _new_ip[ip] = [w[0], w[1] + 1] if w and now - w[0] < 3600 else [now, 1]
+    _login_rate.pop(email, None)
+    _link(handle, pub, label)
+    return {"token": _session(handle), "user": _public(_user(handle)), "new": not r}
+
+
 # ── delete my account ────────────────────────────────────────────────────────────────────
 def _delete(handle):
     """Delete the email account: profile, sessions, linked phones, friends, console membership, unsent mail.
@@ -728,7 +853,10 @@ def _delete(handle):
 
 def delete_me(handle, b):
     with _lock:
-        r = _db.execute("SELECT pw FROM users WHERE handle=?", (handle,)).fetchone()
+        r = _db.execute("SELECT pw, email FROM users WHERE handle=?", (handle,)).fetchone()
+    if r and not r[0]:   # no password: a fresh emailed code (/code/start, then /delete {code})
+        _code_use(r[1], _code_ok(r[1], b.get("code")))
+        return _delete(handle)
     try:
         ok = bool(r) and ph.verify(r[0], str(b.get("password", "")))
     except (VerifyMismatchError, InvalidHashError):

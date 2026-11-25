@@ -18,6 +18,11 @@
     <string name="ob_have_account">I already have an account</string>
     <string name="ob_sign_in">Sign in</string>
     <string name="ob_new_account">Create an account instead</string>
+    <string name="ob_send_code">Email me a code</string>
+    <string name="ob_code_label">6-digit code</string>
+    <string name="ob_code_hint">We will email you a 6-digit code. It works for 10 minutes. No password needed.</string>
+    <string name="ob_use_password">Use a password instead</string>
+    <string name="ob_use_code">Email me a code instead</string>
     <string name="ob_skip">Not now</string>
     <string name="ob_import_key">Already run HONE? Import an existing key</string>
     <string name="ob_verify_title">Check your email</string>
