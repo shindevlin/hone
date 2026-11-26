@@ -8,8 +8,13 @@ The log names outbox ids and HTTP codes only, never an address or a code.
 Unverified accounts work; sign-in on another phone is the same either way.
 
 API (JSON):
-  POST /api/accounts/signup   {name,email,password,ref,consent:true,consent_text,seat:<seat envelope>,
+  POST /api/accounts/signup   {name,email,password,ref,ref_club?,consent:true,consent_text,seat:<seat envelope>,
                                kind?:"personal"|"business", business?:{name,places:[...]}}
+                              ref is the sharer who invited the player; ref_club is the club owner whose club the
+                              invite came through. Both are handles of existing chain accounts, both optional
+                              ("none" when absent). The referral share is split between them (hone_referral.py,
+                              HONE_REFERRAL_CLUB_SHARE, 50/50); neither may be this account or share its signing
+                              key or a seat with it.
   POST /api/accounts/login    {email,password,seat}
   (website sign-up, no phone: POST /api/v1/console/signup, hone_console.py)
   POST /api/accounts/verify   {code}                      (Bearer)
@@ -19,7 +24,7 @@ API (JSON):
   POST /api/accounts/logout                               (Bearer)
   GET  /api/accounts/admin/outbox        (X-Hone-Admin)   unsent mail, for n8n
   POST /api/accounts/admin/outbox/ack    {ids:[...]}      (X-Hone-Admin)
-  GET  /api/accounts/ref/<code>          is this invite code valid? {ok, ref}
+  GET  /api/accounts/ref/<code>          is this invite code valid? {ok, ref}   (a sharer or a club owner)
   POST /api/accounts/admin/plan {email,plan,note}  (X-Hone-Admin) give an address a plan, now or at sign-up
   POST /api/accounts/reset/start  {email}                  always {ok}; a 6-digit code if the account exists
   POST /api/accounts/reset/finish {email,code,password}    new password; every session signed out
@@ -111,7 +116,7 @@ def init(db, lock, bind, posting_key=None):
     """)
     cols = {r[1] for r in db.execute("PRAGMA table_info(users)")}
     for c, d in (("kind", "TEXT"), ("business", "TEXT DEFAULT '{}'"), ("plan", "TEXT DEFAULT ''"), ("plan_note", "TEXT DEFAULT ''"),
-                 ("chain_proof", "TEXT DEFAULT ''")):
+                 ("chain_proof", "TEXT DEFAULT ''"), ("ref_club", "TEXT DEFAULT 'none'")):
         if c not in cols:
             db.execute(f"ALTER TABLE users ADD COLUMN {c} {d}")
     db.commit()
@@ -146,6 +151,34 @@ def ref_ok(ref):
         ok = False
     _ref_cache[ref] = (time.time(), ok)
     return ok
+
+
+def _referrers(b, handle, seat_pub=None):
+    """The (sharer, club owner) an invite names: 'none' or an existing chain account.
+
+    Both are checked the same way: a well-formed code, a chain account that exists (`ref_ok`), and never this
+    account itself, one sharing its signing (posting) key, or one sharing a seat key with this phone. A reference
+    to the account being created is refused, not silently dropped, so a phone can't claim its own invite.
+    """
+    mine = _posting_key(handle) if handle and not handle.startswith("u-") else None
+    seats = set()
+    with _lock:
+        if handle:
+            seats |= {r[0] for r in _db.execute("SELECT seat_pub FROM user_seats WHERE handle=?", (handle,))}
+    if seat_pub:
+        seats.add(seat_pub)
+    out = []
+    for k in ("ref", "ref_club"):
+        ref = str(b.get(k) or "none").strip().lower()
+        if ref != "none":
+            if not REF.match(ref) or not ref_ok(ref):
+                raise Refused("That invite code wasn't found. Check it, or leave it empty.")
+            with _lock:
+                their_seats = {r[0] for r in _db.execute("SELECT seat_pub FROM user_seats WHERE handle=?", (ref,))}
+            if ref == (handle or "").lower() or (mine and _posting_key(ref) == mine) or (seats & their_seats):
+                raise Refused("You can't use your own invite code.")
+        out.append(ref)
+    return out
 
 
 def _kind(b):
@@ -294,6 +327,9 @@ def _merge(old, new, proof):
                 _db.execute(f"UPDATE OR IGNORE {t} SET {c}=? WHERE {c}=?", (new, old))
                 _db.execute(f"DELETE FROM {t} WHERE {c}=?", (old,))
         _db.execute("UPDATE users SET chain_proof=? WHERE handle=?", (proof, new))
+        # An invite that named the old handle now names the chain account it became (it stays payable).
+        _db.execute("UPDATE users SET ref=? WHERE ref=?", (new, old))
+        _db.execute("UPDATE users SET ref_club=? WHERE ref_club=?", (new, old))
         _db.execute("INSERT OR REPLACE INTO handle_aliases VALUES(?,?,?)", (old, new, now))
         _db.execute("UPDATE handle_aliases SET handle=? WHERE handle=?", (new, old))
         seats = [r[0] for r in _db.execute("SELECT seat_pub FROM user_seats WHERE handle=?", (new,))]
@@ -348,13 +384,13 @@ def needs_posting(handle):
 def _user(handle):
     with _lock:
         r = _db.execute("SELECT handle,email,name,ref,verified,life_list,settings,created,kind,business,plan,plan_note,"
-                        "chain_proof FROM users WHERE handle=?", (handle,)).fetchone()
+                        "chain_proof,ref_club FROM users WHERE handle=?", (handle,)).fetchone()
     if not r:
         return None
     return {"handle": r[0], "email": r[1], "name": r[2], "ref": r[3], "verified": bool(r[4]),
             "life_list": json.loads(r[5] or "[]"), "settings": json.loads(r[6] or "{}"), "created": r[7],
             "kind": r[8], "business": json.loads(r[9] or "{}") or None, "plan": r[10] or "", "plan_note": r[11] or "",
-            "chain_proof": r[12] or "", "chain": None if r[0].startswith("u-") else r[0]}
+            "chain_proof": r[12] or "", "ref_club": r[13] or "none", "chain": None if r[0].startswith("u-") else r[0]}
 
 
 def auth(headers):
@@ -477,7 +513,7 @@ def ack(ids):
     return {"ok": True, "acked": len(ids)}
 
 
-def _new_user(b, email, ch=None):
+def _new_user(b, email, ch=None, seat_pub=None):
     """Checks and creates the account row; the caller links a phone (app) or not (website).
     ch = (chain handle, proof): the account takes the chain handle instead of a new u-... one."""
     pw = str(b.get("password", ""))
@@ -485,20 +521,19 @@ def _new_user(b, email, ch=None):
         raise Refused("Please use a password of at least 10 characters.")
     if b.get("consent") is not True:
         raise Refused("Please tick the box to continue.")
-    ref = str(b.get("ref") or "none").strip().lower()
-    if not ref_ok(ref):
-        raise Refused("That invite code wasn't found. Check it, or leave it empty.")
     name = re.sub(r"[\x00-\x1f<>]", "", str(b.get("name", "")))[:40].strip()
     kind, biz = _kind(b)
+    handle = ch[0] if ch else None
+    ref, ref_club = _referrers(b, handle, seat_pub)
     with _lock:
         if _db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise Refused("That email already has an account. Tap \"I already have an account\" to sign in.")
-        if ch and _db.execute("SELECT 1 FROM users WHERE handle=?", (ch[0],)).fetchone():
-            raise Refused(f"@{ch[0]} already has an email account. Sign in with that email.")
-        handle = ch[0] if ch else "u-" + secrets.token_hex(5)
-        _db.execute("INSERT INTO users(handle,email,pw,name,ref,verified,consent_text,consent_ms,created,kind,business,chain_proof) "
-                    "VALUES(?,?,?,?,?,0,?,?,?,?,?,?)",
-                    (handle, email, ph.hash(pw), name, ref, str(b.get("consent_text", ""))[:300], int(time.time() * 1000),
+        if handle and _db.execute("SELECT 1 FROM users WHERE handle=?", (handle,)).fetchone():
+            raise Refused(f"@{handle} already has an email account. Sign in with that email.")
+        handle = handle or "u-" + secrets.token_hex(5)
+        _db.execute("INSERT INTO users(handle,email,pw,name,ref,ref_club,verified,consent_text,consent_ms,created,kind,business,chain_proof) "
+                    "VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?)",
+                    (handle, email, ph.hash(pw), name, ref, ref_club, str(b.get("consent_text", ""))[:300], int(time.time() * 1000),
                      int(time.time()), kind, biz, ch[1] if ch else ""))
         _db.commit()
     _apply_grant(handle, email)
@@ -509,7 +544,7 @@ def _new_user(b, email, ch=None):
 def signup(b):
     email = _norm_email(b.get("email"))
     pub, label = _seat(b.get("seat"), email)
-    handle = _new_user(b, email, _chain(b.get("chain"), email, pub))
+    handle = _new_user(b, email, _chain(b.get("chain"), email, pub), pub)
     _link(handle, pub, label)
     return {"token": _session(handle), "user": _public(_user(handle))}
 
@@ -580,8 +615,8 @@ def resend(handle):
 
 
 def _public(u):
-    return {k: u[k] for k in ("handle", "email", "name", "ref", "verified", "kind", "business", "plan", "plan_note",
-                              "chain", "chain_proof")}
+    return {k: u[k] for k in ("handle", "email", "name", "ref", "ref_club", "verified", "kind", "business", "plan",
+                              "plan_note", "chain", "chain_proof")}
 
 
 def me(handle, device_latest):

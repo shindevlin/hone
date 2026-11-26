@@ -49,11 +49,13 @@ def main():
         c, r = call("POST", "/api/accounts/signup", dict(base, consent=False, seat=seat_proof(seat, email))); assert c == 400 and "tick" in r["error"], r
         c, r = call("POST", "/api/accounts/signup", dict(base, password="short", seat=seat_proof(seat, email))); assert c == 400, r
         c, r = call("POST", "/api/accounts/signup", dict(base, ref="nosuchuser", seat=seat_proof(seat, email))); assert "invite" in r["error"], r
+        c, r = call("POST", "/api/accounts/signup", dict(base, ref_club="nosuchuser", seat=seat_proof(seat, email))); assert "invite" in r["error"], r
         c, r = call("POST", "/api/accounts/signup", dict(base, seat=seat_proof(SigningKey.generate(), "other@x.org"))); assert c == 400, r
         # signup
-        c, r = call("POST", "/api/accounts/signup", dict(base, seat=seat_proof(seat, email))); assert c == 200, r
+        c, r = call("POST", "/api/accounts/signup", dict(base, ref_club="none", seat=seat_proof(seat, email))); assert c == 200, r
         tok, handle = r["token"], r["user"]["handle"]
-        assert re.fullmatch(r"u-[0-9a-f]{10}", handle) and r["user"]["verified"] is False and r["user"]["ref"] == "none"
+        assert re.fullmatch(r"u-[0-9a-f]{10}", handle) and r["user"]["verified"] is False and r["user"]["ref"] == "none" \
+            and r["user"]["ref_club"] == "none"
         c, r = call("POST", "/api/accounts/signup", dict(base, seat=seat_proof(seat, email))); assert "already" in r["error"], r
         A = {"Authorization": "Bearer " + tok}
         # password stored as argon2id, never plain
