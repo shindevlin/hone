@@ -89,4 +89,3 @@ host does. The moment entries apply, the host needs no change:
 3. `hone-gpu-host enqueue --runtime rt-gpu-selftest --job-class gpu/render --payload inline:<b64>`
 4. the running service claims it, takes a ticket at prio 60, runs the selftest on
    the 3090 and attests.
-
