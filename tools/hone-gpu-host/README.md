@@ -150,4 +150,3 @@ The signing format is pinned on both sides of the language boundary:
 `rust/hone-node/src/tx.rs::runtime_entry_signing_vector_pinned_for_the_gpu_host`
 asserts the same message and signature that `tests/test_signing.py` asserts, so a
 change to the canonical form breaks a test rather than production.
-
