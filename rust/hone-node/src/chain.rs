@@ -2006,19 +2006,69 @@ impl Chain {
                 self.store.state_set(&key, &serde_json::to_vec(&value)?)?;
             }
             LedgerEntry::RuntimeClaim { lease_id, runtime_id, job_id, host_id, expires_epoch, epoch, .. } => {
-                // Job must exist and be in queued state (not already claimed).
+                // Job must exist, belong to this runtime, and be claimable.
                 let job_key = format!("runtime_job:{}", job_id);
                 let job = self.store.state_get(&job_key)
                     .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
                     .ok_or_else(|| anyhow::anyhow!("job '{}' not found", job_id))?;
                 anyhow::ensure!(
-                    job["status"].as_str() == Some("queued"),
-                    "job '{}' is not queued (status: {})", job_id, job["status"]
-                );
-                anyhow::ensure!(
                     job["runtime_id"].as_str() == Some(runtime_id.as_str()),
                     "job '{}' belongs to a different runtime", job_id
                 );
+
+                // Claimable states: "queued", or "claimed" whose lease has already
+                // expired. The second case is the recovery path: a host that dies, or
+                // that waits longer than its lease for the GPU, must not strand the job
+                // forever — nothing else could ever claim it. Expiry is judged against
+                // this entry's epoch (never wall-clock) so every node reaches the same
+                // verdict for the same entry.
+                let mut job_upd = job;
+                match job_upd["status"].as_str() {
+                    Some("queued") => {}
+                    Some("claimed") => {
+                        let prev_lease_id = job_upd["lease_id"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| anyhow::anyhow!("job '{}' is claimed but records no lease", job_id))?
+                            .to_owned();
+                        let prev_key = format!("runtime_lease:{}", prev_lease_id);
+                        let prev_lease = self.store.state_get(&prev_key)
+                            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+                        let prev_status = prev_lease.as_ref()
+                            .and_then(|l| l["status"].as_str())
+                            .map(str::to_owned);
+                        let prev_expires = prev_lease.as_ref()
+                            .and_then(|l| l["expires_epoch"].as_u64());
+                        // A lease is dead when its record is gone, when it is no longer
+                        // active, or when this claim is at or past its expiry epoch.
+                        let lease_dead = match (prev_status.as_deref(), prev_expires) {
+                            (Some("active"), Some(exp)) => exp <= *epoch,
+                            (None, Some(exp)) => exp <= *epoch,
+                            _ => true,
+                        };
+                        anyhow::ensure!(
+                            lease_dead,
+                            "job '{}' is leased by host '{}' until epoch {} (an expired lease can be reclaimed)",
+                            job_id,
+                            job_upd["claimed_by"].as_str().unwrap_or("?"),
+                            prev_expires.unwrap_or(0)
+                        );
+                        if let Some(mut old) = prev_lease {
+                            old["status"] = serde_json::json!("expired");
+                            old["expired_epoch"] = serde_json::json!(epoch);
+                            old["superseded_by_lease"] = serde_json::json!(lease_id);
+                            old["updated_epoch"] = serde_json::json!(epoch);
+                            self.store.state_set(&prev_key, &serde_json::to_vec(&old)?)?;
+                        }
+                        let reclaims = job_upd["reclaim_count"].as_u64().unwrap_or(0) + 1;
+                        job_upd["reclaim_count"] = serde_json::json!(reclaims);
+                        job_upd["previous_host_id"] = job_upd["claimed_by"].clone();
+                        job_upd["previous_lease_id"] = serde_json::json!(prev_lease_id);
+                    }
+                    other => anyhow::bail!(
+                        "job '{}' is not claimable (status: {})", job_id, other.unwrap_or("null")
+                    ),
+                }
 
                 let lease_key = format!("runtime_lease:{}", lease_id);
                 let lease_value = serde_json::json!({
@@ -2042,7 +2092,7 @@ impl Chain {
                 });
                 self.store.state_set(&host_key, &serde_json::to_vec(&host_value)?)?;
 
-                let mut job_upd = job;
+                let mut job_upd = job_upd;
                 job_upd["status"] = serde_json::json!("claimed");
                 job_upd["lease_id"] = serde_json::json!(lease_id);
                 job_upd["claimed_by"] = serde_json::json!(host_id);
@@ -6772,6 +6822,180 @@ mod property_tests {
         assert!(chain.store.state_get("runtime_lease:lease-1").is_some());
         assert!(chain.store.state_get("runtime_host:host-a").is_some());
         assert!(chain.store.state_get("runtime_attest:att-1").is_some());
+    }
+
+    /// Helper: register rt-1, deploy it to `host`, enqueue job-1 (gpu/render) at epoch 6.
+    fn runtime_with_queued_job(chain: &Chain, host: &str) {
+        chain.apply_entry(&LedgerEntry::RuntimeRegister {
+            runtime_id: "rt-1".into(),
+            owner: "alice".into(),
+            manifest_cid: "cid-runtime-1".into(),
+            runtime_class: "stateful_session_service".into(),
+            nonce: "n-reclaim".into(),
+            bond: 0,
+            epoch: 5,
+            signed_by: "alice".into(),
+        }).expect("runtime register");
+        chain.apply_entry(&LedgerEntry::RuntimeDeploy {
+            runtime_id: "rt-1".into(),
+            owner: "alice".into(),
+            host_id: host.into(),
+            manifest_cid: None,
+            epoch: 5,
+            signed_by: "alice".into(),
+        }).expect("runtime deploy");
+        chain.apply_entry(&LedgerEntry::RuntimeJobEnqueue {
+            job_id: "job-1".into(),
+            runtime_id: "rt-1".into(),
+            job_class: "gpu/render".into(),
+            due_epoch: 9,
+            payload_cid: None,
+            fee: 0,
+            epoch: 6,
+            signed_by: "alice".into(),
+        }).expect("job enqueue");
+    }
+
+    fn job_state(chain: &Chain, job_id: &str) -> serde_json::Value {
+        serde_json::from_slice(&chain.store.state_get(&format!("runtime_job:{}", job_id)).unwrap()).unwrap()
+    }
+
+    fn lease_state(chain: &Chain, lease_id: &str) -> serde_json::Value {
+        serde_json::from_slice(&chain.store.state_get(&format!("runtime_lease:{}", lease_id)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn runtime_claim_recovers_expired_lease_and_refuses_a_live_one() {
+        let (chain, _dir) = prop_chain();
+        runtime_with_queued_job(&chain, "host-a");
+
+        chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-a1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            expires_epoch: 16,
+            epoch: 12,
+            signed_by: "host-a".into(),
+        }).expect("first claim");
+
+        // While the lease is live, nobody may take the job - not even its holder.
+        let busy = chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-a2".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            expires_epoch: 40,
+            epoch: 15,
+            signed_by: "host-a".into(),
+        });
+        let err = busy.expect_err("a live lease must not be reclaimable").to_string();
+        assert!(err.contains("leased by host 'host-a' until epoch 16"), "unexpected error: {}", err);
+
+        // At the expiry epoch the holder may renew the lease by re-claiming.
+        chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-a2".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            expires_epoch: 40,
+            epoch: 16,
+            signed_by: "host-a".into(),
+        }).expect("renew at expiry");
+
+        let job = job_state(&chain, "job-1");
+        assert_eq!(job["status"].as_str(), Some("claimed"));
+        assert_eq!(job["lease_id"].as_str(), Some("lease-a2"));
+        assert_eq!(job["claimed_by"].as_str(), Some("host-a"));
+        assert_eq!(job["reclaim_count"].as_u64(), Some(1));
+        assert_eq!(job["previous_lease_id"].as_str(), Some("lease-a1"));
+        let old = lease_state(&chain, "lease-a1");
+        assert_eq!(old["status"].as_str(), Some("expired"));
+        assert_eq!(old["expired_epoch"].as_u64(), Some(16));
+        assert_eq!(old["superseded_by_lease"].as_str(), Some("lease-a2"));
+
+        // A completed job is never claimable again, expired lease or not.
+        chain.apply_entry(&LedgerEntry::RuntimeAttest {
+            attestation_id: "att-done".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            output_commitment: "out-done".into(),
+            runtime_sha: None,
+            epoch: 20,
+            signed_by: "host-a".into(),
+        }).expect("attest");
+        let after = chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-c1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-b".into(),
+            expires_epoch: 90,
+            epoch: 80,
+            signed_by: "host-b".into(),
+        });
+        assert!(after.is_err(), "a completed job must not be claimable");
+    }
+
+    #[test]
+    fn runtime_expired_lease_transfers_to_the_reclaiming_host() {
+        let (chain, _dir) = prop_chain();
+        runtime_with_queued_job(&chain, "host-a");
+
+        chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-a1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            expires_epoch: 16,
+            epoch: 12,
+            signed_by: "host-a".into(),
+        }).expect("claim by host-a");
+
+        // host-a died, or is still waiting for the GPU: host-b takes the job over.
+        chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-b1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-b".into(),
+            expires_epoch: 46,
+            epoch: 20,
+            signed_by: "host-b".into(),
+        }).expect("host-b reclaims the expired lease");
+
+        let job = job_state(&chain, "job-1");
+        assert_eq!(job["claimed_by"].as_str(), Some("host-b"));
+        assert_eq!(job["previous_host_id"].as_str(), Some("host-a"));
+        assert_eq!(job["reclaim_count"].as_u64(), Some(1));
+
+        // The old host's late attestation must not be paid for work it no longer owns.
+        let late = chain.apply_entry(&LedgerEntry::RuntimeAttest {
+            attestation_id: "att-a".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            output_commitment: "out-a".into(),
+            runtime_sha: None,
+            epoch: 21,
+            signed_by: "host-a".into(),
+        });
+        assert!(late.is_err(), "host-a no longer holds the lease");
+        assert!(chain.store.state_get("runtime_attest:att-a").is_none());
+
+        chain.apply_entry(&LedgerEntry::RuntimeAttest {
+            attestation_id: "att-b".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-b".into(),
+            output_commitment: "out-b".into(),
+            runtime_sha: None,
+            epoch: 22,
+            signed_by: "host-b".into(),
+        }).expect("host-b attests");
+        let done = job_state(&chain, "job-1");
+        assert_eq!(done["status"].as_str(), Some("completed"));
+        assert_eq!(lease_state(&chain, "lease-b1")["status"].as_str(), Some("completed"));
+        assert_eq!(lease_state(&chain, "lease-a1")["status"].as_str(), Some("expired"));
     }
 
     #[test]

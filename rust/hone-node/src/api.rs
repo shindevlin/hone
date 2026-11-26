@@ -390,6 +390,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/runtime/job/enqueue", post(post_runtime_job_enqueue))
         .route("/api/runtime/job/claim", post(post_runtime_job_claim))
         .route("/api/runtime/job/attest", post(post_runtime_job_attest))
+        .route("/api/runtime/jobs", get(get_runtime_jobs_all))
         .route("/api/runtime/challenge", post(post_runtime_challenge))
         .route("/api/runtime/:id", get(get_runtime))
         .route("/api/runtime/:id/jobs", get(get_runtime_jobs))
@@ -8077,6 +8078,116 @@ async fn get_runtime_jobs(
         .filter(|j| j["runtime_id"].as_str() == Some(runtime_id.as_str()))
         .collect();
     Json(serde_json::json!({ "runtime_id": runtime_id, "jobs": all_jobs }))
+}
+
+/// GET /api/runtime/jobs — every runtime job the node knows about, with the
+/// counts that tell a host (or a person) what is queued, leased and done.
+///
+/// Optional query params, all plain strings so the route is easy to call from
+/// PowerShell or curl:
+///   `status=queued,claimed`   keep only these job states
+///   `class_prefix=gpu/`       keep only job classes starting with this prefix
+///   `runtime_id=rt-1`         keep only one runtime's jobs
+///   `limit=100`               cap the returned list (default 500)
+///
+/// `summary` and `classes` are always computed over every job on the node, so a
+/// host can see the whole market even when it filters, and `age_epochs` /
+/// `lease_expired` are derived here rather than at claim time so the answer is
+/// the same for everyone asking in the same epoch.
+async fn get_runtime_jobs_all(
+    State(s): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Json<serde_json::Value> {
+    let status_filter: Option<Vec<String>> = params.get("status").map(|v| {
+        v.split(',')
+            .map(|x| x.trim().to_ascii_lowercase())
+            .filter(|x| !x.is_empty())
+            .collect()
+    });
+    let class_prefix = params.get("class_prefix").cloned().unwrap_or_default();
+    let runtime_filter = params.get("runtime_id").cloned().unwrap_or_default();
+    let limit: usize = params.get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(500)
+        .clamp(1, 5000);
+    let current = s.chain.current_epoch();
+    let epoch_secs = hone_types::EPOCH_MS / 1000;
+
+    let mut all: Vec<serde_json::Value> = s.chain.store
+        .state_scan_prefix("runtime_job:")
+        .into_iter()
+        .filter_map(|(_, v)| serde_json::from_slice::<serde_json::Value>(&v).ok())
+        .collect();
+
+    // Enrich in place: age and whether the recorded lease has run out. A job that
+    // is "claimed" with an expired lease is claimable again (RuntimeClaim
+    // reclaims it), which is exactly what a host needs to know before claiming.
+    let mut summary = serde_json::Map::new();
+    let mut classes = serde_json::Map::new();
+    for job in all.iter_mut() {
+        let enqueued = job["enqueued_epoch"].as_u64().unwrap_or(0);
+        let age_epochs = current.saturating_sub(enqueued);
+        job["age_epochs"] = serde_json::json!(age_epochs);
+        job["age_secs"] = serde_json::json!(age_epochs.saturating_mul(epoch_secs));
+        let status = job["status"].as_str().unwrap_or("unknown").to_ascii_lowercase();
+        let lease_expired = if status == "claimed" {
+            job["lease_id"].as_str()
+                .filter(|l| !l.is_empty())
+                .map(|lease_id| {
+                    let key = format!("runtime_lease:{}", lease_id);
+                    match s.chain.store.state_get(&key)
+                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                    {
+                        Some(lease) => {
+                            let active = lease["status"].as_str() == Some("active");
+                            let expires = lease["expires_epoch"].as_u64().unwrap_or(0);
+                            !active || expires <= current
+                        }
+                        None => true,
+                    }
+                })
+                .unwrap_or(true)
+        } else {
+            false
+        };
+        job["lease_expired"] = serde_json::json!(lease_expired);
+
+        *summary.entry(status.clone()).or_insert_with(|| serde_json::json!(0)) =
+            serde_json::json!(summary[&status].as_u64().unwrap_or(0) + 1);
+        let class = job["job_class"].as_str().unwrap_or("").to_owned();
+        let entry = classes.entry(class).or_insert_with(|| serde_json::json!({}));
+        let prev = entry[&status].as_u64().unwrap_or(0);
+        entry[&status] = serde_json::json!(prev + 1);
+    }
+
+    let total = all.len();
+    all.sort_by_key(|j| j["enqueued_epoch"].as_u64().unwrap_or(0));
+
+    let shown: Vec<serde_json::Value> = all.into_iter()
+        .filter(|j| match &status_filter {
+            Some(want) => j["status"].as_str()
+                .map(|s| want.iter().any(|w| w == &s.to_ascii_lowercase()))
+                .unwrap_or(false),
+            None => true,
+        })
+        .filter(|j| class_prefix.is_empty()
+            || j["job_class"].as_str().map(|c| c.starts_with(&class_prefix)).unwrap_or(false))
+        .filter(|j| runtime_filter.is_empty()
+            || j["runtime_id"].as_str() == Some(runtime_filter.as_str()))
+        .take(limit)
+        .collect();
+
+    Json(serde_json::json!({
+        "ok": true,
+        "chain_id": s.chain.chain_id,
+        "current_epoch": current,
+        "epoch_secs": epoch_secs,
+        "total": total,
+        "count": shown.len(),
+        "summary": serde_json::Value::Object(summary),
+        "classes": serde_json::Value::Object(classes),
+        "jobs": shown,
+    }))
 }
 
 async fn get_runtime_host(

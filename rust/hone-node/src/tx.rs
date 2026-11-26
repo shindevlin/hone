@@ -5391,4 +5391,46 @@ mod tests {
         assert!(crate::soulbound::get(&chain, "kyc1").unwrap().accepted);
     }
 
+    /// Cross-language signing vector for the GPU host (`tools/hone-gpu-host`).
+    ///
+    /// The host runs on Windows (no Rust), so it re-implements the node's
+    /// canonical signing message in Python. These constants pin the message and
+    /// the ed25519 signature for a fixed seed; `tools/hone-gpu-host/tests/
+    /// test_signing.py` asserts the same three values byte for byte. If either
+    /// side changes the canonical form, both tests fail.
+    #[test]
+    fn runtime_entry_signing_vector_pinned_for_the_gpu_host() {
+        use ed25519_dalek::Signer as _;
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+
+        let claim = LedgerEntry::RuntimeClaim {
+            lease_id: "lease-1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            expires_epoch: 16,
+            epoch: 12,
+            signed_by: "host-a".into(),
+        };
+        let msg = canonical_signing_message(&claim, "hone-testnet").unwrap();
+        assert_eq!(msg, "{\"chain_id\":\"hone-testnet\",\"entry\":\"{\\\"type\\\":\\\"RUNTIME_CLAIM\\\",\\\"lease_id\\\":\\\"lease-1\\\",\\\"runtime_id\\\":\\\"rt-1\\\",\\\"job_id\\\":\\\"job-1\\\",\\\"host_id\\\":\\\"host-a\\\",\\\"expires_epoch\\\":16,\\\"epoch\\\":12,\\\"signed_by\\\":\\\"host-a\\\"}\"}");
+        assert_eq!(hex::encode(sk.sign(msg.as_bytes()).to_bytes()),
+            "02830fef27a313e78b5af6ec39c477939eec57f9b66b32c7154ef70a9261cd9eea759077a21f07fa98453e0aa21cbd308f6c5639c2ec110815c4acb7e2f6660d");
+
+        let attest = LedgerEntry::RuntimeAttest {
+            attestation_id: "att-1".into(),
+            runtime_id: "rt-1".into(),
+            job_id: "job-1".into(),
+            host_id: "host-a".into(),
+            output_commitment: "sha256:out".into(),
+            runtime_sha: Some("sha256:rt".into()),
+            epoch: 18,
+            signed_by: "host-a".into(),
+        };
+        let msg = canonical_signing_message(&attest, "hone-testnet").unwrap();
+        assert_eq!(msg, "{\"chain_id\":\"hone-testnet\",\"entry\":\"{\\\"type\\\":\\\"RUNTIME_ATTEST\\\",\\\"attestation_id\\\":\\\"att-1\\\",\\\"runtime_id\\\":\\\"rt-1\\\",\\\"job_id\\\":\\\"job-1\\\",\\\"host_id\\\":\\\"host-a\\\",\\\"output_commitment\\\":\\\"sha256:out\\\",\\\"runtime_sha\\\":\\\"sha256:rt\\\",\\\"epoch\\\":18,\\\"signed_by\\\":\\\"host-a\\\"}\"}");
+        assert_eq!(hex::encode(sk.sign(msg.as_bytes()).to_bytes()),
+            "1d6a3398fdc801e0e6ae58e8f9f13e51874088b038e5835d6b28cf52e0f15b7c73ec48aeecdb8943cd82b811cfb2145ccc55ed05d395d5b84466d8cf8a829a0a");
+    }
+
 }
