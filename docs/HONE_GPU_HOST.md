@@ -54,7 +54,7 @@ enqueue examples. This page records the two protocol decisions and the evidence.
 
 - `cargo test -p hone-node --bin hone-node runtime_` - 5 passed: the two new
   chain tests, the existing phase-1 lifecycle test, and the signing vector.
-- `cd tools/hone-gpu-host && python -m pytest` - 55 passed, including
+- `cd tools/hone-gpu-host && python -m pytest` - 56 passed, including
   claim -> lease -> attest in order, yielding between jobs, takeover of an
   expired lease, "no turn" leaving the job claimable, and the log carrying no
   payload and no key.

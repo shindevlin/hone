@@ -140,7 +140,7 @@ Everything is environment variables, so a scheduled task needs no arguments:
 
     cd tools/hone-gpu-host && python -m pytest
 
-55 checks. They run the real host against a fake node that verifies ed25519
+56 checks. They run the real host against a fake node that verifies ed25519
 signatures and enforces the chain's job rules, and against a fake GPU line that
 keeps `gpu_lease.py`'s real exit codes - including "no turn" (exit 0 without
 running the command), which is the one that would otherwise let a host attest for

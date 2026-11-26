@@ -26,6 +26,23 @@ def _control(lease_control, **fields):
     lease_control.write_text(json.dumps(fields), encoding="utf-8")
 
 
+def test_run_works_from_an_unrelated_working_directory(
+        cfg, lease_script, lease_control, tmp_path, monkeypatch):
+    """The scheduled task may start us anywhere; `-m hone_gpu_host...` must still
+    import, which is what PYTHONPATH injection in GpuLine._exec guarantees."""
+    _control(lease_control, waiting=0, no_turn=False)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    out = GpuLine(sys.executable, str(lease_script), cfg.tenant,
+                  tmp_path / "m").run(
+        [sys.executable, "-m", "hone_gpu_host.run_job", "--help"],
+        prio=60, marker_name="cwd")
+    assert out.ran is True
+    assert out.returncode == 0, out.stderr
+
+
 def test_waiting_reflects_the_line(cfg, lease_script, lease_control, tmp_path):
     _control(lease_control, waiting=1)
     assert _line(cfg, lease_script, tmp_path / "m").waiting_above(60) is True

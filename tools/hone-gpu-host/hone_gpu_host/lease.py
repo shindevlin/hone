@@ -129,10 +129,19 @@ class GpuLine:
             return None
 
     def _exec(self, cmd: list, env: dict | None = None, timeout: float | None = None):
+        environment = dict(env or os.environ)
+        # The command we hand the line is `python -m hone_gpu_host...`, and the
+        # line may run it from any working directory (WSL bridge, scheduled task),
+        # so put the package root on the child's path explicitly.
+        package_root = str(Path(__file__).resolve().parent.parent)
+        existing = environment.get("PYTHONPATH", "")
+        environment["PYTHONPATH"] = (
+            package_root if not existing else package_root + os.pathsep + existing
+        )
         return subprocess.run(
             cmd,
             capture_output=True,
             text=True,
-            env=env or os.environ.copy(),
+            env=environment,
             timeout=timeout or 60 * 60 * 12,
         )
