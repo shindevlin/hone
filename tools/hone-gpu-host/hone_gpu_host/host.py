@@ -85,21 +85,19 @@ class LeaseWatch:
             try:
                 epoch = self.host.client.current_epoch()
             except NodeError as exc:
+                self.lost.set()
                 self.host.log("lease_renew_probe_failed", job_id=self.job["job_id"], error=str(exc))
-                continue
+                return
             remaining = self.lease["expires_epoch"] - epoch
             if remaining > cfg.lease_epochs // 3:
                 continue
-            try:
-                renewed = self.host.renew_lease(self.job, self.lease)
-            except NodeError as exc:
-                self.lost.set()
-                self.host.log("lease_lost", job_id=self.job["job_id"],
-                              lease_id=self.lease["lease_id"], error=str(exc)[:300])
-                return
-            self.host.log("lease_renewed", job_id=self.job["job_id"],
-                          lease_id=renewed["lease_id"], expires_epoch=renewed["expires_epoch"])
-            self.lease.update(renewed)
+            # Renewal needs a confirmed chain transition; the node currently
+            # rejects a live re-claim. Fail closed before expiry instead of
+            # treating mempool acceptance as a renewal.
+            self.lost.set()
+            self.host.log("lease_renewal_unavailable", job_id=self.job["job_id"],
+                          lease_id=self.lease["lease_id"])
+            return
 
 
 class Host:
@@ -113,6 +111,7 @@ class Host:
         self.state_path = Path(cfg.work_dir) / "state.json"
         self.state = self._load_state()
         self.stopping = threading.Event()
+        self.pending_claims = {}
 
     # ── bookkeeping ──────────────────────────────────────────────────────────
 
@@ -155,7 +154,8 @@ class Host:
             if spec is None:
                 continue  # not ours to run: this host has no such runtime
             claimed = job.get("status") == "claimed"
-            if claimed and not job.get("lease_expired"):
+            pending = self.pending_claims.get(job["job_id"], {})
+            if claimed and not job.get("lease_expired") and job.get("lease_id") != pending.get("lease_id"):
                 continue  # a live lease belongs to another host until it expires
             if self._attempts(job["job_id"]) >= int(self.cfg.max_attempts):
                 continue
@@ -180,10 +180,27 @@ class Host:
 
     def claim_job(self, job: dict) -> dict | None:
         epoch = self.client.current_epoch()
-        expires = epoch + int(self.cfg.lease_epochs)
-        lease_id = f"{self.cfg.host_id}-{job['job_id']}-{epoch}"
+        pending = self.pending_claims.get(job["job_id"])
+        if pending and epoch < pending["expires_epoch"]:
+            lease_id, expires = pending["lease_id"], pending["expires_epoch"]
+        else:
+            expires = epoch + int(self.cfg.lease_epochs)
+            lease_id = f"{self.cfg.host_id}-{job['job_id']}-{epoch}"
+            pending = {"lease_id": lease_id, "expires_epoch": expires}
+            try:
+                self.client.claim(lease_id, job["runtime_id"], job["job_id"], expires)
+            except NodeError as exc:
+                self.log("claim_refused", job_id=job["job_id"], runtime_id=job["runtime_id"],
+                         error=str(exc)[:300])
+                return None
+            self.pending_claims[job["job_id"]] = pending
         try:
-            self.client.claim(lease_id, job["runtime_id"], job["job_id"], expires)
+            jobs = self.client.runtime_jobs(job["runtime_id"])
+            confirmed = next((j for j in jobs if j.get("job_id") == job["job_id"]), {})
+            if confirmed.get("status") != "claimed" or confirmed.get("lease_id") != lease_id or confirmed.get("claimed_by") != self.cfg.host_id:
+                self.log("claim_pending", job_id=job["job_id"], lease_id=lease_id)
+                return None
+            self.pending_claims.pop(job["job_id"], None)
         except NodeError as exc:
             self.log("claim_refused", job_id=job["job_id"], runtime_id=job["runtime_id"],
                      error=str(exc)[:300])
@@ -264,6 +281,14 @@ class Host:
     def attest_job(self, job: dict, spec: RuntimeSpec, lease: dict, result: dict) -> bool:
         attestation_id = f"{lease['lease_id']}-att"
         try:
+            jobs = self.client.runtime_jobs(job["runtime_id"])
+            current = next((j for j in jobs if j.get("job_id") == job["job_id"]), {})
+            if (self.client.current_epoch() >= lease["expires_epoch"]
+                    or current.get("lease_id") != lease["lease_id"]
+                    or current.get("claimed_by") != self.cfg.host_id
+                    or current.get("status") != "claimed"):
+                self.log("attest_skipped", job_id=job["job_id"], reason="lease unconfirmed or expired")
+                return False
             self.client.attest(attestation_id, job["runtime_id"], job["job_id"],
                                result["commitment"], spec.manifest)
         except NodeError as exc:

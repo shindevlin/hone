@@ -1,10 +1,17 @@
 ---
 title: HONE GPU host — the 3090 claims runtime jobs
-status: shipped
+status: incomplete
 order: hone-gpu-host-1119
 ---
 
 # HONE GPU host
+
+> **Incomplete; do not deploy as a working service.** Mempool acceptance is not
+> chain confirmation. The host now waits for the initial claim to appear in
+> chain state and declines to attest near expiry, but live lease renewal remains
+> unimplemented. The old-node market fallback does not enumerate all configured
+> runtimes. The earlier deployment and test observations below are historical,
+> not evidence of current service health or an end-to-end GPU job.
 
 `tools/hone-gpu-host/` is the missing consumer of the runtime job market: it
 claims `gpu/*` jobs from a HONE node and runs them on beastly's 3090, through the

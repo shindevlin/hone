@@ -166,3 +166,13 @@ def test_artifact_digest_is_what_gets_attested(registry):
 
     spec = registry["rt-selftest"]
     assert spec.manifest == "sha256:" + sha256_file(spec.artifact)
+
+
+def test_mempool_acceptance_does_not_start_gpu_work(chain, host, registry, trace_path, monkeypatch):
+    _setup(chain, registry)
+    monkeypatch.setattr(host.client, "claim", lambda *args: {"accepted": True})
+    assert host.work_once() is False
+    assert chain.jobs["job-1"]["status"] == "queued"
+    assert not _events(trace_path, "lease_start", "attest")
+    assert host.work_once() is False
+    assert len(host.pending_claims) == 1

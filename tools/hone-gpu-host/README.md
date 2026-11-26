@@ -1,5 +1,9 @@
 # hone-gpu-host
 
+> **Incomplete:** Do not deploy as a working service. Live lease renewal and
+> older-node market discovery need correction and a real end-to-end GPU job
+> remains unverified. Submission acceptance alone is not chain confirmation.
+
 Claims HONE runtime jobs of class `gpu/*` on beastly and runs them on the 3090,
 through the line every GPU user already goes through
 (`X:\ferry\tools\gpu-lease\gpu_lease.py`). One job at a time. Nothing is killed
