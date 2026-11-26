@@ -329,7 +329,13 @@ def verify(body):
 
 
 devices.init(db, lock, posting_key)
-accounts.init(db, lock, devices.bind)
+def _bind_seat(account, pub, source):   # a phone linked to an account: its held recordings get checked too
+    n = devices.bind(account, pub, source)
+    recordings.relink(lambda a, p: a == account and str(p or "").lower() == pub.lower())
+    return n
+
+
+accounts.init(db, lock, _bind_seat)
 web.init(db, lock)
 import hone_hard as hard  # noqa: E402  hard birds: group levels, photo sightings, broadcast holds
 import hone_voicecheck as voicecheck  # noqa: E402  speech check for library clips (local callers only)
@@ -345,6 +351,8 @@ import hone_console as console  # noqa: E402  buyer dashboard backend
 console.init(db, lock, api, pay)
 import hone_provider as provider  # noqa: E402  live snapshot, provider view, friends
 provider.init(db, lock, web._scope, accounts.NODE)
+import hone_recordings as recordings  # noqa: E402  Library recordings intake (Birderlands N5)
+recordings.init(db, lock, DATA, devices.verify_env, lambda cell, latin: in_range(cell, latin), voicecheck.check_clip)
 hard.migrate(db, sqlite3)
 for col in ("source TEXT", "tier TEXT", "station TEXT"):
     try:
@@ -782,6 +790,20 @@ class H(BaseHTTPRequestHandler):
             self._send(200, api.index()); return True
         if sub.startswith("/console/") or sub.startswith("/billing/webhook/"):
             self._console(method, sub); return True
+        if method == "POST" and sub == "/birds/recordings/import":   # a partner moves its players' signed clips (free)
+            err = None
+            try:
+                ctx = api.authenticate(self.headers)
+                if ctx["partner"] not in recordings.IMPORT_PARTNERS:
+                    err = (403, "this partner can't import recordings")
+            except api.ApiError as e:
+                err = (e.code, str(e))
+            if err:   # read the upload first, so the client sees the answer instead of a reset connection
+                n = int(self.headers.get("Content-Length", 0))
+                if 0 < n <= recordings.MAX_AUDIO + 256 * 1024:
+                    self.rfile.read(n)
+                self._send(err[0], {"error": err[1]}); return True
+            self._recordings_post("/api/birds/recordings", source="import:" + ctx["partner"]); return True
         if method == "GET" and sub == "/live":
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
@@ -904,6 +926,8 @@ class H(BaseHTTPRequestHandler):
         ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
         if not self._api and limited(ip):
             return self._send(429, {"error": "slow down"})
+        if urlparse(self.path).path.startswith("/api/birds/recordings"):
+            return self._recordings_post(urlparse(self.path).path)
         n = int(self.headers.get("Content-Length", 0))
         if n <= 0 or n > MAX_BODY:
             return self._send(413, {"error": "body size"})
@@ -977,6 +1001,7 @@ class H(BaseHTTPRequestHandler):
                         db.execute("UPDATE sightings SET verified=1 WHERE verified=0 AND account=? AND lower(pub)=?", (acct, pub))
                         db.execute("UPDATE photos SET verified=1 WHERE verified=0 AND account=? AND lower(pub)=?", (acct, pub))
                     db.commit()
+                recordings.relink(lambda a, p: keys.get(a) == str(p or "").lower())
                 return self._send(200, {"ok": True, "accounts": len(keys)})
             return self._send(404, {"error": "not found"})
         except accounts.AuthError as e:
@@ -1002,6 +1027,32 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, voicecheck.check_clip(base64.b64decode(body["audio_b64"])))
         except Exception as e:
             return self._send(400, {"error": str(e)[:200], "speech": None})
+
+    def _recordings_post(self, path, source="player"):
+        """Library recordings (hone_recordings.py): intake (multipart or JSON), mine, withdraw."""
+        n = int(self.headers.get("Content-Length", 0))
+        if n <= 0 or n > recordings.MAX_AUDIO + 256 * 1024:
+            return self._send(413, {"error": "body size"})
+        try:
+            raw = self.rfile.read(n)
+            if path == "/api/birds/recordings":
+                env, audio = recordings.parse_body(self.headers.get("Content-Type", ""), raw)
+                return self._send(200, recordings.add(env, audio, source))
+            if path == "/api/birds/recordings/mine":
+                return self._send(200, recordings.mine(json.loads(raw)))
+            m = re.fullmatch(r"/api/birds/recordings/(rec_[0-9a-f]{20})/withdraw", path)
+            if m:
+                return self._send(200, recordings.withdraw(m.group(1), json.loads(raw)))
+            if path == "/api/birds/recordings/admin/review":
+                if not devices.admin(self.headers):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, recordings.review(json.loads(raw)))
+            return self._send(404, {"error": "not found"})
+        except LookupError as e:
+            return self._send(404, {"error": str(e)[:200]})
+        except Exception as e:
+            sys.stderr.write("REJECT %s: %s\n" % (path, str(e)[:160]))
+            return self._send(400, {"error": str(e)[:200]})
 
     def _accounts_post(self, path, body):
         if path == "/api/accounts/signup":
@@ -1217,6 +1268,14 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, devices.get_coverage_map(a))
             if path == "/api/flipper/map":
                 return self._send(200, devices.get_frames_map(a))
+            mr = re.fullmatch(r"/api/birds/recordings/(rec_[0-9a-f]{20})", path)
+            if mr:
+                try:
+                    return self._send(200, recordings.get(mr.group(1)))
+                except LookupError as e:
+                    return self._send(404, {"error": str(e)})
+            if path == "/api/birds/recordings/health":
+                return self._send(200, recordings.stats())
             if path == "/api/birds/health":
                 return self._send(200, {"ok": True, "sightings": q("SELECT COUNT(*) n FROM sightings")[0]["n"],
                                         "photos": q("SELECT COUNT(*) n FROM photos")[0]["n"]})

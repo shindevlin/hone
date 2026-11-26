@@ -108,3 +108,5 @@ reports/devlog/
 reports/opsec/
 .dryrun/
 services/hone-birds/models/*.onnx
+__pycache__/
+*.pyc
