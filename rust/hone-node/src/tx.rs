@@ -187,6 +187,13 @@ pub fn seat_staked(chain: &Chain, seat: &str, owner: &str) -> bool {
 }
 
 /// `signed_by` is a device seat `owner@<pubkey hex>` and `sig_hex` verifies under that key.
+/// The account's key for `role`, falling back to posting (no name-holder indirection).
+fn account_role_key(chain: &Chain, account: &str, role: &str) -> Option<String> {
+    let state = chain.store.get_account(account).ok().flatten()?;
+    let key = |r: &str| state.get("keys").and_then(|v| v.get(r)).and_then(|v| v.as_str()).filter(|k| !k.is_empty()).map(str::to_owned);
+    key(role).or_else(|| key("posting"))
+}
+
 pub fn seat_key_signed(chain: &Chain, signed_by: &str, entry: &LedgerEntry, sig_hex: Option<&str>) -> bool {
     let Some((_, pk)) = hone_types::parse_device_clock_id(signed_by) else { return false };
     sig_hex.is_some() && verify_against_pubkey(chain, pk, entry, sig_hex).is_ok()
@@ -1271,6 +1278,37 @@ pub fn validate_and_apply(
             if !crate::agent_key::authorizes(chain, entry, sig_hex)? {
                 check_signature(chain, signed_by, entry, sig_hex, "active")?;
             }
+            chain.apply_entry(entry)?;
+            bump_nonce(chain, signed_by)?;
+        }
+
+        // ── Household links (gated HOUSEHOLD_FROM_EPOCH) ─────────────────────
+        LedgerEntry::HouseholdLink { a, b, nonce, epoch, signed_by, b_sig } => {
+            let _guard = chain.write_lock.lock();
+            let gate = crate::usefulness::household_epoch();
+            if *epoch < gate { bail!("household links are not active before epoch {}", gate); }
+            if signed_by != a { bail!("signed_by must equal a"); }
+            if a == b { bail!("cannot link an account to itself"); }
+            require_key(chain, a)?;
+            require_key(chain, b)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            // The other account countersigns the same canonical message with its active key.
+            let pk = account_role_key(chain, b, "active").ok_or_else(|| anyhow::anyhow!("'{}' has no active key", b))?;
+            verify_against_pubkey(chain, &pk, entry, Some(b_sig.as_str()))
+                .map_err(|_| anyhow::anyhow!("household link needs the active-key signature of '{}'", b))?;
+            chain.apply_entry(entry)?;
+            bump_nonce(chain, signed_by)?;
+        }
+        LedgerEntry::HouseholdUnlink { account, other, nonce, epoch, signed_by } => {
+            let _guard = chain.write_lock.lock();
+            let gate = crate::usefulness::household_epoch();
+            if *epoch < gate { bail!("household links are not active before epoch {}", gate); }
+            if signed_by != account { bail!("signed_by must equal account"); }
+            if !crate::usefulness::linked(chain, account, other) { bail!("no household link between '{}' and '{}'", account, other); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "active")?;
             chain.apply_entry(entry)?;
             bump_nonce(chain, signed_by)?;
         }
@@ -2644,6 +2682,8 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::SensorSeatRegister  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatTransfer  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatSet       { epoch, .. }      => Some(*epoch),
+        LedgerEntry::HouseholdLink       { epoch, .. }      => Some(*epoch),
+        LedgerEntry::HouseholdUnlink     { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdObserve         { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdName            { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdCardClaim       { epoch, .. }      => Some(*epoch),
@@ -3631,6 +3671,10 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_TRANSFER", "seat": seat, "to_owner": to_owner, "nonce": nonce }),
         LedgerEntry::SensorSeatSet { seat, autostake_bps, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_SET", "seat": seat, "autostake_bps": autostake_bps, "nonce": nonce }),
+        LedgerEntry::HouseholdLink { a, b, nonce, epoch, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "HOUSEHOLD_LINK", "a": a, "b": b, "nonce": nonce, "epoch": epoch }),
+        LedgerEntry::HouseholdUnlink { account, other, nonce, epoch, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "HOUSEHOLD_UNLINK", "account": account, "other": other, "nonce": nonce, "epoch": epoch }),
         LedgerEntry::BirdObserve { seat, bird_id, species, cell_res7, first_night, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "BIRD_OBSERVE", "seat": seat, "bird_id": bird_id,
                 "species": species, "cell_res7": cell_res7, "first_night": first_night }),

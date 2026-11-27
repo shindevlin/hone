@@ -637,6 +637,26 @@ pub enum LedgerEntry {
         epoch: Epoch,
         signed_by: AccountId,
     },
+    /// Link two accounts as one household for usefulness scoring (from HOUSEHOLD_FROM_EPOCH):
+    /// they neither corroborate nor contradict each other. `signed_by` = `a` (active key);
+    /// `b_sig` is `b`'s active-key signature over the same canonical message.
+    HouseholdLink {
+        a: AccountId,
+        b: AccountId,
+        nonce: u64,
+        epoch: Epoch,
+        signed_by: AccountId,
+        #[serde(default)]
+        b_sig: String,
+    },
+    /// Revoke a household link. Either side may sign (`account` = signer, `other` = the peer).
+    HouseholdUnlink {
+        account: AccountId,
+        other: AccountId,
+        nonce: u64,
+        epoch: Epoch,
+        signed_by: AccountId,
+    },
     /// A seat reports a bird_id (seat key). The first report records the bird.
     BirdObserve {
         seat: String,
@@ -3016,6 +3036,8 @@ impl LedgerEntry {
             Self::SensorSeatRegister { epoch, .. } => *epoch,
             Self::SensorSeatTransfer { epoch, .. } => *epoch,
             Self::SensorSeatSet { epoch, .. } => *epoch,
+            Self::HouseholdLink { epoch, .. } => *epoch,
+            Self::HouseholdUnlink { epoch, .. } => *epoch,
             Self::SetAgentKey { epoch, .. } => *epoch,
             Self::RevokeAgentKey { epoch, .. } => *epoch,
             Self::BirdObserve { epoch, .. } => *epoch,
@@ -3264,6 +3286,8 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::ExternalSignerTransfer { .. }
         | LedgerEntry::RevokeExternalSigner { .. }
         | LedgerEntry::SensorSeatSet { .. }
+        | LedgerEntry::HouseholdLink { .. }
+        | LedgerEntry::HouseholdUnlink { .. }
         | LedgerEntry::BirdName { .. }
         | LedgerEntry::BirdCardClaim { .. }
         | LedgerEntry::BirdCardSend { .. }

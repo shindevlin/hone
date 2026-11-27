@@ -263,6 +263,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/coverage/report", post(post_coverage_report))
         .route("/api/sensor/summary", post(post_sensor_summary))
         .route("/api/sensor/usefulness/:owner", get(get_sensor_usefulness))
+        .route("/api/sensor/usefulness-reset-preview", get(|State(s): State<AppState>| async move {
+            Json(serde_json::json!({ "household_from_epoch": crate::usefulness::household_epoch(),
+                "reset_at_epoch": crate::usefulness::TRUST_RESETS, "sweep_candidates": crate::usefulness::trust_reset_candidates(&s.chain) })) }))
+        .route("/api/account/household/link", post(|State(s): State<AppState>, Json(b): Json<serde_json::Value>| async move { post_typed(&s, "HOUSEHOLD_LINK", b) }))
+        .route("/api/account/household/unlink", post(|State(s): State<AppState>, Json(b): Json<serde_json::Value>| async move { post_typed(&s, "HOUSEHOLD_UNLINK", b) }))
         .route("/api/account/:account/agent-key", get(|State(s): State<AppState>, axum::extract::Path(a): axum::extract::Path<String>| async move {
             Json(crate::agent_key::view(&s.chain, &a)) }))
         .route("/api/account/agent-key/set", post(|State(s): State<AppState>, Json(b): Json<serde_json::Value>| async move { post_typed(&s, "SET_AGENT_KEY", b) }))

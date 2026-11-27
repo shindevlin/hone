@@ -54,6 +54,29 @@ pub const MAX_TRUST_LOSS_PER_DAY: i64 = 10;
 const DAY_EPOCHS: u64 = 2_880;
 /// One-time reset at the fix: trust lost only to honest disagreement (Josh approved, 26 Nov 2026).
 pub const TRUST_RESETS: &[&str] = &["josh"];
+
+// ── Households (Josh approved, 26 Nov 2026, question 57) ──
+// Honest phones in one home read different values; two owners in one household neither
+// verify nor contradict each other (like one owner's devices, owner_of). From
+// HOUSEHOLD_FROM_EPOCH (PROPOSED, about 48 h after 27 Nov 2026; may equal the storage-cap epoch):
+// - owners are one household if their seats report the same hashed home Wi-Fi token
+//   (`wifi.home:<hex>` metric, a salted hash made on the phone, never the raw BSSID) or
+//   both signed a HouseholdLink (either may revoke it with HouseholdUnlink);
+// - a claim is voided only when at least 2 distinct households outside the claim owner's
+//   contradict it and outnumber its corroborating households;
+// - ble.crowd, wifi.ap_count, mobile_ap, wifi.rssi_* get a relative band (50% of the estimate);
+// - trust: josh resets to 0 once (recorded in txhist as TRUST_RESET); other owners whose
+//   negative trust came only from a household member's contradictions are corrected one day
+//   later, once home tokens exist (TRUST_SWEEP_DELAY_EPOCHS).
+pub const HOUSEHOLD_FROM_EPOCH: u64 = 426_000;
+pub fn household_epoch() -> u64 { if cfg!(test) { 380_000 } else { HOUSEHOLD_FROM_EPOCH } }
+pub const HOME_TOKEN_PREFIX: &str = "wifi.home:";
+/// Chain-wide salt of the household key: token = first 8 bytes (16 hex) of
+/// SHA-256(HOUSEHOLD_SALT || ":" || lowercase home BSSID "aa:bb:cc:dd:ee:ff"), made on the phone.
+pub const HOUSEHOLD_SALT: &str = "hone-household-v1";
+/// At most this many home tokens count per owner, so one owner cannot bridge many households.
+pub const MAX_HOME_TOKENS_PER_OWNER: usize = 2;
+pub const TRUST_SWEEP_DELAY_EPOCHS: u64 = DAY_EPOCHS;
 /// Release cap: proven points paid out per owner per epoch; the rest waits in the owner's
 /// queue for later epochs, so a bulk backlog pays the same total as a spread one.
 pub const RELEASE_CAP_PER_EPOCH: u64 = 1_000;
@@ -126,6 +149,29 @@ fn decide(chain: &Chain, cell: &str, m: &str, w: u64, epoch: u64) {
     let list = |k: &str| -> Vec<String> { c[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
     let (corr, contra) = (list("corr"), list("contra"));
     let owner = c["owner"].as_str().unwrap_or("").to_owned();
+    if epoch >= household_epoch() {
+        // Households: only owners outside the claim owner's household count, one voice per
+        // household. Void needs 2+ contradicting households outnumbering corroborating ones.
+        recover_trust(chain, &owner, epoch);
+        let mine = household_of(chain, &owner);
+        let outside = |l: &[String]| -> Vec<String> { l.iter().filter(|o| household_of(chain, o) != mine).cloned().collect() };
+        let (corr, contra) = (outside(&corr), outside(&contra));
+        let hh = |l: &[String]| -> usize { l.iter().map(|o| household_of(chain, o)).collect::<std::collections::BTreeSet<_>>().len() };
+        let (ch, xh) = (hh(&corr), hh(&contra));
+        let proven = xh < 2 || ch >= xh;
+        let dt = if proven { ch as i64 } else { ch as i64 - 2 * xh as i64 };
+        add_trust_at(chain, &owner, dt, epoch);
+        let ck = claim_key(cell, m, w);
+        if let Some(mut cj) = get_json(chain, &ck) {
+            if !contra.is_empty() { cj["disputed"] = serde_json::json!(true); }
+            if !proven { cj["voided_by"] = serde_json::json!(contra); }
+            cj["household"] = serde_json::json!(mine);
+            set_json(chain, &ck, &cj);
+        }
+        settle(chain, cell, m, w, proven, epoch);
+        if proven { for v in &corr { credit(chain, v, VERIFY_POINTS, epoch); } }
+        return;
+    }
     if epoch >= trust_fix_epoch() {
         // Trust fix: void only with enough independent owners, and 2+ contradictors who
         // outnumber the corroborators. Below that a disagreement is recorded, never punished.
@@ -183,6 +229,19 @@ pub fn valid_cell_at(cell: &str, epoch: u64) -> bool {
 
 /// Noise band at `epoch`: band(), plus the lora/wifi family bands from SENSOR_FAMILIES_EPOCH.
 pub fn band_at(metric: &str, est: i64, epoch: u64) -> i64 {
+    if epoch >= household_epoch() && relative_metric(metric) {
+        // The larger of the current band and half the estimate.
+        return band_trust(metric, est, epoch).max(est.abs() / 2);
+    }
+    band_trust(metric, est, epoch)
+}
+
+/// Readings that depend on phone hardware: they get a relative band from the household epoch.
+fn relative_metric(m: &str) -> bool {
+    m == "ble.crowd" || m == "wifi.ap_count" || m == "mobile_ap" || m.starts_with("wifi.rssi_")
+}
+
+fn band_trust(metric: &str, est: i64, epoch: u64) -> i64 {
     if epoch >= trust_fix_epoch() {
         if let Some(b) = hardware_band(metric, est) { return b.max(band(metric, est)); }
     }
@@ -211,6 +270,7 @@ fn hardware_band(m: &str, est: i64) -> Option<i64> {
 /// context (an anchor against GPS spoofing), accepted and kept but never scored or paid.
 pub fn scored_metric_at(m: &str, epoch: u64) -> bool {
     scored_metric(m) && !(epoch >= families_epoch() && m.starts_with("wifi.fp:"))
+        && !(epoch >= household_epoch() && m.starts_with(HOME_TOKEN_PREFIX))
 }
 
 /// Context metrics describe effort or location quality, not the environment (scan counts,
@@ -274,17 +334,89 @@ fn recover_trust(chain: &Chain, owner: &str, epoch: u64) {
     }
 }
 
-/// The one-time reset at the trust fix, recorded under utrust_reset:<owner>. Runs once.
+/// Record that `owner`'s seat reported home token `key` (the first MAX_HOME_TOKENS_PER_OWNER count).
+fn note_home(chain: &Chain, owner: &str, key: &str) {
+    let ok = format!("uhome_o:{owner}:{key}");
+    if chain.store.state_get(&ok).is_some() { return; }
+    if chain.store.state_scan_prefix(&format!("uhome_o:{owner}:")).len() >= MAX_HOME_TOKENS_PER_OWNER { return; }
+    let _ = chain.store.state_set(&ok, b"1");
+    let _ = chain.store.state_set(&format!("uhome:{key}:{owner}"), b"1");
+}
+
+/// Record or revoke a signed household link (applied by HouseholdLink / HouseholdUnlink).
+pub fn set_link(chain: &Chain, a: &str, b: &str, on: bool) {
+    for (x, y) in [(a, b), (b, a)] {
+        let k = format!("uhhlink:{x}:{y}");
+        if on { let _ = chain.store.state_set(&k, b"1"); } else { let _ = chain.store.state_delete(&k); }
+    }
+}
+pub fn linked(chain: &Chain, a: &str, b: &str) -> bool { chain.store.state_get(&format!("uhhlink:{a}:{b}")).is_some() }
+
+/// The owners in `owner`'s household: the connected group of owners sharing a home token or a
+/// signed link (sorted). An owner alone is its own household.
+pub fn household_members(chain: &Chain, owner: &str) -> Vec<String> {
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut todo = vec![owner.to_owned()];
+    while let Some(o) = todo.pop() {
+        if !seen.insert(o.clone()) { continue; }
+        let lp = format!("uhhlink:{o}:");
+        for (k, _) in chain.store.state_scan_prefix(&lp) { todo.push(k[lp.len()..].to_owned()); }
+        let hp = format!("uhome_o:{o}:");
+        for (k, _) in chain.store.state_scan_prefix(&hp) {
+            let pre = format!("uhome:{}:", &k[hp.len()..]);
+            for (k2, _) in chain.store.state_scan_prefix(&pre) { todo.push(k2[pre.len()..].to_owned()); }
+        }
+    }
+    seen.into_iter().collect()
+}
+/// Household id: the smallest owner in the group.
+pub fn household_of(chain: &Chain, owner: &str) -> String {
+    household_members(chain, owner).into_iter().next().unwrap_or_else(|| owner.to_owned())
+}
+fn same_household(chain: &Chain, a: &str, b: &str) -> bool { a == b || household_of(chain, a) == household_of(chain, b) }
+
+/// A system TRUST_RESET { owner, from, to, reason } entry: sets trust to 0 and is recorded in
+/// the owner's account history and the global index. Once per owner (utrust_reset:<owner>).
+fn trust_reset(chain: &Chain, o: &str, epoch: u64, reason: &str) {
+    let k = format!("utrust_reset:{o}");
+    if chain.store.state_get(&k).is_some() { return; }
+    let from = trust(chain, o);
+    set_json(chain, &k, &serde_json::json!({ "from": from, "to": 0, "epoch": epoch, "reason": reason }));
+    let _ = chain.store.state_set(&format!("utrust:{o}"), b"0");
+    let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+    let hist = serde_json::to_vec(&serde_json::json!({ "epoch": epoch, "type": "TRUST_RESET",
+        "entry": { "type": "TRUST_RESET", "owner": o, "from": from, "to": 0, "reason": reason, "epoch": epoch } })).unwrap_or_default();
+    let _ = chain.store.state_set(&format!("txhist:{o}:{epoch:016x}:trust_reset:{o}"), &hist);
+    let _ = chain.store.state_set(&format!("txglobal:{epoch:016x}:trust_reset_{o}"), &hist);
+}
+
+const RESET_REASON: &str = "trust lost only to honest disagreement between phones in one home (Josh, 26 Nov 2026)";
+
+/// Owners (besides TRUST_RESETS) with negative trust, at least one voided claim, and every
+/// voided claim contradicted only by members of their own household (shared home or link).
+pub fn trust_reset_candidates(chain: &Chain) -> Vec<String> {
+    let mut bad: std::collections::BTreeSet<String> = Default::default();
+    let mut any: std::collections::BTreeSet<String> = Default::default();
+    for (k, v) in chain.store.state_scan_prefix("uclaim:") {
+        let Ok(c) = serde_json::from_slice::<serde_json::Value>(&v) else { continue };
+        if c["status"] != "void" { continue; }
+        let Some(o) = c["owner"].as_str() else { continue };
+        let contra: Vec<String> = c["contra"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+        if contra.is_empty() || !contra.iter().all(|x| same_household(chain, o, x)) { bad.insert(o.to_owned()); }
+        any.insert(o.to_owned());
+    }
+    any.into_iter().filter(|o| !bad.contains(o) && !TRUST_RESETS.contains(&o.as_str()) && trust(chain, o) < 0).collect()
+}
+
+/// One-time corrections: TRUST_RESETS at the household epoch; household-only victims in one
+/// sweep a day later, once home tokens exist. Each owner at most once.
 fn apply_trust_resets(chain: &Chain, epoch: u64) {
-    if epoch < trust_fix_epoch() { return; }
-    for o in TRUST_RESETS {
-        let k = format!("utrust_reset:{o}");
-        if chain.store.state_get(&k).is_some() { continue; }
-        let from = trust(chain, o);
-        set_json(chain, &k, &serde_json::json!({ "from": from, "to": 0, "epoch": epoch,
-            "reason": "trust lost only to honest disagreement between two owners' phones in one home (Josh, 26 Nov 2026)" }));
-        let _ = chain.store.state_set(&format!("utrust:{o}"), b"0");
-        let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+    if epoch < household_epoch() { return; }
+    for o in TRUST_RESETS { trust_reset(chain, o, epoch, RESET_REASON); }
+    if epoch >= household_epoch() + TRUST_SWEEP_DELAY_EPOCHS && chain.store.state_get("utrust_sweep").is_none() {
+        let list = trust_reset_candidates(chain);
+        for o in &list { trust_reset(chain, o, epoch, RESET_REASON); }
+        set_json(chain, "utrust_sweep", &serde_json::json!({ "epoch": epoch, "owners": list }));
     }
 }
 
@@ -328,6 +460,7 @@ fn try_prove(chain: &Chain, owner: &str, ccell: &str, m: &str, w: u64, v: i64, e
     let ck = claim_key(ccell, m, w);
     let Some(c) = get_json(chain, &ck) else { return 0 };
     if c["status"] != "pending" || c["owner"].as_str() == Some(owner) { return 0; }
+    if epoch >= household_epoch() && c["owner"].as_str().is_some_and(|co| same_household(chain, co, owner)) { return 0; }
     let Some(cv) = c["value"].as_i64() else { return 0 };
     if (v - cv).abs() > band_at(m, cv, epoch) { return 0; }
     let vkey = format!("uver:{ccell}:{m}:{w}:{owner}");
@@ -403,6 +536,11 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
              metrics: &BTreeMap<String, i64>, epoch: u64) -> (Vec<(String, Verdict)>, u64) {
     let owner = owner_of(owner);
     recover_trust(chain, &owner, epoch);
+    if epoch >= household_epoch() {
+        for m in metrics.keys().filter_map(|m| m.strip_prefix(HOME_TOKEN_PREFIX)) {
+            if m.len() == 16 && m.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) { note_home(chain, &owner, m); }
+        }
+    }
     let mut out = Vec::new();
     let mut pts = 0u64;
     for (m, &v) in metrics {
@@ -427,7 +565,8 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                 let same = (v - ev).abs() <= band_at(m, ev, epoch);
                 let near = window.abs_diff(ew) <= VERIFY_WINDOWS;
                 if eo != owner && near {
-                    if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }
+                    if epoch >= household_epoch() && same_household(chain, eo, &owner) { Verdict::Repeat }
+                    else if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }
                     else if same { Verdict::Verify } else { Verdict::Contradict }
                 } else if window > ew && (!same || bucket != ew / BUCKET_WINDOWS) {
                     Verdict::Novel
@@ -550,6 +689,7 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         claims.push(serde_json::json!({ "cell": cell, "metric": m, "window": w, "status": st,
             "points": c["points"], "claimed_epoch": c["epoch"], "settled_epoch": c["settled_epoch"],
             "disputed": c.get("disputed").cloned().unwrap_or(serde_json::json!(false)),
+            "voided_by": c.get("voided_by").cloned().unwrap_or(serde_json::json!([])),
             "contra": c.get("contra").cloned().unwrap_or(serde_json::json!([])) }));
     }
     claims.sort_by_key(|c| std::cmp::Reverse(c["claimed_epoch"].as_u64().unwrap_or(0)));
@@ -563,6 +703,8 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         "proven_points": proven_points(chain, &owner), "queued_points": queued(chain, &owner),
         "trust": trust(chain, &owner), "counts": counts, "claims": claims,
         "trust_fix_from_epoch": trust_fix_epoch(),
+        "household_from_epoch": household_epoch(),
+        "household": household_members(chain, &owner),
         "trust_reset": get_json(chain, &format!("utrust_reset:{owner}")),
         "claim_window_epochs": CLAIM_WINDOW_EPOCHS, "release_cap_per_epoch": RELEASE_CAP_PER_EPOCH })
 }
@@ -1156,25 +1298,169 @@ mod tests {
     }
 
     #[test]
-    fn trust_fix_resets_josh_once_with_a_record() {
-        let (c, _d) = chain();
-        add_trust(&c, "josh", -995);
-        release_due(&c, TF - 1);
-        assert_eq!(trust(&c, "josh"), -995);
-        release_due(&c, TF);
-        assert_eq!(trust(&c, "josh"), 0);
-        let r = get_json(&c, &"utrust_reset:josh".to_string()).unwrap();
-        assert_eq!((r["from"].as_i64(), r["to"].as_i64(), r["epoch"].as_u64()), (Some(-995), Some(0), Some(TF)));
-        add_trust(&c, "josh", -3);
-        release_due(&c, TF + 1);
-        assert_eq!(trust(&c, "josh"), -3, "runs once");
-    }
-
-    #[test]
     fn cells_and_metrics_are_validated() {
         assert!(valid_cell(C));
         assert!(!valid_cell("896D75D960BFFFF"));
         assert!(!valid_cell("abc"));
         assert!(valid_metric("wifi.ap_count") && valid_metric("subghz.433") && !valid_metric("Wifi Count"));
+    }
+
+    // ── Households (test gate 380,000) ──
+    const HF: u64 = 380_000;
+    /// First entry claims at window w0; the rest report at w0+1, one epoch apart. `home` adds a
+    /// `wifi.home:` token to that owner's report. The claim is decided at `decide_at`.
+    fn hh_run(base: u64, reports: &[(&str, i64, Option<&str>)], decide_at: u64) -> (Chain, tempfile::TempDir, u64) {
+        let (c, d) = chain();
+        let w0 = unix_at(base) / 900;
+        for (i, (own, v, home)) in reports.iter().enumerate() {
+            let mut mm = vec![("wifi.ap_count".to_string(), *v)];
+            if let Some(h) = home { mm.push((format!("{HOME_TOKEN_PREFIX}{h:0>16}"), 1)); }
+            let metrics: BTreeMap<String, i64> = mm.into_iter().collect();
+            let w = if i == 0 { w0 } else { w0 + 1 };
+            score(&c, &format!("p-{own}"), own, C, w, &metrics, base + i as u64);
+        }
+        release_due(&c, decide_at);
+        (c, d, w0)
+    }
+    fn hclaim(c: &Chain, w0: u64) -> serde_json::Value { get_json(c, &claim_key(C, "wifi.ap_count", w0)).unwrap() }
+
+    #[test]
+    fn households_two_homes_one_cell_different_readings_no_void_no_trust_change() {
+        // ann (pixel) and bob (moto) share a home Wi-Fi token and read 20 vs 90.
+        let (c, _d, w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 90, Some("a1"))], HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "proven");
+        assert_eq!(hclaim(&c, w0)["contra"], serde_json::Value::Null, "same household: no contradiction recorded");
+        assert_eq!((trust(&c, "ann"), trust(&c, "bob")), (0, 0));
+        assert_eq!(household_members(&c, "ann"), vec!["ann".to_string(), "bob".to_string()]);
+        assert_eq!(household_of(&c, "bob"), "ann");
+    }
+
+    #[test]
+    fn households_two_outside_owners_void_one_does_not() {
+        let (c, _d, w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 200, Some("a2")), ("carol", 300, Some("a3"))], HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "void");
+        assert_eq!(hclaim(&c, w0)["voided_by"], serde_json::json!(["bob", "carol"]));
+        assert_eq!(trust(&c, "ann"), -4);
+        let (c, _d, w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 200, Some("a2"))], HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "proven");
+        assert_eq!(hclaim(&c, w0)["disputed"], true);
+        assert_eq!(trust(&c, "ann"), 0);
+    }
+
+    #[test]
+    fn households_contradictors_in_one_household_count_once() {
+        let (c, _d, w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 200, Some("a2")), ("carol", 300, Some("a2"))], HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "proven");
+        assert_eq!(trust(&c, "ann"), 0);
+    }
+
+    #[test]
+    fn households_signed_link_merges_and_unlink_splits() {
+        let (c, _d) = chain();
+        set_link(&c, "bob", "carol", true);
+        assert!(linked(&c, "carol", "bob"));
+        assert_eq!(household_of(&c, "carol"), "bob");
+        set_link(&c, "carol", "bob", false);
+        assert!(!linked(&c, "bob", "carol"));
+        assert_eq!(household_of(&c, "carol"), "carol");
+    }
+
+    #[test]
+    fn households_link_counts_like_a_shared_home() {
+        let (c, _d) = chain();
+        set_link(&c, "bob", "carol", true);
+        let w0 = unix_at(HF + 1) / 900;
+        let m1: BTreeMap<String, i64> = [("wifi.ap_count".to_string(), 20)].into();
+        let m2: BTreeMap<String, i64> = [("wifi.ap_count".to_string(), 200)].into();
+        score(&c, "p-ann", "ann", C, w0, &m1, HF + 1);
+        score(&c, "p-bob", "bob", C, w0 + 1, &m2, HF + 2);
+        score(&c, "p-carol", "carol", C, w0 + 1, &m2, HF + 3);
+        release_due(&c, HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "proven", "bob and carol are one household");
+        assert_eq!(trust(&c, "ann"), 0);
+    }
+
+    #[test]
+    fn households_a_member_never_corroborates_either() {
+        let (c, _d, w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 21, Some("a1"))], HF + 1 + DECIDE_BY_EPOCHS);
+        assert_eq!(hclaim(&c, w0)["status"], "proven");
+        assert_eq!(proven_points(&c, "bob"), 0, "no verification points inside a household");
+        assert_eq!(trust(&c, "ann"), 0);
+    }
+
+    #[test]
+    fn households_relative_bands_for_hardware_readings() {
+        assert_eq!(band_at("ble.crowd", 100, HF), 50);
+        assert_eq!(band_at("wifi.ap_count", 20, HF), 10);
+        assert_eq!(band_at("mobile_ap", 8, HF), band_trust("mobile_ap", 8, HF).max(4));
+        assert_eq!(band_at("wifi.rssi_p50", -60, HF), 30);
+        assert_eq!(band_at("wifi.rssi_p50", -60, HF - 1), 12, "before the epoch: unchanged");
+        assert_eq!(band_at("lora.packets", 40, HF), band_at("lora.packets", 40, HF - 1), "not a hardware count");
+        assert!(!scored_metric_at("wifi.home:abc", HF) && scored_metric_at("wifi.home:abc", HF - 1));
+    }
+
+    #[test]
+    fn households_before_the_epoch_the_old_rule_holds() {
+        // Same three reports, but decided before HF: bob and carol share a token yet both count.
+        let base = HF - DECIDE_BY_EPOCHS - 100;
+        let (c, _d, w0) = hh_run(base, &[("ann", 20, Some("a1")), ("bob", 200, Some("a2")), ("carol", 300, Some("a2"))], base + DECIDE_BY_EPOCHS);
+        assert!(base + DECIDE_BY_EPOCHS < HF);
+        assert_eq!(hclaim(&c, w0)["status"], "void");
+        assert_eq!(hclaim(&c, w0).get("household"), None);
+        assert_eq!(trust(&c, "ann"), -4);
+        assert!(get_json(&c, "uhome_o:bob:00000000000000a2").is_none(), "home tokens are not read before the epoch");
+        assert_eq!(trust(&c, "josh"), 0);
+    }
+
+    #[test]
+    fn households_trust_reset_josh_once_recorded_and_sweep_of_household_victims() {
+        let (c, _d) = chain();
+        add_trust(&c, "josh", -1000);
+        // dan: negative trust from voids contradicted only by his household member eve.
+        // gil: contradicted by an unrelated owner, so no correction.
+        note_home(&c, "dan", "hd");
+        note_home(&c, "eve", "hd");
+        for (w, o, by) in [(900_001u64, "dan", "eve"), (900_002, "gil", "hal")] {
+            set_json(&c, &claim_key(C, "wifi.ap_count", w), &serde_json::json!({
+                "owner": o, "status": "void", "contra": [by], "decide_by": 1 }));
+            add_trust(&c, o, -6);
+        }
+        assert_eq!(trust_reset_candidates(&c), vec!["dan".to_string()]);
+        release_due(&c, HF - 1);
+        assert_eq!(trust(&c, "josh"), -1000, "old rule before the epoch");
+        release_due(&c, HF);
+        assert_eq!(trust(&c, "josh"), 0);
+        assert_eq!(trust(&c, "dan"), -6, "sweep waits for home tokens to exist");
+        let r = get_json(&c, "utrust_reset:josh").unwrap();
+        assert_eq!((r["from"].as_i64(), r["to"].as_i64(), r["epoch"].as_u64()), (Some(-1000), Some(0), Some(HF)));
+        let hist = c.store.state_scan_prefix("txhist:josh:");
+        assert_eq!(hist.len(), 1);
+        let h: serde_json::Value = serde_json::from_slice(&hist[0].1).unwrap();
+        assert_eq!((h["type"].as_str(), h["entry"]["owner"].as_str(), h["entry"]["from"].as_i64()), (Some("TRUST_RESET"), Some("josh"), Some(-1000)));
+        add_trust(&c, "josh", -3);
+        release_due(&c, HF + 1);
+        assert_eq!(trust(&c, "josh"), -3, "runs once");
+        release_due(&c, HF + TRUST_SWEEP_DELAY_EPOCHS);
+        assert_eq!(trust(&c, "dan"), 0);
+        assert_eq!(trust(&c, "gil"), -6);
+        assert_eq!(get_json(&c, "utrust_sweep").unwrap()["owners"], serde_json::json!(["dan"]));
+        assert_eq!(c.store.state_scan_prefix("txhist:dan:").len(), 1);
+    }
+
+    #[test]
+    fn households_home_tokens_per_owner_are_capped() {
+        let (c, _d) = chain();
+        for k in ["a1", "a2", "a3"] { note_home(&c, "ann", k); }
+        assert!(get_json(&c, "uhome_o:ann:a3").is_none());
+        assert!(c.store.state_get("uhome_o:ann:a2").is_some());
+    }
+
+    #[test]
+    fn households_view_shows_household_and_voided_by() {
+        let (c, _d, _w0) = hh_run(HF + 1, &[("ann", 20, Some("a1")), ("bob", 200, Some("a2")), ("carol", 300, Some("a3"))], HF + 1 + DECIDE_BY_EPOCHS);
+        let v = owner_view(&c, "ann");
+        assert_eq!(v["household"], serde_json::json!(["ann"]));
+        assert_eq!(v["household_from_epoch"], HF);
+        assert_eq!(v["claims"][0]["voided_by"], serde_json::json!(["bob", "carol"]));
     }
 }

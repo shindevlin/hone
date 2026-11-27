@@ -930,6 +930,8 @@ impl Chain {
             LedgerEntry::Unstake { account, .. } => touched.push((account.clone(), "unstake")),
             LedgerEntry::NodeRoleStake { staker, .. } => touched.push((staker.clone(), "role_stake")),
             LedgerEntry::NodeRoleUnstake { staker, .. } => touched.push((staker.clone(), "role_unstake")),
+            LedgerEntry::HouseholdLink { a, b, .. } => { touched.push((a.clone(), "household")); touched.push((b.clone(), "household")); }
+            LedgerEntry::HouseholdUnlink { account, other, .. } => { touched.push((account.clone(), "household")); touched.push((other.clone(), "household")); }
             _ => {}
         }
 
@@ -1725,6 +1727,8 @@ impl Chain {
             LedgerEntry::SensorSeatRegister { .. } | LedgerEntry::SensorSeatTransfer { .. } | LedgerEntry::SensorSeatSet { .. } => {
                 crate::sensor_seat::apply(self, entry)?;
             }
+            LedgerEntry::HouseholdLink { a, b, .. } => crate::usefulness::set_link(self, a, b, true),
+            LedgerEntry::HouseholdUnlink { account, other, .. } => crate::usefulness::set_link(self, account, other, false),
             LedgerEntry::BirdObserve { .. } | LedgerEntry::BirdName { .. } | LedgerEntry::BirdCardClaim { .. } | LedgerEntry::BirdCardSend { .. }
             | LedgerEntry::BirdMerge { .. } | LedgerEntry::BirdMergeConsent { .. } | LedgerEntry::BirdSplit { .. } => {
                 crate::bird_cards::apply(self, entry)?;
