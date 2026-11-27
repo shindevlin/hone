@@ -39,6 +39,21 @@ pub const MAX_CLAIM_AGE_S: u64 = 7 * 86_400;
 pub const USEFULNESS_PAYOUT_EPOCH: u64 = hone_types::USEFULNESS_SCORING_EPOCH;
 /// A corroborator needs at least this trust (trust starts at 0; contradicted reporters drop).
 pub const TRUST_FLOOR: i64 = 0;
+
+// ── Trust fix (Josh, 26 Nov 2026): honest phones in one place must not void each other ──
+// Two owners' phones in one home read Wi-Fi and Bluetooth counts differently (different
+// hardware), and each disagreement voided a claim and cost 2 trust, down to -1000. From
+// TRUST_FIX_FROM_EPOCH: a claim is voided only when at least MIN_INDEPENDENT_OWNERS owners
+// reported it and at least 2 of them contradict it and outnumber its corroborators; hardware-
+// dependent counts get a wider band; trust loss is capped per day and recovers by 1 a day;
+// owners in TRUST_RESETS start again at 0, recorded under utrust_reset:<owner>.
+pub const TRUST_FIX_FROM_EPOCH: u64 = 424_320;
+pub fn trust_fix_epoch() -> u64 { if cfg!(test) { 370_000 } else { TRUST_FIX_FROM_EPOCH } }
+pub const MIN_INDEPENDENT_OWNERS: usize = 3;
+pub const MAX_TRUST_LOSS_PER_DAY: i64 = 10;
+const DAY_EPOCHS: u64 = 2_880;
+/// One-time reset at the fix: trust lost only to honest disagreement (Josh approved, 26 Nov 2026).
+pub const TRUST_RESETS: &[&str] = &["josh"];
 /// Release cap: proven points paid out per owner per epoch; the rest waits in the owner's
 /// queue for later epochs, so a bulk backlog pays the same total as a spread one.
 pub const RELEASE_CAP_PER_EPOCH: u64 = 1_000;
@@ -110,8 +125,27 @@ fn decide(chain: &Chain, cell: &str, m: &str, w: u64, epoch: u64) {
     if c["status"] != "pending" { return; }
     let list = |k: &str| -> Vec<String> { c[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
     let (corr, contra) = (list("corr"), list("contra"));
-    let proven = contra.is_empty() || corr.len() > contra.len();
     let owner = c["owner"].as_str().unwrap_or("").to_owned();
+    if epoch >= trust_fix_epoch() {
+        // Trust fix: void only with enough independent owners, and 2+ contradictors who
+        // outnumber the corroborators. Below that a disagreement is recorded, never punished.
+        recover_trust(chain, &owner, epoch);
+        let mut owners: std::collections::BTreeSet<&str> = corr.iter().chain(contra.iter()).map(String::as_str).collect();
+        owners.insert(owner.as_str());
+        let enough = owners.len() >= MIN_INDEPENDENT_OWNERS;
+        let proven = !enough || contra.len() < 2 || corr.len() >= contra.len();
+        // Trust falls only when the claim is voided; a proven claim never costs trust.
+        let dt = if proven { corr.len() as i64 } else { corr.len() as i64 - 2 * contra.len() as i64 };
+        add_trust_at(chain, &owner, dt, epoch);
+        if !contra.is_empty() && proven {
+            let ck = claim_key(cell, m, w);
+            if let Some(mut cj) = get_json(chain, &ck) { cj["disputed"] = serde_json::json!(true); set_json(chain, &ck, &cj); }
+        }
+        settle(chain, cell, m, w, proven, epoch);
+        if proven { for v in &corr { credit(chain, v, VERIFY_POINTS, epoch); } }
+        return;
+    }
+    let proven = contra.is_empty() || corr.len() > contra.len();
     let dt = corr.len() as i64 - 2 * contra.len() as i64;
     if dt != 0 { add_trust(chain, &owner, dt); }
     settle(chain, cell, m, w, proven, epoch);
@@ -149,6 +183,9 @@ pub fn valid_cell_at(cell: &str, epoch: u64) -> bool {
 
 /// Noise band at `epoch`: band(), plus the lora/wifi family bands from SENSOR_FAMILIES_EPOCH.
 pub fn band_at(metric: &str, est: i64, epoch: u64) -> i64 {
+    if epoch >= trust_fix_epoch() {
+        if let Some(b) = hardware_band(metric, est) { return b.max(band(metric, est)); }
+    }
     if epoch >= families_epoch() {
         let m = metric;
         if m.starts_with("lora.") && !(m.ends_with("rssi_p50") || m.ends_with("rssi_max")) {
@@ -158,6 +195,16 @@ pub fn band_at(metric: &str, est: i64, epoch: u64) -> i64 {
         if m.starts_with("wifi.fp:") { return 8; }
     }
     band(metric, est)
+}
+
+/// From the trust fix: counts that depend on the phone's radio read differently on different
+/// hardware, so "the same value" is within half the estimate (signal strength: 12 dB).
+fn hardware_band(m: &str, est: i64) -> Option<i64> {
+    if m.starts_with("wifi.rssi_") { return Some(12); }
+    if m.starts_with("ble.") || m.contains("crowd") || m == "wifi.ap_count" || m == "mobile_ap" {
+        return Some((est.abs() / 2).max(2));
+    }
+    None
 }
 
 /// scored_metric at `epoch`: from SENSOR_FAMILIES_EPOCH Wi-Fi fingerprint tokens are location
@@ -192,6 +239,53 @@ fn add_trust(chain: &Chain, owner: &str, d: i64) {
     let cur: i64 = chain.store.state_get(&k).and_then(|b| String::from_utf8(b).ok())
         .and_then(|s| s.parse().ok()).unwrap_or(0);
     let _ = chain.store.state_set(&k, (cur + d).clamp(-1000, 1000).to_string().as_bytes());
+}
+
+/// add_trust at `epoch`: from the trust fix, an owner loses at most MAX_TRUST_LOSS_PER_DAY a day,
+/// and any loss restarts its recovery clock.
+fn add_trust_at(chain: &Chain, owner: &str, d: i64, epoch: u64) {
+    if d == 0 { return; }
+    if epoch < trust_fix_epoch() || d > 0 { add_trust(chain, owner, d); return; }
+    let day = epoch / DAY_EPOCHS;
+    let k = format!("utrust_loss:{owner}:{day}");
+    let lost = read_u64(chain, &k) as i64;
+    let d = d.max(-(MAX_TRUST_LOSS_PER_DAY - lost).max(0));
+    if d == 0 { return; }
+    let _ = chain.store.state_set(&k, ((lost - d) as u64).to_string().as_bytes());
+    let _ = chain.store.state_set(&format!("utrust_rec:{owner}"), day.to_string().as_bytes());
+    add_trust(chain, owner, d);
+}
+
+/// From the trust fix: negative trust moves 1 a day back toward 0 while no new loss lands.
+/// Applied when the owner next reports or a claim of theirs is decided (deterministic).
+fn recover_trust(chain: &Chain, owner: &str, epoch: u64) {
+    if epoch < trust_fix_epoch() { return; }
+    let t = trust(chain, owner);
+    if t >= 0 { return; }
+    let day = epoch / DAY_EPOCHS;
+    let k = format!("utrust_rec:{owner}");
+    match chain.store.state_get(&k).and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.parse::<u64>().ok()) {
+        None => { let _ = chain.store.state_set(&k, day.to_string().as_bytes()); }
+        Some(last) if day > last => {
+            add_trust(chain, owner, ((day - last) as i64).min(-t));
+            let _ = chain.store.state_set(&k, day.to_string().as_bytes());
+        }
+        _ => {}
+    }
+}
+
+/// The one-time reset at the trust fix, recorded under utrust_reset:<owner>. Runs once.
+fn apply_trust_resets(chain: &Chain, epoch: u64) {
+    if epoch < trust_fix_epoch() { return; }
+    for o in TRUST_RESETS {
+        let k = format!("utrust_reset:{o}");
+        if chain.store.state_get(&k).is_some() { continue; }
+        let from = trust(chain, o);
+        set_json(chain, &k, &serde_json::json!({ "from": from, "to": 0, "epoch": epoch,
+            "reason": "trust lost only to honest disagreement between two owners' phones in one home (Josh, 26 Nov 2026)" }));
+        let _ = chain.store.state_set(&format!("utrust:{o}"), b"0");
+        let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+    }
 }
 
 /// The owner a report counts for: a device seat `owner@<pubkey>` counts as its owner, so
@@ -308,6 +402,7 @@ fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m:
 pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u64,
              metrics: &BTreeMap<String, i64>, epoch: u64) -> (Vec<(String, Verdict)>, u64) {
     let owner = owner_of(owner);
+    recover_trust(chain, &owner, epoch);
     let mut out = Vec::new();
     let mut pts = 0u64;
     for (m, &v) in metrics {
@@ -388,10 +483,12 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                 let dclaim = ew.and_then(|w| get_json(chain, &claim_key(cell, m, w))).filter(deferred);
                 if dclaim.is_some() {
                     note(chain, cell, m, ew.unwrap_or(0), "contra", &owner, epoch);
-                } else {
+                } else if epoch < trust_fix_epoch() {
                     add_trust(chain, &est_owner, -2);
                     if let Some(ew) = ew { settle(chain, cell, m, ew, false, epoch); }
                 }
+                // From the trust fix a single contradiction of an immediate (pre-decide-by)
+                // claim voids nothing: one owner never voids another.
             }
             _ => {}
         }
@@ -451,7 +548,9 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         let st = c["status"].as_str().unwrap_or("pending").to_owned();
         *counts.entry(st.clone()).or_default() += 1;
         claims.push(serde_json::json!({ "cell": cell, "metric": m, "window": w, "status": st,
-            "points": c["points"], "claimed_epoch": c["epoch"], "settled_epoch": c["settled_epoch"] }));
+            "points": c["points"], "claimed_epoch": c["epoch"], "settled_epoch": c["settled_epoch"],
+            "disputed": c.get("disputed").cloned().unwrap_or(serde_json::json!(false)),
+            "contra": c.get("contra").cloned().unwrap_or(serde_json::json!([])) }));
     }
     claims.sort_by_key(|c| std::cmp::Reverse(c["claimed_epoch"].as_u64().unwrap_or(0)));
     claims.truncate(50);
@@ -463,6 +562,8 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         "summary_min_res": if chain.current_epoch() >= res_gate { MIN_CELL_RES } else { MAX_CELL_RES },
         "proven_points": proven_points(chain, &owner), "queued_points": queued(chain, &owner),
         "trust": trust(chain, &owner), "counts": counts, "claims": claims,
+        "trust_fix_from_epoch": trust_fix_epoch(),
+        "trust_reset": get_json(chain, &format!("utrust_reset:{owner}")),
         "claim_window_epochs": CLAIM_WINDOW_EPOCHS, "release_cap_per_epoch": RELEASE_CAP_PER_EPOCH })
 }
 
@@ -493,6 +594,7 @@ pub fn payout_epoch() -> u64 {
 /// proven. Called from epoch_sync::epoch_tick.
 pub fn release_due(chain: &Chain, epoch: u64) -> usize {
     if epoch < scoring_epoch() { return 0; }
+    apply_trust_resets(chain, epoch);
     let mut n = 0;
     for (k, _) in chain.store.state_scan_prefix("uclaim_due:") {
         let rest = &k["uclaim_due:".len()..];
@@ -984,6 +1086,88 @@ mod tests {
         score(&c, "phone-b", "bob", C, W0 + 1, &m(&[("wifi.ap_count", 21)]), G + 5);
         assert_eq!(st(&c, C, W0, "wifi.ap_count"), "proven");
         assert_eq!(proven_points(&c, "bob"), VERIFY_POINTS);
+    }
+
+    // ── Trust fix (test gate 370,000) ──
+    const TF: u64 = 370_000;
+    fn run_ap(reports: &[(&str, &str, i64)]) -> (Chain, tempfile::TempDir) {
+        let (c, d) = chain();
+        score(&c, "phone-a", "ann", C, W0, &m(&[("wifi.ap_count", 20)]), TF);
+        for (i, (dev, own, v)) in reports.iter().enumerate() {
+            score(&c, dev, own, C, W0 + 1, &m(&[("wifi.ap_count", *v)]), TF + 1 + i as u64);
+        }
+        release_due(&c, TF + DECIDE_BY_EPOCHS);
+        (c, d)
+    }
+    fn disputed(c: &Chain) -> bool { get_json(c, &claim_key(C, "wifi.ap_count", W0)).unwrap()["disputed"] == true }
+
+    #[test]
+    fn trust_fix_two_owners_never_void_each_other() {
+        let (c, _d) = run_ap(&[("pb", "bob", 90)]);
+        assert_eq!(st(&c, C, W0, "wifi.ap_count"), "proven");
+        assert!(disputed(&c));
+        assert_eq!(trust(&c, "ann"), 0);
+        assert_eq!(proven_points(&c, "ann"), NOVEL_POINTS);
+    }
+
+    #[test]
+    fn trust_fix_voids_only_with_two_contradictors_out_of_three_owners() {
+        let (c, _d) = run_ap(&[("pb", "bob", 90), ("pc", "carol", 95)]);
+        assert_eq!(st(&c, C, W0, "wifi.ap_count"), "void");
+        assert_eq!(trust(&c, "ann"), -4);
+        let (c, _d) = run_ap(&[("pb", "bob", 21), ("pc", "carol", 90)]);
+        assert_eq!(st(&c, C, W0, "wifi.ap_count"), "proven");
+        assert!(disputed(&c));
+        assert_eq!(trust(&c, "ann"), 1);
+        assert_eq!(proven_points(&c, "bob"), VERIFY_POINTS);
+    }
+
+    #[test]
+    fn trust_fix_widens_hardware_bands() {
+        assert_eq!(band_at("wifi.ap_count", 20, TF - 1), 4);
+        assert_eq!(band_at("wifi.ap_count", 20, TF), 10);
+        assert_eq!(band_at("ble.distinct_devices", 40, TF), 20);
+        assert_eq!(band_at("wifi.rssi_p50", -60, TF), 12);
+        assert_eq!(band_at("lora.packets", 40, TF), band_at("lora.packets", 40, TF - 1));
+        let (c, _d) = run_ap(&[("pb", "bob", 28)]); // within half: a corroboration now
+        assert_eq!(trust(&c, "ann"), 1);
+        assert!(!disputed(&c));
+    }
+
+    #[test]
+    fn trust_fix_caps_daily_loss_and_recovers() {
+        let (c, _d) = chain();
+        let day0 = (TF / DAY_EPOCHS + 1) * DAY_EPOCHS;
+        add_trust_at(&c, "ann", -8, day0);
+        add_trust_at(&c, "ann", -8, day0 + 1);
+        assert_eq!(trust(&c, "ann"), -10);
+        add_trust_at(&c, "ann", -5, day0 + DAY_EPOCHS);
+        assert_eq!(trust(&c, "ann"), -15);
+        recover_trust(&c, "ann", day0 + 4 * DAY_EPOCHS);
+        assert_eq!(trust(&c, "ann"), -12);
+        recover_trust(&c, "ann", day0 + 4 * DAY_EPOCHS + 5);
+        assert_eq!(trust(&c, "ann"), -12, "once a day");
+        recover_trust(&c, "ann", day0 + 40 * DAY_EPOCHS);
+        assert_eq!(trust(&c, "ann"), 0, "never above 0");
+        // Before the fix: uncapped, no recovery.
+        add_trust_at(&c, "bob", -30, TF - 10);
+        recover_trust(&c, "bob", TF - 1);
+        assert_eq!(trust(&c, "bob"), -30);
+    }
+
+    #[test]
+    fn trust_fix_resets_josh_once_with_a_record() {
+        let (c, _d) = chain();
+        add_trust(&c, "josh", -995);
+        release_due(&c, TF - 1);
+        assert_eq!(trust(&c, "josh"), -995);
+        release_due(&c, TF);
+        assert_eq!(trust(&c, "josh"), 0);
+        let r = get_json(&c, &"utrust_reset:josh".to_string()).unwrap();
+        assert_eq!((r["from"].as_i64(), r["to"].as_i64(), r["epoch"].as_u64()), (Some(-995), Some(0), Some(TF)));
+        add_trust(&c, "josh", -3);
+        release_due(&c, TF + 1);
+        assert_eq!(trust(&c, "josh"), -3, "runs once");
     }
 
     #[test]

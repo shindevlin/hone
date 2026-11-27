@@ -11468,7 +11468,7 @@ mod partition_tests {
                 batch_hash: "abc123".into(), reading_count: 1,
                 sensor_type: "continuous".into(), value: Some(42.0),
                 signature: bad_sig,
-                gateway_account: None,
+                gateway_account: None, heard_at: None,
             }),
         ).await;
 
