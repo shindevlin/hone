@@ -263,6 +263,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/coverage/report", post(post_coverage_report))
         .route("/api/sensor/summary", post(post_sensor_summary))
         .route("/api/sensor/usefulness/:owner", get(get_sensor_usefulness))
+        .route("/api/sensor/appeal", post(post_sensor_appeal))
         .route("/api/account/:account/agent-key", get(|State(s): State<AppState>, axum::extract::Path(a): axum::extract::Path<String>| async move {
             Json(crate::agent_key::view(&s.chain, &a)) }))
         .route("/api/account/agent-key/set", post(|State(s): State<AppState>, Json(b): Json<serde_json::Value>| async move { post_typed(&s, "SET_AGENT_KEY", b) }))
@@ -4820,6 +4821,13 @@ fn post_typed(s: &AppState, ty: &str, mut b: serde_json::Value) -> Json<serde_js
         Ok(e) => apply_and_broadcast(s, e, non_empty(&sig)),
         Err(e) => Json(serde_json::json!({ "accepted": false, "error": format!("bad body: {e}") })),
     }
+}
+
+/// POST /api/sensor/appeal — the seat's owner opens an appeal of a strike (signed with the
+/// owner's posting key over SENSOR_STRIKE_APPEAL). Body: seat, strike_id, reason, nonce, signed_by, signature.
+async fn post_sensor_appeal(State(s): State<AppState>, Json(mut b): Json<serde_json::Value>) -> Json<serde_json::Value> {
+    if let Some(o) = b.as_object_mut() { o.insert("action".into(), "open".into()); }
+    post_typed(&s, "SENSOR_STRIKE_APPEAL", b)
 }
 
 /// GET /api/sensor/usefulness/:owner — proven / queued points, trust and newest claims.

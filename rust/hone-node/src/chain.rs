@@ -1729,6 +1729,9 @@ impl Chain {
             | LedgerEntry::BirdMerge { .. } | LedgerEntry::BirdMergeConsent { .. } | LedgerEntry::BirdSplit { .. } => {
                 crate::bird_cards::apply(self, entry)?;
             }
+            LedgerEntry::SensorStrikeAppeal { seat, strike_id, action, reason, epoch, signed_by, .. } => {
+                crate::trust_v2::apply_appeal(self, seat, strike_id, action, reason, signed_by, *epoch)?;
+            }
             LedgerEntry::SensorSummary { sensor_id, owner, cell, window, metrics, epoch, .. } => {
                 crate::sensor_seat::touch(self, owner, *epoch);
                 let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);

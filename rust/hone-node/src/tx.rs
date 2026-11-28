@@ -1275,6 +1275,17 @@ pub fn validate_and_apply(
             bump_nonce(chain, signed_by)?;
         }
 
+        // ── Trust v2: appeal a sensor-seat strike (gated TRUST_V2_FROM_EPOCH) ──
+        LedgerEntry::SensorStrikeAppeal { signed_by, nonce, epoch, .. } => {
+            let _guard = chain.write_lock.lock();
+            if !crate::trust_v2::active(*epoch) { bail!("trust v2 is not active before epoch {}", crate::trust_v2::v2_epoch()); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, "posting")?;
+            chain.apply_entry(entry)?;
+            bump_nonce(chain, signed_by)?;
+        }
+
         // ── Bird names & cards (gated BIRD_CARDS_EPOCH) ──────────────────────
         LedgerEntry::BirdMerge { seat, epoch, .. } | LedgerEntry::BirdSplit { seat, epoch, .. } => {
             let gate = crate::bird_cards::activation_epoch();
@@ -1346,6 +1357,7 @@ pub fn validate_and_apply(
                 require_key(chain, owner)?;
                 check_signature(chain, signed_by, entry, sig_hex, "posting")?;
             }
+            crate::trust_v2::note_signature(chain, entry, sig_hex);
             chain.apply_entry(entry)?;
         }
 
@@ -2644,6 +2656,7 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::SensorSeatRegister  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatTransfer  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatSet       { epoch, .. }      => Some(*epoch),
+        LedgerEntry::SensorStrikeAppeal  { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdObserve         { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdName            { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdCardClaim       { epoch, .. }      => Some(*epoch),
@@ -3629,6 +3642,9 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "seat_pubkey": seat_pubkey, "kind": kind, "referrer": referrer, "nonce": nonce }),
         LedgerEntry::SensorSeatTransfer { seat, to_owner, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_TRANSFER", "seat": seat, "to_owner": to_owner, "nonce": nonce }),
+        LedgerEntry::SensorStrikeAppeal { seat, strike_id, action, reason, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_STRIKE_APPEAL", "seat": seat, "strike_id": strike_id,
+                "action": action, "reason": reason, "nonce": nonce }),
         LedgerEntry::SensorSeatSet { seat, autostake_bps, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_SET", "seat": seat, "autostake_bps": autostake_bps, "nonce": nonce }),
         LedgerEntry::BirdObserve { seat, bird_id, species, cell_res7, first_night, .. } =>
