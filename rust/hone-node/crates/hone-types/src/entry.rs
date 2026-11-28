@@ -629,6 +629,18 @@ pub enum LedgerEntry {
         #[serde(default)]
         seat_sig: String,
     },
+    /// Trust v2: appeal a strike on a sensor seat. `action` "open" (the seat's owner),
+    /// "remove" or "reject" (a founder account rules). A removed strike keeps its record.
+    SensorStrikeAppeal {
+        seat: String,
+        strike_id: String,
+        action: String,
+        #[serde(default)]
+        reason: String,
+        nonce: u64,
+        epoch: Epoch,
+        signed_by: AccountId,
+    },
     /// Seat owner settings: autostake share of sensor rewards (bps).
     SensorSeatSet {
         seat: String,
@@ -3021,6 +3033,7 @@ impl LedgerEntry {
             Self::SensorSeatRegister { epoch, .. } => *epoch,
             Self::SensorSeatTransfer { epoch, .. } => *epoch,
             Self::SensorSeatSet { epoch, .. } => *epoch,
+            Self::SensorStrikeAppeal { epoch, .. } => *epoch,
             Self::SetAgentKey { epoch, .. } => *epoch,
             Self::RevokeAgentKey { epoch, .. } => *epoch,
             Self::BirdObserve { epoch, .. } => *epoch,
@@ -3269,6 +3282,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::ExternalSignerTransfer { .. }
         | LedgerEntry::RevokeExternalSigner { .. }
         | LedgerEntry::SensorSeatSet { .. }
+        | LedgerEntry::SensorStrikeAppeal { .. }
         | LedgerEntry::BirdName { .. }
         | LedgerEntry::BirdCardClaim { .. }
         | LedgerEntry::BirdCardSend { .. }

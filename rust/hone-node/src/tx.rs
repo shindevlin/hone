@@ -1301,6 +1301,18 @@ pub fn validate_and_apply(
             bump_nonce(chain, signed_by)?;
         }
 
+        // ── Trust v2: appeal a sensor-seat strike (gated TRUST_V2_FROM_EPOCH) ──
+        // The owner opens an appeal with the posting key; a founder rules with the active key.
+        LedgerEntry::SensorStrikeAppeal { signed_by, nonce, epoch, action, .. } => {
+            let _guard = chain.write_lock.lock();
+            if !crate::trust_v2::active(*epoch) { bail!("trust v2 is not active before epoch {}", crate::trust_v2::v2_epoch()); }
+            require_key(chain, signed_by)?;
+            check_nonce(chain, signed_by, *nonce)?;
+            check_signature(chain, signed_by, entry, sig_hex, if action == "open" { "posting" } else { "active" })?;
+            chain.apply_entry(entry)?;
+            bump_nonce(chain, signed_by)?;
+        }
+
         // ── Bird names & cards (gated BIRD_CARDS_EPOCH) ──────────────────────
         LedgerEntry::BirdMerge { seat, epoch, .. } | LedgerEntry::BirdSplit { seat, epoch, .. } => {
             let gate = crate::bird_cards::activation_epoch();
@@ -2670,6 +2682,7 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::SensorSeatRegister  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatTransfer  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatSet       { epoch, .. }      => Some(*epoch),
+        LedgerEntry::SensorStrikeAppeal  { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdObserve         { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdName            { epoch, .. }      => Some(*epoch),
         LedgerEntry::BirdCardClaim       { epoch, .. }      => Some(*epoch),
@@ -3661,6 +3674,9 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "seat_pubkey": seat_pubkey, "kind": kind, "referrer": referrer, "nonce": nonce }),
         LedgerEntry::SensorSeatTransfer { seat, to_owner, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_TRANSFER", "seat": seat, "to_owner": to_owner, "nonce": nonce }),
+        LedgerEntry::SensorStrikeAppeal { seat, strike_id, action, reason, nonce, .. } =>
+            serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_STRIKE_APPEAL", "seat": seat, "strike_id": strike_id,
+                "action": action, "reason": reason, "nonce": nonce }),
         LedgerEntry::SensorSeatSet { seat, autostake_bps, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "SENSOR_SEAT_SET", "seat": seat, "autostake_bps": autostake_bps, "nonce": nonce }),
         LedgerEntry::BirdObserve { seat, bird_id, species, cell_res7, first_night, .. } =>
@@ -3993,6 +4009,33 @@ mod tests {
         let mut early = mk("josh", 4);
         if let LedgerEntry::SensorSummary { epoch, .. } = &mut early { *epoch = 352_699; }
         assert!(validate_and_apply(&chain, &early, Some(&sign(&SigningKey::from_bytes(&[b'j'; 32]), &early))).is_err());
+    }
+
+    /// Trust v2: a summary under a wrong key names a seat but proves nothing about it (anyone
+    /// can forge one), so it is refused at the door and never becomes a strike.
+    #[test]
+    fn trust_v2_forged_summaries_never_strike_the_named_seat() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "josh", 10_000_000_000_000);
+        let seat_sk = SigningKey::from_bytes(&[0x5e; 32]);
+        let seat = format!("josh@{}", hex::encode(seat_sk.verifying_key().to_bytes()));
+        chain.store.state_set(&format!("role_stake:clock:{}:josh", seat), br#"{"amount":1}"#).unwrap();
+        let v2 = crate::trust_v2::v2_epoch();
+        let mk = |val: i64| LedgerEntry::SensorSummary { sensor_id: "moto".into(), owner: seat.clone(), batch_hash: String::new(),
+            cell: "896d75d960bffff".into(), window: crate::usefulness::unix_at(v2) / 900,
+            metrics: [("wifi.rssi_p50".to_string(), val)].into_iter().collect(), epoch: v2, signed_by: seat.clone() };
+        // Impossible and conflicting values for one (cell, window), all under wrong keys.
+        for (i, val) in [99i64, -500, -20, 10].iter().enumerate() {
+            let e = mk(*val);
+            assert!(validate_and_apply(&chain, &e, Some(&sign(&SigningKey::from_bytes(&[0x70 + i as u8; 32]), &e))).is_err());
+            assert!(validate_and_apply(&chain, &e, None).is_err());
+        }
+        assert!(crate::trust_v2::strikes_of(&chain, &seat).is_empty());
+        assert!(chain.store.state_scan_prefix("v2").is_empty(), "nothing recorded for a forgery");
+        let e = mk(-60);
+        validate_and_apply(&chain, &e, Some(&sign(&seat_sk, &e))).unwrap();
+        assert!(crate::trust_v2::strikes_of(&chain, &seat).is_empty());
+        assert!(!crate::trust_v2::blocked(&chain, &seat, v2));
     }
 
     #[test]
