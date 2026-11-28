@@ -1,0 +1,600 @@
+//! Trust v2 (order trust-v2-1127, Josh 27 Nov 2026): punish bad behaviour that can be shown,
+//! never numbers. Owning many devices is never punished; repeats from one place are not extra
+//! information; honest disagreement never costs trust; nothing from before
+//! `TRUST_V2_FROM_EPOCH` counts against anyone.
+//!
+//! Everything here runs at apply / release, in commit order, and reads only signed on-chain
+//! data (summaries already verified by tx.rs) and state derived from it: no floats, no
+//! HashMap iteration, no wall clock, no IP addresses, no node-local data.
+//!
+//! 1. **Witnesses.** Two reports are linked (cannot be independent) when they share an owner
+//!    (`owner_of`, any window); or a place in the same window (the same cell, or one cell
+//!    containing the other); or, within `LINK_WINDOWS` windows of each other (every vote on
+//!    one claim falls inside that span, so staggering windows cannot split a witness), the
+//!    same established home cell or overlapping Wi-Fi fingerprints (>= 2 shared `wifi.fp:*`
+//!    tokens, or 1 when a report carries a single token). A claim is voided only by at least
+//!    2 contradicting witnesses that outnumber the corroborating ones (with the claimant: 3
+//!    independent witnesses). Votes linked to the claimant never count. Contradicting reports
+//!    are merged transitively (connected components: extra links can only shrink the attack
+//!    side); corroborating reports count as the largest set of pairwise-unlinked reports, so a
+//!    planted report can never merge honest corroborators away. A void costs no trust.
+//!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
+//!    to the current estimate's witness gets coverage credit (`v2cov:<owner>`), no pay.
+//! 2. **Strikes**, on the seat (the key that signed: a device seat `owner@<pk>`, or the owner
+//!    account for posting-key sensors), only for misconduct shown by the seat's own signed
+//!    reports, with the evidence stored on the strike: equivocation, copy/replay, physically
+//!    impossible values or travel, collusion. The struck report pays nothing and votes
+//!    nothing. `STRIKES_TO_BLOCK` strikes within `STRIKE_WINDOW_EPOCHS` (30 days) block that
+//!    seat only; strikes expire; the owner opens an appeal on chain and a founder account
+//!    rules; a removed strike keeps its record. Invalid signatures never reach this module
+//!    (tx.rs rejects them) and can never cause a strike: anyone can forge one for any seat.
+//!    GPS against the report's own Wi-Fi fingerprint is record-only (see `spoof_evidence`).
+//! 3. **Calibration.** Disagreements between independent witnesses on different phone models
+//!    (`dev.model:<token>` context metric) teach per (metric, model) offsets in milli-units,
+//!    applied before every comparison.
+//! 4. **Fresh start.** At the first release at or after the epoch, every owner's trust goes to
+//!    0, recorded under `utrust_reset_v2:<owner>` (earlier reset records are never touched).
+use crate::chain::Chain;
+use crate::usefulness::{self as u, claim_key, get_json, read_u64, set_json};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// PLACEHOLDER: the Hone head sets the activation epoch at review (>= 48 h after deploy).
+/// Until then nothing here runs and the trust-fix rules apply unchanged.
+pub const TRUST_V2_FROM_EPOCH: u64 = u64::MAX;
+pub fn v2_epoch() -> u64 { if cfg!(test) { 400_000 } else { TRUST_V2_FROM_EPOCH } }
+pub fn active(epoch: u64) -> bool { epoch >= v2_epoch() }
+
+pub const MIN_CONTRA_WITNESSES: usize = 2;
+/// Home and fingerprint links reach this many windows (any two votes on one claim).
+pub const LINK_WINDOWS: u64 = 2 * u::VERIFY_WINDOWS;
+pub const FP_MIN_SHARED: usize = 2;
+/// A home cell is the res-9 cell a seat reported from on the most distinct days, once >= this.
+pub const HOME_MIN_DAYS: u64 = 3;
+pub const STRIKES_TO_BLOCK: usize = 3;
+pub const STRIKE_WINDOW_EPOCHS: u64 = 30 * 2_880;
+/// Copy "beyond chance": the whole signed metric map identical, with at least this many
+/// non-zero values, of which `COPY_MIN_LARGE` have |v| >= 10 (signal strengths, real counts).
+pub const COPY_MIN_NONZERO: usize = 8;
+pub const COPY_MIN_LARGE: usize = 4;
+/// The original must have been applied this many epochs before the copy; closer than that
+/// the order of the two cannot be told apart (front-running), so it is recorded only.
+pub const COPY_MIN_LAG_EPOCHS: u64 = 20;
+/// Faster than sound between two reports of one device is impossible (airliners included).
+pub const MAX_SPEED_M_S: u64 = 340;
+/// Distance lower bounds, about half the average H3 edge at res 5, 3 and 1 per grid step
+/// beyond 3, and per res-0 base-cell hop beyond 1 (checked against great-circle distance in
+/// tests; integer grid arithmetic only in consensus).
+const GRID_STEP_M: [u64; 3] = [4_900, 34_000, 240_000];
+const BASE_HOP_M: u64 = 500_000;
+pub const COLLUDE_MIN_CLAIMS: u64 = 10;
+pub const COLLUDE_SHARE_PCT: u64 = 90;
+pub const SPOOF_MIN_FAR_TOKENS: usize = 3;
+pub const FP_KNOWN_OWNERS: u64 = 2;
+pub const SPOOF_RINGS: i32 = 2;
+/// Calibration: each independent disagreement within `CAL_MAX_BANDS` bands moves each
+/// model's offset by 1/`CAL_STEP_DIV` of the residual; offsets stay within that many bands.
+const CAL_STEP_DIV: i64 = 8;
+const CAL_MAX_BANDS: i64 = 3;
+/// Exact independent-set count up to this many corroborators; components above it.
+const MIS_MAX: usize = 16;
+
+fn h(s: &str) -> String { hex::encode(Sha256::digest(s.as_bytes())) }
+/// Fixed-length key part for a seat or location id.
+fn sk(s: &str) -> String { h(s)[..24].to_owned() }
+fn put<T: ToString>(chain: &Chain, k: &str, v: T) { let _ = chain.store.state_set(k, v.to_string().as_bytes()); }
+fn get_i64(chain: &Chain, k: &str) -> i64 {
+    chain.store.state_get(k).and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+fn bump(chain: &Chain, k: &str) -> u64 { let n = read_u64(chain, k) + 1; put(chain, k, n); n }
+
+fn h3c(cell: &str) -> Option<h3o::CellIndex> { u64::from_str_radix(cell, 16).ok().and_then(|v| h3o::CellIndex::try_from(v).ok()) }
+fn hexc(c: h3o::CellIndex) -> String { format!("{:x}", u64::from(c)) }
+fn ancestor(c: h3o::CellIndex, r: h3o::Resolution) -> Option<h3o::CellIndex> {
+    if u8::from(c.resolution()) <= u8::from(r) { Some(c) } else { c.parent(r) }
+}
+
+// ── witnesses ────────────────────────────────────────────────────────────────────
+
+/// What a report says about who and where it is, kept with estimates, claims and votes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rep {
+    pub seat: String,
+    pub owner: String,
+    pub cell: String,
+    pub window: u64,
+    pub home: String,
+    pub fp: BTreeSet<String>,
+    pub model: String,
+}
+
+impl Rep {
+    /// A vote or claim recorded before v2: only its owner is known.
+    pub fn bare(owner: &str) -> Rep {
+        Rep { seat: owner.to_owned(), owner: owner.to_owned(), cell: String::new(), window: 0,
+              home: String::new(), fp: BTreeSet::new(), model: String::new() }
+    }
+    fn is_bare(&self) -> bool { self.cell.is_empty() }
+    pub fn to_json(&self) -> Value {
+        json!({ "seat": self.seat, "owner": self.owner, "cell": self.cell, "window": self.window,
+                "home": self.home, "fp": self.fp, "model": self.model })
+    }
+    pub fn from_json(v: &Value) -> Option<Rep> {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_owned();
+        Some(Rep { seat: v["seat"].as_str()?.to_owned(), owner: v["owner"].as_str()?.to_owned(),
+            cell: s("cell"), window: v["window"].as_u64().unwrap_or(0), home: s("home"),
+            fp: v["fp"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            model: s("model") })
+    }
+}
+
+fn same_place(a: &str, b: &str) -> bool {
+    if a.is_empty() || b.is_empty() { return false; }
+    if a == b { return true; }
+    let (Some(x), Some(y)) = (h3c(a), h3c(b)) else { return false };
+    let (rx, ry) = (u8::from(x.resolution()), u8::from(y.resolution()));
+    if rx < ry { y.parent(x.resolution()) == Some(x) } else if ry < rx { x.parent(y.resolution()) == Some(y) } else { false }
+}
+
+fn fp_overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
+    if a.is_empty() || b.is_empty() { return false; }
+    let need = if a.len() == 1 || b.len() == 1 { 1 } else { FP_MIN_SHARED };
+    a.intersection(b).count() >= need
+}
+
+/// True when two reports cannot be independent (one witness). Depends only on the two
+/// reports' own signed data, so a third party cannot change whether they are linked.
+pub fn linked(a: &Rep, b: &Rep) -> bool {
+    if a.owner == b.owner { return true; }
+    if a.window == b.window && same_place(&a.cell, &b.cell) { return true; }
+    if a.is_bare() || b.is_bare() || a.window.abs_diff(b.window) > LINK_WINDOWS { return false; }
+    (!a.home.is_empty() && a.home == b.home) || fp_overlap(&a.fp, &b.fp)
+}
+
+/// Connected-component label (lowest member index) of each report.
+fn components(reps: &[&Rep]) -> Vec<usize> {
+    fn find(p: &mut [usize], mut x: usize) -> usize { while p[x] != x { p[x] = p[p[x]]; x = p[x]; } x }
+    let mut p: Vec<usize> = (0..reps.len()).collect();
+    for i in 0..reps.len() {
+        for j in i + 1..reps.len() {
+            if linked(reps[i], reps[j]) {
+                let (a, b) = (find(&mut p, i), find(&mut p, j));
+                if a != b { p[a.max(b)] = a.min(b); }
+            }
+        }
+    }
+    (0..reps.len()).map(|i| find(&mut p, i)).collect()
+}
+fn count_labels(l: &[usize]) -> usize { l.iter().collect::<BTreeSet<_>>().len() }
+
+/// The largest number of pairwise-unlinked reports (exact up to MIS_MAX reports). Adding a
+/// report never lowers it. Above MIS_MAX: the component count (a lower bound of it).
+fn independent(reps: &[&Rep]) -> usize {
+    if reps.len() > MIS_MAX { return count_labels(&components(reps)); }
+    let n = reps.len();
+    let mut adj = vec![0u32; n];
+    for i in 0..n { for j in 0..n { if i != j && linked(reps[i], reps[j]) { adj[i] |= 1 << j; } } }
+    fn mis(adj: &[u32], cand: u32) -> usize {
+        if cand == 0 { return 0; }
+        let v = cand.trailing_zeros() as usize;
+        let rest = cand & !(1u32 << v);
+        mis(adj, rest).max(1 + mis(adj, rest & !adj[v]))
+    }
+    mis(&adj, (1u32 << n) - 1)
+}
+
+// ── homes and fingerprints (derived from clean reports) ─────────────────────────────
+
+fn note_home(chain: &Chain, seat: &str, cell: &str, window: u64) {
+    if u::cell_res(cell) != Some(u::MAX_CELL_RES) { return; }
+    let day = window / u::BUCKET_WINDOWS;
+    let k = format!("v2hc:{}:{cell}", sk(seat));
+    let cur = get_json(chain, &k);
+    if cur.as_ref().and_then(|c| c["day"].as_u64()).is_some_and(|d| d >= day) { return; }
+    let n = cur.and_then(|c| c["n"].as_u64()).unwrap_or(0) + 1;
+    set_json(chain, &k, &json!({ "n": n, "day": day }));
+    let hk = format!("v2home:{}", sk(seat));
+    let (bn, bc) = get_json(chain, &hk).map(|b| (b["n"].as_u64().unwrap_or(0), b["cell"].as_str().unwrap_or("").to_owned()))
+        .unwrap_or((0, String::new()));
+    if n > bn || (n == bn && cell < bc.as_str()) { set_json(chain, &hk, &json!({ "cell": cell, "n": n })); }
+}
+
+pub fn home_of(chain: &Chain, seat: &str) -> String {
+    get_json(chain, &format!("v2home:{}", sk(seat)))
+        .filter(|b| b["n"].as_u64().unwrap_or(0) >= HOME_MIN_DAYS)
+        .and_then(|b| b["cell"].as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+fn note_fp(chain: &Chain, owner: &str, cell: &str, fp: &BTreeSet<String>) {
+    let Some(p7) = h3c(cell).and_then(|c| ancestor(c, h3o::Resolution::Seven)) else { return };
+    let pc = hexc(p7);
+    for t in fp {
+        let ok = format!("v2fpo:{t}:{pc}:{owner}");
+        if chain.store.state_get(&ok).is_none() {
+            put(chain, &ok, 1);
+            bump(chain, &format!("v2fpn:{t}:{pc}"));
+        }
+    }
+}
+
+/// GPS against the report's own Wi-Fi fingerprint: no token was ever seen (by anyone,
+/// this owner included) within SPOOF_RINGS res-7 rings of the reported cell, and at least
+/// SPOOF_MIN_FAR_TOKENS tokens (and 2/3 of them) are known elsewhere to FP_KNOWN_OWNERS other
+/// owners. RECORD-ONLY: the "elsewhere" evidence is other owners' reports and the fingerprint
+/// is the phone's own claim, so it does not prove misconduct by this seat. The report is
+/// withheld (no pay, no vote) and flagged; the seat is never struck for it.
+fn spoof_evidence(chain: &Chain, owner: &str, cell: &str, fp: &BTreeSet<String>) -> Option<Value> {
+    if fp.len() < SPOOF_MIN_FAR_TOKENS { return None; }
+    let p7 = h3c(cell).and_then(|c| ancestor(c, h3o::Resolution::Seven))?;
+    let mut far = Vec::new();
+    for t in fp {
+        let pre = format!("v2fpn:{t}:");
+        let mut known_far: Option<String> = None;
+        for (k, v) in chain.store.state_scan_prefix(&pre) {
+            let pc = &k[pre.len()..];
+            let Some(kp) = h3c(pc) else { continue };
+            if p7.grid_distance(kp).is_ok_and(|d| d <= SPOOF_RINGS) { return None; }
+            let n: u64 = String::from_utf8(v).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let mine = chain.store.state_get(&format!("v2fpo:{t}:{pc}:{owner}")).is_some() as u64;
+            if n.saturating_sub(mine) >= FP_KNOWN_OWNERS && known_far.is_none() { known_far = Some(pc.to_owned()); }
+        }
+        if let Some(pc) = known_far { far.push(json!([t, pc])); }
+    }
+    (far.len() >= SPOOF_MIN_FAR_TOKENS && far.len() * 3 >= fp.len() * 2)
+        .then(|| json!({ "cell": cell, "tokens": fp.len(), "known_elsewhere": far }))
+}
+
+// ── physical limits ──────────────────────────────────────────────────────────────
+
+/// Values no sensor can produce: signal above +30 dBm or below -200 dBm, SNR beyond ±100 dB,
+/// a negative count. Unknown metrics are never judged.
+pub fn impossible_value(m: &str, v: i64) -> bool {
+    if m.starts_with("wifi.fp:") || m.starts_with("dev.model:") { return false; }
+    if m.ends_with("rssi_p50") || m.ends_with("rssi_max") || m.ends_with("_dbm") { return !(-200..=30).contains(&v); }
+    if m.ends_with("snr_p50") { return !(-100..=100).contains(&v); }
+    let count = m.ends_with("count") || m.ends_with("crowd") || m.contains("devices") || m == "mobile_ap";
+    count && v < 0
+}
+
+/// A lower bound (metres) on the distance between any point of `a` and any point of `b`,
+/// integer H3 grid arithmetic only; None when it cannot be bounded (then nobody is struck).
+pub fn min_distance_m(a: &str, b: &str) -> Option<u64> {
+    use h3o::Resolution as R;
+    let (x, y) = (h3c(a)?, h3c(b)?);
+    // Grid distance d at resolution r: at least (d - 3) steps of half the average edge.
+    let mut best: Option<u64> = None;
+    for (r, step) in [(R::Five, GRID_STEP_M[0]), (R::Three, GRID_STEP_M[1]), (R::One, GRID_STEP_M[2])] {
+        if let Ok(d) = ancestor(x, r)?.grid_distance(ancestor(y, r)?) {
+            best = Some(best.unwrap_or(0).max((d.max(0) as u64).saturating_sub(3) * step));
+        }
+    }
+    if best.is_some() { return best; }
+    // Too far for local grid coordinates: hops between res-0 base cells.
+    let (x0, y0) = (ancestor(x, R::Zero)?, ancestor(y, R::Zero)?);
+    let mut seen = BTreeSet::from([x0]);
+    let mut frontier = vec![x0];
+    for hops in 1..=12u64 {
+        let mut next = vec![];
+        for c in frontier {
+            for n in c.grid_disk::<Vec<_>>(1) {
+                if n == y0 { return Some((hops - 1) * BASE_HOP_M); }
+                if seen.insert(n) { next.push(n); }
+            }
+        }
+        frontier = next;
+    }
+    None
+}
+
+// ── strikes ──────────────────────────────────────────────────────────────────────
+
+/// Record a strike with its evidence (one per report, whatever kinds it hit). Returns its id.
+pub fn strike(chain: &Chain, seat: &str, kinds: &[&str], evidence: Value, epoch: u64) -> String {
+    let owner = u::owner_of(seat);
+    let n = bump(chain, &format!("v2sn:{}", sk(seat))) - 1;
+    let id = format!("{epoch:016x}-{n}");
+    set_json(chain, &format!("v2strike:{}:{id}", sk(seat)),
+        &json!({ "id": id, "seat": seat, "owner": owner, "kinds": kinds, "evidence": evidence, "epoch": epoch, "status": "active" }));
+    put(chain, &format!("v2strike_o:{owner}:{}:{id}", sk(seat)), 1);
+    id
+}
+
+pub fn strikes_of(chain: &Chain, seat: &str) -> Vec<Value> {
+    chain.store.state_scan_prefix(&format!("v2strike:{}:", sk(seat))).into_iter()
+        .filter_map(|(_, v)| serde_json::from_slice(&v).ok()).collect()
+}
+
+/// Strikes that count at `epoch`: not removed on appeal and less than 30 days old.
+pub fn active_strikes(chain: &Chain, seat: &str, epoch: u64) -> usize {
+    strikes_of(chain, seat).iter().filter(|s| {
+        let e = s["epoch"].as_u64().unwrap_or(0);
+        s["status"] != "removed" && e <= epoch && epoch < e + STRIKE_WINDOW_EPOCHS
+    }).count()
+}
+pub fn blocked(chain: &Chain, seat: &str, epoch: u64) -> bool { active_strikes(chain, seat, epoch) >= STRIKES_TO_BLOCK }
+
+fn flag(chain: &Chain, seat: &str, kind: &str, evidence: Value, epoch: u64) {
+    let owner = u::owner_of(seat);
+    let n = bump(chain, &format!("v2fn:{owner}"));
+    set_json(chain, &format!("v2flag_o:{owner}:{epoch:016x}:{n}"),
+        &json!({ "seat": seat, "kind": kind, "evidence": evidence, "epoch": epoch, "record_only": true }));
+}
+
+/// SensorStrikeAppeal. "open": the seat's owner (status active -> appealed; the strike still
+/// counts meanwhile). "remove" / "reject": a founder account rules on an open appeal. A
+/// removed strike stops counting and keeps its whole record; a rejected one counts on.
+pub fn apply_appeal(chain: &Chain, seat: &str, strike_id: &str, action: &str, reason: &str, signer: &str, epoch: u64) -> anyhow::Result<()> {
+    if !active(epoch) { anyhow::bail!("trust v2 is not active before epoch {}", v2_epoch()); }
+    if reason.len() > 500 { anyhow::bail!("appeal reason too long"); }
+    let key = format!("v2strike:{}:{strike_id}", sk(seat));
+    let Some(mut s) = get_json(chain, &key).filter(|s| s["seat"].as_str() == Some(seat)) else { anyhow::bail!("no such strike") };
+    match action {
+        "open" => {
+            if u::owner_of(seat) != signer { anyhow::bail!("only the seat's owner can appeal"); }
+            if s["status"] != "active" { anyhow::bail!("strike is not open to appeal"); }
+            s["status"] = json!("appealed");
+            s["appeal"] = json!({ "reason": reason, "opened_epoch": epoch, "by": signer });
+        }
+        "remove" | "reject" => {
+            if !hone_types::IDENTITY_FOUNDER_ACCOUNTS.contains(&signer) { anyhow::bail!("only a founder account rules on appeals"); }
+            if s["status"] != "appealed" { anyhow::bail!("strike has no open appeal"); }
+            s["status"] = json!(if action == "remove" { "removed" } else { "rejected" });
+            s["appeal"]["ruling"] = json!({ "action": action, "by": signer, "epoch": epoch, "note": reason });
+        }
+        _ => anyhow::bail!("action must be open, remove or reject"),
+    }
+    set_json(chain, &key, &s);
+    Ok(())
+}
+
+// ── scoring a report ─────────────────────────────────────────────────────────────
+
+pub enum Begin {
+    /// Clean: score it as this witness.
+    Ok(Rep),
+    /// The seat is blocked, or this report earned a strike: pays nothing, votes nothing.
+    Struck,
+    /// Record-only suspicion (GPS against own fingerprint): pays nothing, votes nothing, no strike.
+    Withheld,
+}
+
+pub fn model_of(metrics: &BTreeMap<String, i64>) -> String {
+    metrics.keys().find_map(|k| k.strip_prefix("dev.model:")).unwrap_or("").to_owned()
+}
+
+/// Misconduct checks for one report, then the witness record it is scored as.
+pub fn begin(chain: &Chain, sensor_id: &str, seat: &str, cell: &str, window: u64,
+             metrics: &BTreeMap<String, i64>, epoch: u64) -> Begin {
+    let owner = u::owner_of(seat);
+    if blocked(chain, seat, epoch) { return Begin::Struck; }
+    let fp: BTreeSet<String> = metrics.keys().filter(|k| k.starts_with("wifi.fp:")).cloned().collect();
+    let rep = Rep { seat: seat.to_owned(), owner: owner.clone(), cell: cell.to_owned(), window,
+                    home: home_of(chain, seat), fp: fp.clone(), model: model_of(metrics) };
+    let mut kinds: Vec<&str> = Vec::new();
+    let mut ev = serde_json::Map::new();
+
+    // Equivocation: the same seat and sensor signed two different values for the same
+    // (cell, window, metric), beyond the noise band. Both reports are on chain.
+    let eqk = format!("v2eq:{}:{}:{cell}:{window}", sk(seat), &h(sensor_id)[..16]);
+    match get_json(chain, &eqk) {
+        None => set_json(chain, &eqk, &json!({ "m": metrics, "epoch": epoch })),
+        Some(first) => {
+            let conflicts: Vec<Value> = metrics.iter().filter(|(m, _)| u::scored_metric_at(m, epoch)).filter_map(|(m, &v)| {
+                let a = first["m"][m.as_str()].as_i64()?;
+                (v.abs_diff(a) > u::band_at(m, a, epoch).unsigned_abs()).then(|| json!({ "metric": m, "first": a, "second": v }))
+            }).collect();
+            if !conflicts.is_empty() {
+                kinds.push("equivocation");
+                ev.insert("equivocation".into(), json!({ "first_epoch": first["epoch"], "conflicts": conflicts }));
+            }
+        }
+    }
+    // Physically impossible values.
+    let bad: Vec<String> = metrics.iter().filter(|(m, v)| impossible_value(m, **v)).map(|(m, v)| format!("{m}={v}")).collect();
+    if !bad.is_empty() { kinds.push("impossible"); ev.insert("out_of_range".into(), json!(bad)); }
+    // Physically impossible travel since this device's latest report (a device seat is one
+    // device; posting-key sensors are told apart by sensor id).
+    let loc = if hone_types::parse_device_clock_id(seat).is_some() { seat.to_owned() } else { format!("{seat}#{sensor_id}") };
+    let lk = format!("v2last:{}", sk(&loc));
+    let last = get_json(chain, &lk);
+    if let Some(l) = &last {
+        let (lc, lw) = (l["cell"].as_str().unwrap_or(""), l["window"].as_u64().unwrap_or(0));
+        if lc != cell {
+            if let Some(d) = min_distance_m(lc, cell) {
+                let max = MAX_SPEED_M_S * (window.abs_diff(lw).saturating_add(1)).saturating_mul(900);
+                if d > max {
+                    if !kinds.contains(&"impossible") { kinds.push("impossible"); }
+                    ev.insert("speed".into(), json!({ "from": lc, "from_window": lw, "to": cell, "window": window, "min_distance_m": d, "max_m": max }));
+                }
+            }
+        }
+    }
+    // Copy / replay of another seat's signed report beyond chance (see COPY_* constants).
+    let nz: Vec<i64> = metrics.values().copied().filter(|v| *v != 0).collect();
+    let digest = (nz.len() >= COPY_MIN_NONZERO && nz.iter().filter(|v| v.unsigned_abs() >= 10).count() >= COPY_MIN_LARGE)
+        .then(|| h(&metrics.iter().map(|(m, v)| format!("{m}={v};")).collect::<String>()));
+    if let Some(d) = &digest {
+        if let Some(prev) = get_json(chain, &format!("v2vec:{d}")) {
+            let pe = prev["epoch"].as_u64().unwrap_or(0);
+            if let Some(pr) = Rep::from_json(&prev["rep"]).filter(|pr| pr.owner != owner && !linked(pr, &rep)) {
+                let e = json!({ "digest": d, "original_seat": pr.seat, "original_epoch": pe, "original_cell": pr.cell,
+                                "original_window": pr.window, "nonzero_values": nz.len() });
+                if epoch >= pe + COPY_MIN_LAG_EPOCHS { kinds.push("copy"); ev.insert("copy".into(), e); }
+                else { flag(chain, seat, "copy_unordered", e, epoch); }
+            }
+        }
+    }
+
+    if !kinds.is_empty() {
+        ev.insert("report".into(), json!({ "sensor_id": sensor_id, "cell": cell, "window": window, "epoch": epoch }));
+        strike(chain, seat, &kinds, Value::Object(ev), epoch);
+        return Begin::Struck;
+    }
+    if let Some(e) = spoof_evidence(chain, &owner, cell, &fp) {
+        flag(chain, seat, "gps_vs_own_fingerprint", e, epoch);
+        return Begin::Withheld;
+    }
+    // Clean: remember where it was, its home, its fingerprint and its digest.
+    if last.as_ref().map_or(true, |l| l["window"].as_u64().unwrap_or(0) <= window) {
+        set_json(chain, &lk, &json!({ "cell": cell, "window": window }));
+    }
+    note_home(chain, seat, cell, window);
+    note_fp(chain, &owner, cell, &fp);
+    if let Some(d) = digest {
+        let vk = format!("v2vec:{d}");
+        if chain.store.state_get(&vk).is_none() { set_json(chain, &vk, &json!({ "rep": rep.to_json(), "epoch": epoch })); }
+    }
+    Begin::Ok(rep)
+}
+
+/// Coverage credit: a report the chain already has from this witness, counted, never paid.
+pub fn coverage_credit(chain: &Chain, owner: &str) { bump(chain, &format!("v2cov:{owner}")); }
+
+// ── calibration ──────────────────────────────────────────────────────────────────
+
+fn cal_key(m: &str, model: &str) -> String { format!("v2cal:{m}:{model}") }
+pub fn offset(chain: &Chain, m: &str, model: &str) -> i64 { get_i64(chain, &cal_key(m, model)) }
+
+/// (v on model vm) - (ev on model em) in milli-units after each model's offset; offsets
+/// apply only between two different known models.
+fn residual(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str) -> i64 {
+    let (ov, oe) = if vm.is_empty() || em.is_empty() || vm == em { (0, 0) } else { (offset(chain, m, vm), offset(chain, m, em)) };
+    v.saturating_mul(1000).saturating_sub(ov).saturating_sub(ev.saturating_mul(1000).saturating_sub(oe))
+}
+
+/// Calibrated "the same value within `band`".
+pub fn same(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64) -> bool {
+    residual(chain, m, v, vm, ev, em).unsigned_abs() <= band.unsigned_abs().saturating_mul(1000)
+}
+
+/// Learn from one comparison between two independent witnesses on different models: if
+/// close enough to be one reality, each offset takes 1/CAL_STEP_DIV of the residual.
+pub fn learn(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64) {
+    if vm.is_empty() || em.is_empty() || vm == em { return; }
+    let lim = CAL_MAX_BANDS * band.clamp(1, 1_000_000) * 1000;
+    let r = residual(chain, m, v, vm, ev, em);
+    if r.unsigned_abs() > lim.unsigned_abs() { return; }
+    let step = r / CAL_STEP_DIV;
+    if step == 0 { return; }
+    put(chain, &cal_key(m, vm), (offset(chain, m, vm) + step).clamp(-lim, lim));
+    put(chain, &cal_key(m, em), (offset(chain, m, em) - step).clamp(-lim, lim));
+}
+
+// ── verdict ──────────────────────────────────────────────────────────────────────
+
+/// Votes of one kind: the v2 record of each voter (`ev`), or a bare owner for votes cast
+/// before v2. In the order of the claim's (sorted) owner list.
+fn votes(c: &Value, kind: &str) -> Vec<Rep> {
+    let evs: Vec<Rep> = c["ev"].as_array().map(|a| a.iter().filter(|e| e["k"] == kind)
+        .filter_map(|e| Rep::from_json(&e["rep"])).collect()).unwrap_or_default();
+    let owners: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    owners.into_iter().map(|o| evs.iter().find(|r| r.owner == o).cloned().unwrap_or_else(|| Rep::bare(&o))).collect()
+}
+
+/// Add a voter's record to a claim (usefulness::note, once the vote is recorded).
+pub fn push_vote(c: &mut Value, kind: &str, rep: &Rep) {
+    let mut ev: Vec<Value> = c["ev"].as_array().cloned().unwrap_or_default();
+    ev.push(json!({ "k": kind, "rep": rep.to_json() }));
+    c["ev"] = json!(ev);
+}
+
+/// The single verdict of a pending decide-by claim from v2: void only when at least
+/// MIN_CONTRA_WITNESSES independent witnesses contradict it and outnumber the corroborating
+/// ones. Trust only rises (+1 per corroborating witness); a void costs nobody trust.
+pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64) {
+    let owner = c["owner"].as_str().unwrap_or("").to_owned();
+    let claimant = Rep::from_json(&c["crep"]).unwrap_or_else(|| Rep::bare(&owner));
+    let (corr_all, contra_all) = (votes(c, "corr"), votes(c, "contra"));
+    // An owner on both sides says nothing.
+    let both: BTreeSet<&str> = corr_all.iter().map(|r| r.owner.as_str())
+        .filter(|o| contra_all.iter().any(|r| r.owner == *o)).collect();
+    let keep = |v: &[Rep]| -> Vec<Rep> { v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).cloned().collect() };
+    let (corr, contra) = (keep(&corr_all), keep(&contra_all));
+    let corr_refs: Vec<&Rep> = corr.iter().collect();
+    let contra_refs: Vec<&Rep> = contra.iter().collect();
+    let corr_w = independent(&corr_refs);
+    let contra_lab = components(&contra_refs);
+    let contra_w = count_labels(&contra_lab);
+    let proven = contra_w < MIN_CONTRA_WITNESSES || corr_w >= contra_w;
+    if proven && corr_w > 0 { u::add_trust(chain, &owner, corr_w as i64); }
+    let ck = claim_key(cell, m, w);
+    if let Some(mut cj) = get_json(chain, &ck) {
+        cj["witnesses"] = json!({ "corr": corr_w, "contra": contra_w });
+        if proven && contra_w > 0 { cj["disputed"] = json!(true); }
+        set_json(chain, &ck, &cj);
+    }
+    u::settle(chain, cell, m, w, proven, epoch);
+    if proven {
+        // One verification payment per corroborating witness; its other devices: coverage.
+        let lab = components(&corr_refs);
+        for (i, r) in corr.iter().enumerate() {
+            if lab[i] == i { u::credit(chain, &r.owner, u::VERIFY_POINTS, epoch); } else { coverage_credit(chain, &r.owner); }
+        }
+    }
+    collusion(chain, &contra, &contra_lab, proven && corr_w >= 2 && contra_w >= 2, &ck, epoch);
+}
+
+/// Collusion: two seats in different witnesses that contradicted together, and were
+/// outvoted by >= 2 independent corroborating witnesses, on COLLUDE_MIN_CLAIMS claims that
+/// make up >= COLLUDE_SHARE_PCT % of each seat's contradicting votes since v2. Many claims,
+/// never one. Only votes cast from v2 count.
+fn collusion(chain: &Chain, contra: &[Rep], lab: &[usize], outvoted: bool, ck: &str, epoch: u64) {
+    for r in contra.iter().filter(|r| !r.is_bare()) { bump(chain, &format!("v2cv:{}", sk(&r.seat))); }
+    if !outvoted { return; }
+    let mut reps: Vec<&Rep> = contra.iter().enumerate().filter(|(i, r)| lab[*i] == *i && !r.is_bare()).map(|(_, r)| r).take(8).collect();
+    reps.sort_by(|a, b| a.seat.cmp(&b.seat));
+    // One strike per seat per decided claim, listing every pair that crossed the line.
+    let mut hit: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+    for (i, a) in reps.iter().enumerate() {
+        for b in &reps[i + 1..] {
+            let tk = format!("v2tog:{}:{}", sk(&a.seat), sk(&b.seat));
+            let t = bump(chain, &tk);
+            let (va, vb) = (read_u64(chain, &format!("v2cv:{}", sk(&a.seat))), read_u64(chain, &format!("v2cv:{}", sk(&b.seat))));
+            if t >= COLLUDE_MIN_CLAIMS && t * 100 >= COLLUDE_SHARE_PCT * va && t * 100 >= COLLUDE_SHARE_PCT * vb {
+                let e = json!({ "pair": [a.seat, b.seat], "outvoted_together": t, "contra_votes": [va, vb] });
+                for s in [&a.seat, &b.seat] { hit.entry(s.as_str()).or_default().push(e.clone()); }
+                let _ = chain.store.state_delete(&tk);
+            }
+        }
+    }
+    for (s, pairs) in hit {
+        strike(chain, s, &["collusion"], json!({ "pairs": pairs, "last_claim": ck }), epoch);
+        let _ = chain.store.state_delete(&format!("v2cv:{}", sk(s)));
+    }
+}
+
+// ── fresh start ──────────────────────────────────────────────────────────────────
+
+/// Once, at the first release at or after the epoch: every owner's trust to 0, recorded
+/// under utrust_reset_v2:<owner>. Earlier reset records stay as they are.
+pub fn apply_reset(chain: &Chain, epoch: u64) {
+    if !active(epoch) || chain.store.state_get("utrust_reset_v2_done").is_some() { return; }
+    let mut n = 0u64;
+    for (k, v) in chain.store.state_scan_prefix("utrust:") {
+        let o = k["utrust:".len()..].to_owned();
+        let from: i64 = String::from_utf8(v).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+        if from == 0 { continue; }
+        set_json(chain, &format!("utrust_reset_v2:{o}"), &json!({ "from": from, "to": 0, "epoch": epoch,
+            "reason": "trust v2 fresh start: nothing from before v2 counts against anyone" }));
+        put(chain, &k, 0);
+        let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+        n += 1;
+    }
+    set_json(chain, "utrust_reset_v2_done", &json!({ "epoch": epoch, "owners": n }));
+}
+
+/// GET view for an owner: strikes with evidence, blocked seats, record-only flags, coverage.
+pub fn view(chain: &Chain, owner: &str, epoch: u64) -> Value {
+    let pre = format!("v2strike_o:{owner}:");
+    let strikes: Vec<Value> = chain.store.state_scan_prefix(&pre).into_iter()
+        .filter_map(|(k, _)| get_json(chain, &format!("v2strike:{}", &k[pre.len()..]))).collect();
+    let seats: BTreeSet<&str> = strikes.iter().filter_map(|s| s["seat"].as_str()).collect();
+    let blocked: Vec<&str> = seats.into_iter().filter(|s| blocked(chain, s, epoch)).collect();
+    let flags: Vec<Value> = chain.store.state_scan_prefix(&format!("v2flag_o:{owner}:")).into_iter()
+        .filter_map(|(_, v)| serde_json::from_slice(&v).ok()).collect();
+    json!({ "from_epoch": v2_epoch(), "active": active(epoch), "strikes": strikes, "blocked_seats": blocked,
+        "flags": flags, "coverage_credit": read_u64(chain, &format!("v2cov:{owner}")),
+        "reset": get_json(chain, &format!("utrust_reset_v2:{owner}")),
+        "strikes_to_block": STRIKES_TO_BLOCK, "strike_window_epochs": STRIKE_WINDOW_EPOCHS })
+}

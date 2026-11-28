@@ -22,6 +22,7 @@
 //! The hone-decide `coverage_usefulness` and `sensor_plausibility_v2` tasks run beside this
 //! in shadow mode only (`shadow_*`): their answers are logged, never applied.
 use crate::chain::Chain;
+use crate::trust_v2::Rep;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
@@ -104,7 +105,7 @@ fn deferred(c: &serde_json::Value) -> bool { c.get("decide_by").and_then(|v| v.a
 
 /// Record evidence on a pending decide-by claim: `kind` = "corr" | "contra", once per owner,
 /// only if applied at or before its decide_by. Returns true if recorded.
-fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch: u64) -> bool {
+fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch: u64, rep: Option<&Rep>) -> bool {
     let ck = claim_key(ccell, m, w);
     let Some(mut c) = get_json(chain, &ck) else { return false };
     if c["status"] != "pending" { return false; }
@@ -115,6 +116,7 @@ fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch
     list.push(by.to_owned());
     list.sort();
     c[kind] = serde_json::json!(list);
+    if let Some(r) = rep { crate::trust_v2::push_vote(&mut c, kind, r); }
     set_json(chain, &ck, &c);
     true
 }
@@ -127,6 +129,8 @@ fn decide(chain: &Chain, cell: &str, m: &str, w: u64, epoch: u64) {
     let Some(c) = get_json(chain, &claim_key(cell, m, w)) else { return };
     if !deferred(&c) { settle(chain, cell, m, w, true, epoch); return; }
     if c["status"] != "pending" { return; }
+    // Trust v2: witnesses, not owners; a void never costs trust.
+    if crate::trust_v2::active(epoch) { crate::trust_v2::decide(chain, &c, cell, m, w, epoch); return; }
     let list = |k: &str| -> Vec<String> { c[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
     let (corr, contra) = (list("corr"), list("contra"));
     let owner = c["owner"].as_str().unwrap_or("").to_owned();
@@ -215,6 +219,7 @@ fn hardware_band(m: &str, est: i64) -> Option<i64> {
 /// context (an anchor against GPS spoofing), accepted and kept but never scored or paid.
 pub fn scored_metric_at(m: &str, epoch: u64) -> bool {
     scored_metric(m) && !(epoch >= families_epoch() && m.starts_with("wifi.fp:"))
+        && !(crate::trust_v2::active(epoch) && m.starts_with("dev.model:"))
 }
 
 /// Context metrics describe effort or location quality, not the environment (scan counts,
@@ -230,15 +235,19 @@ pub fn valid_metric(m: &str) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Verdict { Novel, Verify, Contradict, Repeat, Duplicate }
+pub enum Verdict { Novel, Verify, Contradict, Repeat, Duplicate,
+    /// Trust v2: the seat is blocked or the report earned a strike (no pay, no vote).
+    Struck,
+    /// Trust v2: record-only suspicion (GPS against own Wi-Fi fingerprint): no pay, no vote.
+    Withheld }
 
-fn get_json(chain: &Chain, k: &str) -> Option<serde_json::Value> {
+pub(crate) fn get_json(chain: &Chain, k: &str) -> Option<serde_json::Value> {
     chain.store.state_get(k).and_then(|b| serde_json::from_slice(&b).ok())
 }
-fn set_json(chain: &Chain, k: &str, v: &serde_json::Value) {
+pub(crate) fn set_json(chain: &Chain, k: &str, v: &serde_json::Value) {
     let _ = chain.store.state_set(k, &serde_json::to_vec(v).unwrap_or_default());
 }
-fn add_trust(chain: &Chain, owner: &str, d: i64) {
+pub(crate) fn add_trust(chain: &Chain, owner: &str, d: i64) {
     let k = format!("utrust:{owner}");
     let cur: i64 = chain.store.state_get(&k).and_then(|b| String::from_utf8(b).ok())
         .and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -329,12 +338,12 @@ pub fn ring1(cell: &str) -> Vec<String> {
 /// A report by `owner` of (`metric`, `value`) in `cell`/`window` proves pending claims of
 /// other owners in the 1-ring neighbourhood within ±VERIFY_WINDOWS whose value it matches.
 /// Returns the verification points earned (near 0).
-fn corroborate_ring(chain: &Chain, owner: &str, cell: &str, window: u64, m: &str, v: i64, epoch: u64) -> u64 {
+fn corroborate_ring(chain: &Chain, owner: &str, cell: &str, window: u64, m: &str, v: i64, epoch: u64, rep: Option<&Rep>) -> u64 {
     if trust(chain, owner) < TRUST_FLOOR { return 0; }
     let mut pts = 0;
     for n in ring1(cell) {
         for w in window.saturating_sub(VERIFY_WINDOWS)..=window + VERIFY_WINDOWS {
-            pts += try_prove(chain, owner, &n, m, w, v, epoch);
+            pts += try_prove(chain, owner, &n, m, w, v, epoch, rep);
         }
     }
     pts
@@ -342,17 +351,26 @@ fn corroborate_ring(chain: &Chain, owner: &str, cell: &str, window: u64, m: &str
 
 /// A report of (`m`, `v`) by `owner` proves another owner's pending claim at
 /// (`ccell`, `m`, `w`) if `v` is within the claim's noise band. Once per (claim, owner).
-fn try_prove(chain: &Chain, owner: &str, ccell: &str, m: &str, w: u64, v: i64, epoch: u64) -> u64 {
+fn try_prove(chain: &Chain, owner: &str, ccell: &str, m: &str, w: u64, v: i64, epoch: u64, rep: Option<&Rep>) -> u64 {
     let ck = claim_key(ccell, m, w);
     let Some(c) = get_json(chain, &ck) else { return 0 };
     if c["status"] != "pending" || c["owner"].as_str() == Some(owner) { return 0; }
     let Some(cv) = c["value"].as_i64() else { return 0 };
-    if (v - cv).abs() > band_at(m, cv, epoch) { return 0; }
+    let ok = match rep {
+        // Trust v2: the claimant's own witness is not corroboration; models are calibrated first.
+        Some(r) => {
+            let cr = Rep::from_json(&c["crep"]).unwrap_or_else(|| Rep::bare(c["owner"].as_str().unwrap_or("")));
+            if crate::trust_v2::linked(r, &cr) { return 0; }
+            crate::trust_v2::same(chain, m, v, &r.model, cv, &cr.model, band_at(m, cv, epoch))
+        }
+        None => (v - cv).abs() <= band_at(m, cv, epoch),
+    };
+    if !ok { return 0; }
     let vkey = format!("uver:{ccell}:{m}:{w}:{owner}");
     if chain.store.state_get(&vkey).is_some() { return 0; }
     if deferred(&c) {
         // Decide-by: evidence only; verdict and pay at decide_by.
-        if note(chain, ccell, m, w, "corr", owner, epoch) { let _ = chain.store.state_set(&vkey, b"1"); }
+        if note(chain, ccell, m, w, "corr", owner, epoch, rep) { let _ = chain.store.state_set(&vkey, b"1"); }
         return 0;
     }
     let _ = chain.store.state_set(&vkey, b"1");
@@ -390,7 +408,7 @@ fn index_claim_up(chain: &Chain, cell: &str, m: &str, w: u64) {
 ///   ancestor at the claim's resolution;
 /// - a coarser report proves a finer claim whose ancestor at the report's resolution is the
 ///   report's cell or one of its neighbours.
-fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m: &str, v: i64, epoch: u64) -> u64 {
+fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m: &str, v: i64, epoch: u64, rep: Option<&Rep>) -> u64 {
     if trust(chain, owner) < TRUST_FLOOR { return 0; }
     let Some(c) = h3(cell) else { return 0 };
     let res = u8::from(c.resolution());
@@ -399,7 +417,7 @@ fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m:
     for r in MIN_CELL_RES..res {
         let Some(p) = h3o::Resolution::try_from(r).ok().and_then(|rr| c.parent(rr)) else { continue };
         for n in disk1(p) {
-            for w in wins.clone() { pts += try_prove(chain, owner, &n, m, w, v, epoch); }
+            for w in wins.clone() { pts += try_prove(chain, owner, &n, m, w, v, epoch, rep); }
         }
     }
     for n in disk1(c) {
@@ -408,7 +426,7 @@ fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m:
             for (k, _) in chain.store.state_scan_prefix(&pre) {
                 let fine = &k[pre.len()..];
                 if !valid_cell(fine) { continue; }
-                pts += try_prove(chain, owner, fine, m, w, v, epoch);
+                pts += try_prove(chain, owner, fine, m, w, v, epoch, rep);
             }
         }
     }
@@ -419,8 +437,19 @@ fn corroborate_cross_res(chain: &Chain, owner: &str, cell: &str, window: u64, m:
 /// points credited to the owner for `epoch`.
 pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u64,
              metrics: &BTreeMap<String, i64>, epoch: u64) -> (Vec<(String, Verdict)>, u64) {
+    let seat = owner;
     let owner = owner_of(owner);
     recover_trust(chain, &owner, epoch);
+    // Trust v2: misconduct checks first; a struck, blocked or withheld report pays nothing
+    // and votes nothing. Before v2 `rep` is None and every path below is unchanged.
+    let rep = if crate::trust_v2::active(epoch) {
+        let none = |v: Verdict| (metrics.keys().filter(|m| scored_metric_at(m, epoch)).map(|m| (m.clone(), v.clone())).collect(), 0);
+        match crate::trust_v2::begin(chain, sensor_id, seat, cell, window, metrics, epoch) {
+            crate::trust_v2::Begin::Struck => return none(Verdict::Struck),
+            crate::trust_v2::Begin::Withheld => return none(Verdict::Withheld),
+            crate::trust_v2::Begin::Ok(r) => Some(r),
+        }
+    } else { None };
     let mut out = Vec::new();
     let mut pts = 0u64;
     for (m, &v) in metrics {
@@ -445,7 +474,21 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                 let same = (v - ev).abs() <= band_at(m, ev, epoch);
                 let near = window.abs_diff(ew) <= VERIFY_WINDOWS;
                 if eo != owner && near {
-                    if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }
+                    if let Some(r) = &rep {
+                        // Trust v2: the estimate's own witness adds coverage only (no pay, no
+                        // vote); otherwise compare after model calibration, then learn from it.
+                        let e = est.get("rep").and_then(Rep::from_json).unwrap_or_else(|| Rep::bare(eo));
+                        if crate::trust_v2::linked(r, &e) {
+                            crate::trust_v2::coverage_credit(chain, &owner);
+                            Verdict::Repeat
+                        } else if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }
+                        else {
+                            let b = band_at(m, ev, epoch);
+                            let s = crate::trust_v2::same(chain, m, v, &r.model, ev, &e.model, b);
+                            crate::trust_v2::learn(chain, m, v, &r.model, ev, &e.model, b);
+                            if s { Verdict::Verify } else { Verdict::Contradict }
+                        }
+                    } else if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }
                     else if same { Verdict::Verify } else { Verdict::Contradict }
                 } else if window > ew && (!same || bucket != ew / BUCKET_WINDOWS) {
                     Verdict::Novel
@@ -461,8 +504,10 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                     .and_then(|e| e["recent"].as_array().cloned()).unwrap_or_default();
                 recent.push(serde_json::json!([window, v]));
                 if recent.len() > 5 { recent.remove(0); }
-                set_json(chain, &est_key, &serde_json::json!({
-                    "value": v, "window": window, "owner": owner, "sensor": sensor_id, "recent": recent }));
+                let mut ej = serde_json::json!({
+                    "value": v, "window": window, "owner": owner, "sensor": sensor_id, "recent": recent });
+                if let Some(r) = &rep { ej["rep"] = r.to_json(); }
+                set_json(chain, &est_key, &ej);
                 // Not paid now: a pending claim, proven later (corroboration or no
                 // contradiction within CLAIM_WINDOW_EPOCHS). Too-old data claims nothing.
                 if window.saturating_mul(900).saturating_add(MAX_CLAIM_AGE_S) >= unix_at(epoch) {
@@ -471,6 +516,7 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                         let mut cj = serde_json::json!({ "owner": owner, "points": NOVEL_POINTS,
                             "epoch": epoch, "status": "pending", "value": v, "sensor": sensor_id });
                         if epoch >= decide_by_epoch() { cj["decide_by"] = serde_json::json!(epoch + DECIDE_BY_EPOCHS); }
+                        if let Some(r) = &rep { cj["crep"] = r.to_json(); }
                         set_json(chain, &ck, &cj);
                         let _ = chain.store.state_set(&format!("uclaim_o:{owner}:{cell}:{m}:{window}"), b"1");
                         let _ = chain.store.state_set(&format!("uclaim_due:{:016x}:{cell}:{m}:{window}", epoch + CLAIM_WINDOW_EPOCHS), b"1");
@@ -486,7 +532,7 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                 if chain.store.state_get(&vkey).is_none() {
                     if dclaim.is_some() {
                         // Decide-by: evidence only; verdict and pay at decide_by.
-                        if note(chain, cell, m, ew.unwrap_or(0), "corr", &owner, epoch) { let _ = chain.store.state_set(&vkey, b"1"); }
+                        if note(chain, cell, m, ew.unwrap_or(0), "corr", &owner, epoch, rep.as_ref()) { let _ = chain.store.state_set(&vkey, b"1"); }
                     } else {
                         let _ = chain.store.state_set(&vkey, b"1");
                         add_trust(chain, &est_owner, 1);
@@ -500,7 +546,7 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                 let ew = est.as_ref().and_then(|e| e["window"].as_u64());
                 let dclaim = ew.and_then(|w| get_json(chain, &claim_key(cell, m, w))).filter(deferred);
                 if dclaim.is_some() {
-                    note(chain, cell, m, ew.unwrap_or(0), "contra", &owner, epoch);
+                    note(chain, cell, m, ew.unwrap_or(0), "contra", &owner, epoch, rep.as_ref());
                 } else if epoch < trust_fix_epoch() {
                     add_trust(chain, &est_owner, -2);
                     if let Some(ew) = ew { settle(chain, cell, m, ew, false, epoch); }
@@ -511,22 +557,22 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
             _ => {}
         }
         // Neighbouring cells: this report may corroborate other owners' pending claims.
-        pts += corroborate_ring(chain, &owner, cell, window, m, v, epoch);
-        if epoch >= cell_res_epoch() { pts += corroborate_cross_res(chain, &owner, cell, window, m, v, epoch); }
+        pts += corroborate_ring(chain, &owner, cell, window, m, v, epoch, rep.as_ref());
+        if epoch >= cell_res_epoch() { pts += corroborate_cross_res(chain, &owner, cell, window, m, v, epoch, rep.as_ref()); }
         out.push((m.clone(), verdict));
     }
     (out, pts)
 }
 
-fn claim_key(cell: &str, m: &str, window: u64) -> String { format!("uclaim:{cell}:{m}:{window}") }
+pub(crate) fn claim_key(cell: &str, m: &str, window: u64) -> String { format!("uclaim:{cell}:{m}:{window}") }
 
-fn read_u64(chain: &Chain, k: &str) -> u64 {
+pub(crate) fn read_u64(chain: &Chain, k: &str) -> u64 {
     chain.store.state_get(k).and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
 /// Proven points: added to the owner's total and payout queue; release_due pays the queue
 /// out at most RELEASE_CAP_PER_EPOCH per owner per epoch.
-fn credit(chain: &Chain, owner: &str, pts: u64, _epoch: u64) {
+pub(crate) fn credit(chain: &Chain, owner: &str, pts: u64, _epoch: u64) {
     for k in [format!("uproven:{owner}"), format!("uqueue:{owner}")] {
         let _ = chain.store.state_set(&k, (read_u64(chain, &k) + pts).to_string().as_bytes());
     }
@@ -581,6 +627,7 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         "proven_points": proven_points(chain, &owner), "queued_points": queued(chain, &owner),
         "trust": trust(chain, &owner), "counts": counts, "claims": claims,
         "trust_fix_from_epoch": trust_fix_epoch(),
+        "trust_v2": crate::trust_v2::view(chain, &owner, chain.current_epoch()),
         "trust_reset": get_json(chain, &format!("utrust_reset:{owner}")),
         "trust_reset_all": get_json(chain, &format!("utrust_reset_all:{owner}")),
         "trust_reset_all_from_epoch": trust_reset_all_epoch(),
@@ -588,7 +635,7 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
 }
 
 /// Prove (true) or void (false) a pending claim. Settled claims never change again.
-fn settle(chain: &Chain, cell: &str, m: &str, window: u64, proven: bool, epoch: u64) {
+pub(crate) fn settle(chain: &Chain, cell: &str, m: &str, window: u64, proven: bool, epoch: u64) {
     let ck = claim_key(cell, m, window);
     let Some(mut c) = get_json(chain, &ck) else { return };
     if c["status"] != "pending" { return; }
@@ -615,6 +662,7 @@ pub fn payout_epoch() -> u64 {
 pub fn release_due(chain: &Chain, epoch: u64) -> usize {
     if epoch < scoring_epoch() { return 0; }
     apply_trust_resets(chain, epoch);
+    crate::trust_v2::apply_reset(chain, epoch);
     let mut n = 0;
     for (k, _) in chain.store.state_scan_prefix("uclaim_due:") {
         let rest = &k["uclaim_due:".len()..];
@@ -1078,9 +1126,9 @@ mod tests {
         let (c, _d) = chain();
         score(&c, "phone-a", "josh", C, W0, &m(&[("wifi.ap_count", 20)]), G);
         // A contradiction applied after decide_by (release not run yet): ignored.
-        assert!(!note(&c, C, "wifi.ap_count", W0, "contra", "bob", G + DECIDE_BY_EPOCHS + 1));
-        assert!(note(&c, C, "wifi.ap_count", W0, "corr", "carol", G + DECIDE_BY_EPOCHS));
-        assert!(!note(&c, C, "wifi.ap_count", W0, "corr", "carol", G + 5), "once per owner");
+        assert!(!note(&c, C, "wifi.ap_count", W0, "contra", "bob", G + DECIDE_BY_EPOCHS + 1, None));
+        assert!(note(&c, C, "wifi.ap_count", W0, "corr", "carol", G + DECIDE_BY_EPOCHS, None));
+        assert!(!note(&c, C, "wifi.ap_count", W0, "corr", "carol", G + 5, None), "once per owner");
         release_due(&c, G + DECIDE_BY_EPOCHS + 1);
         assert_eq!(st(&c, C, W0, "wifi.ap_count"), "proven");
         assert_eq!(proven_points(&c, "carol"), VERIFY_POINTS);
