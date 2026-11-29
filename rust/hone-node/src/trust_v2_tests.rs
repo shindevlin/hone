@@ -231,18 +231,18 @@ fn filing_old_tokens_first_cannot_silence_their_phones() {
     assert!(c.store.state_scan_prefix("v2fpfirst").is_empty());
 }
 
-/// Revision 3, item 4: at most MAX_VOTERS voters per side are considered, in vote order.
+/// Independent voters are all counted: nothing truncates them below MAX_CONSIDERED.
 #[test]
 fn voters_per_side_are_capped() {
     let (c, _d) = chain();
-    let n = MAX_VOTERS as u64 + 6;
+    let n = 70u64;
     let owners: Vec<String> = (0..n).map(|i| format!("x{i:03}")).collect();
     let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
         "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 100, &[]).to_json(), "corr": [], "contra": owners });
     for (i, o) in owners.iter().enumerate() { push_vote(&mut cj, "contra", &rep(o, 1_000 + i as u64, &[])); }
     u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
     decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
-    assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(MAX_VOTERS as u64));
+    assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(70));
 }
 
 fn claim_with(c: &Chain, w0: u64, owner: &str, corr: &[Rep], contra: &[Rep]) {
@@ -260,7 +260,7 @@ fn claim_with(c: &Chain, w0: u64, owner: &str, corr: &[Rep], contra: &[Rep]) {
 #[test]
 fn duplicates_voting_first_cannot_fill_the_cap() {
     let (c, _d) = chain();
-    let sybils: Vec<Rep> = (0..MAX_VOTERS).map(|i| rep(&format!("s{i:02}"), 101, &[])).collect();
+    let sybils: Vec<Rep> = (0..64).map(|i| rep(&format!("s{i:02}"), 101, &[])).collect();
     let honest: Vec<Rep> = (0..3).map(|i| rep(&format!("h{i}"), 102 + i as u64, &[])).collect();
     // A false claim: the sybils contradict first (to hide the honest contradictors).
     let mut contra = sybils.clone(); contra.extend(honest.clone());
@@ -311,7 +311,7 @@ fn a_coarse_parent_cell_cannot_swallow_honest_corroborators() {
 
 /// Revision 5: the cost of a full side, MAX_CONSIDERED voters, half a linked ring and half
 /// scattered phones: the decision takes well under 2 s (release build) and counts at most
-/// MAX_VOTERS representatives.
+/// the independent voters among them.
 #[test]
 fn a_full_side_of_voters_decides_quickly() {
     let (c, _d) = chain();
@@ -331,7 +331,52 @@ fn a_full_side_of_voters_decides_quickly() {
     decide(&c, &cj, C, PM, 50, V2 + DECIDE_BY_EPOCHS);
     let took = t.elapsed();
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
-    assert!(claim(&c, C, 50, PM)["witnesses"]["contra"].as_u64().unwrap() <= MAX_VOTERS as u64);
+    eprintln!("decide over {} voters took {took:?}", contra.len());
+    assert!(claim(&c, C, 50, PM)["witnesses"]["contra"].as_u64().unwrap() >= 2);
+}
+
+/// Revision 6: "raisers" carrying the honest corroborators' public tokens raise their
+/// degree, so two linked groups of 32 sybils (degree 31) used to fill the 64 lowest-degree
+/// slots and push the honest corroborators out; sybil contradictors then voided the claim.
+#[test]
+fn raisers_cannot_push_honest_corroborators_out() {
+    let (c, _d) = chain();
+    let cells = spread(80);
+    let honest: Vec<Rep> = (0..4).map(|i| Rep { cell: cells[i].clone(), ..rep(&format!("g{i}"), 101 + i as u64, &[&format!("wifi.fp:{i}0000000"), &format!("wifi.fp:{i}1111111")]) }).collect();
+    let mut corr = honest.clone();
+    // Raisers: each carries one honest phone's tokens (linked to it), many per phone.
+    for i in 0..4 { for k in 0..40 {
+        let h = &honest[i];
+        corr.push(Rep { cell: cells[4 + (i * 10 + k) % 70].clone(),
+            ..rep(&format!("r{i}_{k:02}"), h.window, &[h.fp.iter().next().unwrap(), h.fp.iter().nth(1).unwrap()]) });
+    } }
+    // Two linked sybil groups of 32 (one fingerprint each), low degree inside the group only.
+    for grp in 0..2 { for k in 0..32 {
+        corr.push(Rep { cell: cells[(grp * 32 + k) % 70 + 4].clone(), ..rep(&format!("y{grp}_{k:02}"), 101 + (k as u64 % 3), &[&format!("wifi.fp:e{grp}eeeeee"), &format!("wifi.fp:f{grp}ffffff")]) });
+    } }
+    let contra: Vec<Rep> = (0..5).map(|i| rep(&format!("x{i}"), 110 + i as u64, &[])).collect();
+    claim_with(&c, 100, "honest", &corr, &contra);
+    let cl = claim(&c, C, 100, PM);
+    assert_eq!(cl["status"].as_str(), Some("proven"), "{}", cl["witnesses"]);
+    assert!(cl["witnesses"]["corr"].as_u64().unwrap() >= 5);
+}
+
+/// Revision 6, item 2: a side stops storing votes at MAX_CONSIDERED; records are compact.
+#[test]
+fn a_side_stops_growing_at_max_considered() {
+    let (c, _d) = chain();
+    let w = win(V2);
+    score(&c, "h", "honest", C, w, &m(&[(PM, 50)]), V2);
+    let toks: Vec<String> = (0..20).map(|t| format!("wifi.fp:{t:08x}")).collect();
+    for i in 0..MAX_CONSIDERED + 10 {
+        let r = Rep { fp: toks.iter().cloned().collect(), ..rep(&format!("v{i:04}"), w + 1, &[]) };
+        u::note(&c, C, PM, w, "contra", &r.owner, V2, Some(&r));
+    }
+    let cl = claim(&c, C, w, PM);
+    assert_eq!(cl["contra"].as_array().unwrap().len(), MAX_CONSIDERED);
+    assert_eq!(cl["ev"].as_array().unwrap().len(), MAX_CONSIDERED);
+    assert_eq!(cl["ev"][0]["rep"]["fp"].as_array().unwrap().len(), VOTE_FP_MAX);
+    assert!(cl["ev"][0]["rep"].get("model").is_none());
 }
 
 /// Revision 4, item 2: a claimant that makes a cell its home no longer silences its residents.
@@ -359,7 +404,7 @@ fn a_claimant_home_cell_does_not_silence_residents() {
 #[test]
 fn votes_cast_before_v2_are_not_pushed_out() {
     let (c, _d) = chain();
-    let cells = spread(MAX_VOTERS + 10);
+    let cells = spread(74);
     // v2 voters, all in one fingerprint group (one witness), enough to fill the cap.
     let fp = ["wifi.fp:f1f1f1f1", "wifi.fp:f2f2f2f2"];
     let late: Vec<Rep> = cells.iter().enumerate().map(|(i, cell)| Rep { cell: cell.clone(), ..rep(&format!("v{i:02}"), 101 + (i as u64 % 3), &fp) }).collect();

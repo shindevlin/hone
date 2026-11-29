@@ -105,7 +105,7 @@ fn deferred(c: &serde_json::Value) -> bool { c.get("decide_by").and_then(|v| v.a
 
 /// Record evidence on a pending decide-by claim: `kind` = "corr" | "contra", once per owner,
 /// only if applied at or before its decide_by. Returns true if recorded.
-fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch: u64, rep: Option<&Rep>) -> bool {
+pub(crate) fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch: u64, rep: Option<&Rep>) -> bool {
     let ck = claim_key(ccell, m, w);
     let Some(mut c) = get_json(chain, &ck) else { return false };
     if c["status"] != "pending" { return false; }
@@ -113,6 +113,8 @@ fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: &str, epoch
     if epoch > db { return false; }
     let mut list: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if list.iter().any(|x| x == by) { return false; }
+    // Trust v2: a side holds at most MAX_CONSIDERED votes (the rest would never be counted).
+    if rep.is_some() && crate::trust_v2::side_full(&c, kind) { return false; }
     list.push(by.to_owned());
     list.sort();
     c[kind] = serde_json::json!(list);
