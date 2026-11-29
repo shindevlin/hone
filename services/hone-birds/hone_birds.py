@@ -603,8 +603,10 @@ def add_sighting(body):
             v, hold = hard.HELD_REVIEW, "playback"
         t0 = s.get("t")
         t_first = int(t0) if isinstance(t0, (int, float)) and abs(int(t0) - int(p["window"]) * 900) <= 1800 else None
+        via = s.get("via") if s.get("via") in hard.VIAS else None
+        src = s.get("src") if s.get("src") in hard.SRCS else None
         extra[f"{sid}:{i}"] = (level, taxon, t_first, pb or None, 1 if s.get("fp_match") is True else 0,
-                               1 if s.get("flock") is True else 0, hold, level)
+                               1 if s.get("flock") is True else 0, hold, level, via, src)
         rows.append((f"{sid}:{i}", int(p["window"]), cell, res, name, int(s["conf_q8"]),
                      int(s.get("frames", 1)), str(p.get("model", ""))[:64],
                      p["account"], pub, int(time.time()), v, 1 if p.get("show_name") else 0, source, tier, station))
@@ -622,7 +624,7 @@ def add_sighting(body):
         db.executemany("INSERT OR IGNORE INTO sightings(sid,window,cell,res,latin,conf_q8,frames,model,account,pub,received,"
                        "verified,show_name,source,tier,station) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         db.executemany("UPDATE sightings SET level=?, taxon=?, t_first=?, playback_q8=?, fp_match=?, flock=?, hold=?, "
-                       "earn_class=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
+                       "earn_class=?, via=?, src=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
         # Occupancy: phones from v8 send their evidence as listening windows ("occ": 1); older
         # phones and camera stations feed it from sightings (positive evidence only).
         if not p.get("occ"):
