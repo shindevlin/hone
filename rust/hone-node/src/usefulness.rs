@@ -359,7 +359,7 @@ fn try_prove(chain: &Chain, owner: &str, ccell: &str, m: &str, w: u64, v: i64, e
     let ok = match rep {
         // Trust v2: the claimant's own witness is not corroboration; models are calibrated first.
         Some(r) => {
-            let cr = Rep::from_json(&c["crep"]).unwrap_or_else(|| Rep::bare(c["owner"].as_str().unwrap_or("")));
+            let cr = Rep::from_json(&c["crep"]).unwrap_or_else(|| Rep::bare(c["owner"].as_str().unwrap_or(""))).as_claimant();
             if crate::trust_v2::linked(r, &cr) { return 0; }
             crate::trust_v2::same(chain, m, v, &r.model, cv, &cr.model, band_at(m, cv, epoch))
         }
@@ -477,7 +477,7 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                     if let Some(r) = &rep {
                         // Trust v2: the estimate's own witness adds coverage only (no pay, no
                         // vote); otherwise compare after model calibration, then learn from it.
-                        let e = est.get("rep").and_then(Rep::from_json).unwrap_or_else(|| Rep::bare(eo));
+                        let e = est.get("rep").and_then(Rep::from_json).unwrap_or_else(|| Rep::bare(eo)).as_claimant();
                         if crate::trust_v2::linked(r, &e) {
                             crate::trust_v2::coverage_credit(chain, &owner);
                             Verdict::Repeat
@@ -485,7 +485,10 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                         else {
                             let b = band_at(m, ev, epoch);
                             let s = crate::trust_v2::same(chain, m, v, &r.model, ev, &e.model, b);
-                            crate::trust_v2::learn(chain, m, v, &r.model, ev, &e.model, b);
+                            // Calibration learns only between owners who both have trust > 0.
+                            if trust(chain, &owner) > 0 && trust(chain, eo) > 0 {
+                                crate::trust_v2::learn(chain, m, v, &r.model, ev, &e.model, b, epoch);
+                            }
                             if s { Verdict::Verify } else { Verdict::Contradict }
                         }
                     } else if trust(chain, &owner) < TRUST_FLOOR { Verdict::Repeat }

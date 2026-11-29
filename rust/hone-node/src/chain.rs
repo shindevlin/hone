@@ -659,6 +659,10 @@ impl Chain {
     /// Returns false and drops the entry silently if the same entry (same serialized bytes)
     /// was already admitted this epoch — protects against replayed gossip messages.
     pub fn push_pending(&self, entry: LedgerEntry, sig: Option<String>) -> bool {
+        // Trust v2 appeals stay out of the pool (and set-cert proposals) until activation.
+        if matches!(entry, LedgerEntry::SensorStrikeAppeal { .. }) && !crate::trust_v2::active(self.current_epoch()) {
+            return false;
+        }
         let bytes = serde_json::to_vec(&entry).unwrap_or_default();
         let mut h = Sha256::new();
         h.update(&bytes);
@@ -1732,14 +1736,19 @@ impl Chain {
             LedgerEntry::SensorStrikeAppeal { seat, strike_id, action, reason, epoch, signed_by, .. } => {
                 crate::trust_v2::apply_appeal(self, seat, strike_id, action, reason, signed_by, *epoch)?;
             }
-            LedgerEntry::SensorSummary { sensor_id, owner, cell, window, metrics, epoch, .. } => {
-                crate::sensor_seat::touch(self, owner, *epoch);
-                let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);
-                for (m, v) in &verdicts {
-                    crate::usefulness::shadow_push(self, sensor_id, owner, cell, *window, m, metrics[m], v);
+            LedgerEntry::SensorSummary { sensor_id, owner, batch_hash, cell, window, metrics, epoch, .. } => {
+                // Trust v2: once per signed content; a re-dated replay is a no-op (tx.rs refuses it).
+                let replay = crate::trust_v2::active(*epoch)
+                    && !crate::trust_v2::once(self, sensor_id, owner, batch_hash, cell, *window, metrics);
+                if !replay {
+                    crate::sensor_seat::touch(self, owner, *epoch);
+                    let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);
+                    for (m, v) in &verdicts {
+                        crate::usefulness::shadow_push(self, sensor_id, owner, cell, *window, m, metrics[m], v);
+                    }
+                    info!("[usefulness] {} {} {} w{}: {:?} -> {} point(s)", owner, sensor_id, cell, window,
+                        verdicts.iter().map(|(m, v)| format!("{m}:{v:?}")).collect::<Vec<_>>(), pts);
                 }
-                info!("[usefulness] {} {} {} w{}: {:?} -> {} point(s)", owner, sensor_id, cell, window,
-                    verdicts.iter().map(|(m, v)| format!("{m}:{v:?}")).collect::<Vec<_>>(), pts);
             }
 
             LedgerEntry::CoverageReport { reporter, lat, lon, signal_dbm, carrier_mcc_mnc, technology, data_hash, epoch, .. } => {

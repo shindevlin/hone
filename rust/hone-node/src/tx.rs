@@ -83,6 +83,13 @@ fn has_delegation(chain: &Chain, from: &str, delegate: &str, capability: &str, c
 /// verifies against ANY of the signer's registered keys, and lets anything with a
 /// delegation through. The seal-time check is authoritative.
 pub fn precheck_submission(chain: &Chain, entry: &LedgerEntry, sig_hex: Option<&str>) -> Result<()> {
+    if let LedgerEntry::SensorStrikeAppeal { signed_by, .. } = entry {
+        // Not before activation (older nodes cannot decode it), and never from an unknown account.
+        if !crate::trust_v2::active(chain.current_epoch()) {
+            bail!("SensorStrikeAppeal is not active before epoch {}", crate::trust_v2::v2_epoch());
+        }
+        if chain.store.get_account(signed_by)?.is_none() { bail!("unknown account '{}'", signed_by); }
+    }
     match entry {
         LedgerEntry::SensorDataCommit { sensor_id, owner, .. } =>
             return check_sensor_signature(chain, sensor_id, owner, entry, sig_hex),
@@ -1329,9 +1336,15 @@ pub fn validate_and_apply(
         }
 
         // ── SensorSummary: public (cell, window) summary, scored for usefulness ──
-        LedgerEntry::SensorSummary { sensor_id, owner, cell, metrics, epoch, signed_by, .. } => {
+        LedgerEntry::SensorSummary { sensor_id, owner, batch_hash, cell, window, metrics, epoch, signed_by, .. } => {
             if *epoch < crate::usefulness::scoring_epoch() {
                 bail!("SensorSummary is not active before epoch {}", crate::usefulness::scoring_epoch());
+            }
+            // Trust v2: the signature does not cover the epoch, so a re-dated copy of an
+            // applied summary is a replay: refused before any v2 check runs.
+            if crate::trust_v2::active(*epoch)
+                && crate::trust_v2::replayed(chain, sensor_id, owner, batch_hash, cell, *window, metrics) {
+                bail!("SensorSummary already applied (replay)");
             }
             if signed_by != owner { bail!("signed_by must match owner"); }
             if sensor_id.is_empty() || sensor_id.len() > 128 { bail!("invalid sensor_id"); }
@@ -4004,6 +4017,54 @@ mod tests {
         validate_and_apply(&chain, &e, Some(&sign(&seat_sk, &e))).unwrap();
         assert!(crate::trust_v2::strikes_of(&chain, &seat).is_empty());
         assert!(!crate::trust_v2::blocked(&chain, &seat, v2));
+    }
+
+    /// Trust v2 B1: the summary signature does not cover the epoch, so a re-dated copy of an
+    /// honest seat's summary used to apply again (and could frame the seat). Now refused.
+    #[test]
+    fn trust_v2_redated_replay_is_refused_and_frames_nobody() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "josh", 10_000_000_000_000);
+        let seat_sk = SigningKey::from_bytes(&[0x5e; 32]);
+        let seat = format!("josh@{}", hex::encode(seat_sk.verifying_key().to_bytes()));
+        chain.store.state_set(&format!("role_stake:clock:{}:josh", seat), br#"{"amount":1}"#).unwrap();
+        let v2 = crate::trust_v2::v2_epoch();
+        let metrics: std::collections::BTreeMap<String, i64> = [("wifi.rssi_p50", -61i64), ("wifi.rssi_max", -42), ("wifi.ap_count", 17),
+            ("ble.crowd", 23), ("air.pm25", 7), ("lora.count", 3), ("subghz.433", 2), ("ble.rssi_p50", -77)]
+            .iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let e = LedgerEntry::SensorSummary { sensor_id: "moto".into(), owner: seat.clone(), batch_hash: String::new(),
+            cell: "896d75d960bffff".into(), window: crate::usefulness::unix_at(v2) / 900, metrics, epoch: v2, signed_by: seat.clone() };
+        let sig = sign(&seat_sk, &e);
+        validate_and_apply(&chain, &e, Some(&sig)).unwrap();
+        for d in [1u64, 30, 300] {
+            let mut r = e.clone();
+            if let LedgerEntry::SensorSummary { epoch, .. } = &mut r { *epoch = v2 + d; }
+            let err = validate_and_apply(&chain, &r, Some(&sig)).unwrap_err().to_string();
+            assert!(err.contains("replay"), "{err}");
+            chain.apply_entry(&r).unwrap(); // even straight into apply: a no-op
+        }
+        assert!(crate::trust_v2::strikes_of(&chain, &seat).is_empty());
+        assert!(crate::trust_v2::flags_of(&chain, "josh").is_empty(), "no flag either");
+    }
+
+    /// Trust v2 M1: appeals stay out of the pool before activation, and an unknown signer is
+    /// never admitted for free.
+    #[test]
+    fn trust_v2_appeal_is_not_admitted_before_activation_or_from_strangers() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "josh", 10_000_000_000_000);
+        let ap = |by: &str| LedgerEntry::SensorStrikeAppeal { seat: "josh@00".into(), strike_id: "x".into(), action: "open".into(),
+            reason: String::new(), nonce: 1, epoch: crate::trust_v2::v2_epoch(), signed_by: by.into() };
+        let e = ap("josh");
+        let sig = sign(&SigningKey::from_bytes(&[b'j'; 32]), &e);
+        assert!(precheck_submission(&chain, &e, Some(&sig)).is_err(), "before activation");
+        assert!(!chain.push_pending(e.clone(), Some(sig.clone())), "kept out of the pool");
+        *chain.current_epoch.write() = crate::trust_v2::v2_epoch();
+        let ghost = ap("ghost");
+        let err = precheck_submission(&chain, &ghost, None).unwrap_err().to_string();
+        assert!(err.contains("unknown account"), "{err}");
+        precheck_submission(&chain, &e, Some(&sig)).unwrap();
+        assert!(chain.push_pending(e, Some(sig)));
     }
 
     #[test]
