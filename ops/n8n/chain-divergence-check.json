@@ -1,0 +1,196 @@
+{
+  "createdAt": "2026-11-29T14:21:20.726Z",
+  "updatedAt": "2026-11-29T14:23:02.000Z",
+  "id": "dhC92KfT9WLAlljO",
+  "name": "HONE: daily chain divergence check",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "be29f4cf-a4e8-4fed-acdd-1015c909da8c",
+      "name": "Daily 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5b0cc62f-2352-4d67-a4fa-d7729ee6c950",
+      "name": "Manual run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "command": "node -e 'const nodes=[['\"'\"'grouchly'\"'\"','\"'\"'http://127.0.0.1:4242'\"'\"'],['\"'\"'nebra'\"'\"','\"'\"'http://192.168.68.75:4242'\"'\"'],['\"'\"'beastly'\"'\"','\"'\"'http://100.122.145.60:4242'\"'\"'],['\"'\"'ferryvps'\"'\"','\"'\"'https://honemesh.net/chain/api'\"'\"']];\nconst sleep=ms=>new Promise(r=>setTimeout(r,ms));\nasync function get(u){const r=await fetch(u,{signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('\"'\"'HTTP '\"'\"'+r.status);return r.json()}\nasync function sample([name,base]){try{const h=await get(base+'\"'\"'/api/chain/healer'\"'\"');const root=await get(base+'\"'\"'/api/chain/state_root'\"'\"');const after=await get(base+'\"'\"'/api/chain/healer'\"'\"');const a=h.applying?.applied_upto,b=after.applying?.applied_upto;if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||typeof root.state_root!=='\"'\"'string'\"'\"'||!root.state_root)throw Error('\"'\"'invalid response'\"'\"');return {name,epoch:a,tip:after.applying.tip,root:root.state_root,stable:a===b}}catch(e){return {name,error:e.message}}}\n(async()=>{let samples=[],fail={},streak={},confirmed={},lag={};for(let i=0;i<6;i++){let s=await Promise.all(nodes.map(sample));samples.push(s);for(const n of s)if(n.error)fail[n.name]=n.error;let good=s.filter(n=>!n.error), tip=Math.max(...good.flatMap(n=>[n.epoch,Number.isSafeInteger(n.tip)?n.tip:n.epoch]));for(const n of good)if(tip-n.epoch>120)lag[n.name]={epoch:n.epoch,tip};let groups={};for(const n of good.filter(n=>n.stable))(groups[n.epoch]??=[]).push(n);let mismatches={};for(const [epoch,group] of Object.entries(groups)){if(group.length<2)continue;let counts={};for(const n of group)counts[n.root]=(counts[n.root]||0)+1;let entries=Object.entries(counts).sort((a,b)=>b[1]-a[1]);if(entries.length<2)continue;if(entries[0][1]>group.length/2){for(const n of group.filter(n=>n.root!==entries[0][0]))mismatches[n.name]=Number(epoch)}else mismatches['\"'\"'inconclusive:'\"'\"'+group.map(n=>n.name).sort().join('\"'\"','\"'\"')]=Number(epoch)}let next={};for(const [name,epoch] of Object.entries(mismatches)){next[name]=(streak[name]||0)+1;if(next[name]>=3)confirmed[name]=epoch}streak=next;if(i<5)await sleep(10000)}let messages=[];for(const [n,e] of Object.entries(fail))messages.push(n+'\"'\"' did not answer ('\"'\"'+e+'\"'\"')'\"'\"');for(const [n,x] of Object.entries(lag))messages.push(n+'\"'\"' lagged at '\"'\"'+x.epoch+'\"'\"' (tip '\"'\"'+x.tip+'\"'\"')'\"'\"');for(const [n,e] of Object.entries(confirmed))messages.push(n.startsWith('\"'\"'inconclusive:'\"'\"')?'\"'\"'roots disagree at '\"'\"'+e+'\"'\"'; no majority among '\"'\"'+n.slice(13):n+'\"'\"' has a different root at '\"'\"'+e);let summary='\"'\"'HONE chain check: '\"'\"'+(messages.length?messages.join('\"'\"'; '\"'\"'):'\"'\"'all responding nodes agree'\"'\"');console.log(JSON.stringify({alert:messages.length>0,summary,samples:samples.length,latest:samples[5].map(({name,epoch,stable,error})=>({name,epoch,stable,error}))}))})().catch(e=>{console.log(JSON.stringify({alert:true,summary:'\"'\"'HONE chain check failed: '\"'\"'+e.message}));process.exitCode=0});'"
+      },
+      "id": "12986db3-f9ba-43dc-8e80-42e399486e2d",
+      "name": "Sample nodes",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = JSON.parse($json.stdout.trim()); return [{json: result}];"
+      },
+      "id": "6cdd330c-e9db-4cbe-8b81-44e90f9aa652",
+      "name": "Read one-line run log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "4ac72c14-c851-4ecc-b096-459e5aa91c56",
+              "leftValue": "={{ $json.alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3c96d90c-ddb4-4e0e-989b-79a1b9dbb424",
+      "name": "Alert needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.HONE_CHAIN_ALERT_CHAT_ID }}",
+        "text": "={{ $json.summary }}",
+        "additionalFields": {}
+      },
+      "id": "e4701866-4d9b-4682-bc30-587beba080d6",
+      "name": "Notify Josh",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "lMCdsJNEhx6VsTxZ",
+          "name": "Ferryman Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 08:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sample nodes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual run": {
+      "main": [
+        [
+          {
+            "node": "Sample nodes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample nodes": {
+      "main": [
+        [
+          {
+            "node": "Read one-line run log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read one-line run log": {
+      "main": [
+        [
+          {
+            "node": "Alert needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert needed?": {
+      "main": [
+        [
+          {
+            "node": "Notify Josh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "staticData": {
+    "node:Daily 08:00 UTC": {
+      "recurrenceRules": []
+    }
+  },
+  "meta": null,
+  "pinData": {},
+  "versionId": null,
+  "triggerCount": 1,
+  "tags": []
+}
