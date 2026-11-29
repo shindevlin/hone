@@ -3,7 +3,6 @@
 use crate::chain::Chain;
 use crate::trust_v2::*;
 use crate::usefulness::{self as u, score, trust, Verdict, DECIDE_BY_EPOCHS, NOVEL_POINTS};
-use hone_types::LedgerEntry;
 use std::collections::BTreeMap;
 
 pub const V2: u64 = 400_000;
@@ -56,49 +55,34 @@ pub fn rich() -> BTreeMap<String, i64> {
 }
 fn rep(o: &str, w: u64, fp: &[&str]) -> Rep {
     Rep { seat: o.into(), owner: o.into(), cell: C.into(), window: w, home: String::new(),
-          fp: fp.iter().map(|s| s.to_string()).collect(), fpf: Default::default(), model: String::new() }
+          fp: fp.iter().map(|s| s.to_string()).collect(), model: String::new() }
 }
 
-/// Applies a set of summaries through Chain::apply_entry and releases, before the v2 epoch.
-fn pre_v2_scenario(c: &Chain) {
-    let e = V2 - 3_000;
-    let w = win(e);
-    let sum = |owner: &str, sensor: &str, cell: &str, w: u64, metrics: BTreeMap<String, i64>, epoch: u64| LedgerEntry::SensorSummary {
-        sensor_id: sensor.into(), owner: owner.into(), batch_hash: String::new(), cell: cell.into(), window: w, metrics, epoch, signed_by: owner.into() };
-    let s = st("ann", 1);
-    let mut entries = vec![
-        sum(&s, "p1", C, w, m(&[("wifi.rssi_p50", 50), ("wifi.ap_count", 9), ("wifi.fp:0a0a0a0a", -40), ("dev.model:pixel", 1)]), e),
-        sum(&s, "p1", C, w, m(&[("wifi.ap_count", 90)]), e),
-        sum("bob", "p2", C, w + 1, m(&[("wifi.ap_count", 90), ("wifi.fp:0a0a0a0a", -42)]), e),
-        sum("carol", "p3", C, w + 2, m(&[("wifi.ap_count", 95)]), e + 1),
-        sum(&st("carl", 1), "p4", &sydney(), w, rich(), e),
-        sum(&st("dan", 1), "p5", C, w + 9, rich(), e + 100),
-    ];
-    let again = entries[0].clone();
-    if let LedgerEntry::SensorSummary { epoch, .. } = &mut entries[1] { *epoch = e + 1; }
-    entries.push(again);
-    for x in &entries { c.apply_entry(x).unwrap(); }
-    u::release_due(c, e + DECIDE_BY_EPOCHS);
-}
-
+/// The full pre-v2 state comparison against e578fe02 is `trust_golden.rs`.
 #[test]
-fn nothing_changes_before_the_epoch() {
-    // The same entries, with every v2 path switched off and on: identical state, key by key.
-    let dump = |off: bool| {
-        TEST_V2_OFF.with(|x| x.set(off));
-        let (c, _d) = chain();
-        pre_v2_scenario(&c);
-        TEST_V2_OFF.with(|x| x.set(false));
-        c.store.state_scan_prefix("")
-    };
-    let (off, on) = (dump(true), dump(false));
-    assert!(off.len() > 50, "{}", off.len());
-    assert_eq!(off, on, "v2 code changes nothing before its epoch");
-    assert!(on.iter().all(|(k, _)| !k.starts_with("v2") && !k.starts_with("utrust_reset_v2")));
+fn the_gate_is_a_placeholder_and_strikes_are_off() {
     assert!(!active(V2 - 1) && active(V2));
     assert_eq!(TRUST_V2_FROM_EPOCH, u64::MAX, "the real constant is a placeholder");
     assert!(!AUTO_STRIKES, "no automatic strikes until summaries carry a signed sequence");
     assert!(u::scored_metric_at("dev.model:pixel7", V2 - 1) && !u::scored_metric_at("dev.model:pixel7", V2));
+}
+
+/// Revision 3, item 3: a summary applied before v2 (no `v2once` key) re-dated after
+/// activation is a no-op before any v2 check, so it can never produce a flag.
+#[test]
+fn a_pre_v2_summary_redated_after_activation_is_a_no_op() {
+    let (c, _d) = chain();
+    let cells = spread(2);
+    let w = win(V2 - 10);
+    score(&c, "a", &st("ann", 1), &cells[0], w, &rich(), V2 - 10);
+    score(&c, "h", &st("honest", 1), &cells[1], w, &rich(), V2 - 5);
+    let (v, p) = score(&c, "h", &st("honest", 1), &cells[1], w, &rich(), V2 + 40);
+    assert!(v.iter().all(|(_, x)| *x == Verdict::Duplicate) && p == 0);
+    assert!(flags_of(&c, "honest").is_empty(), "no copy flag from old data");
+    assert!(c.store.state_scan_prefix("v2").is_empty(), "no v2 state at all");
+    // A genuinely new v2 report of the same sensor still goes through the checks.
+    let (v, _) = score(&c, "h", &st("honest", 1), &cells[1], w + 1, &m(&[(PM, 300)]), V2 + 41);
+    assert_eq!(verdict(&v, PM), Verdict::Novel);
 }
 
 #[test]
@@ -218,6 +202,47 @@ fn a_claimant_copying_public_tokens_cannot_silence_voters() {
     }
     u::release_due(&c, V2 + DECIDE_BY_EPOCHS);
     assert_eq!(status(&c, C, w, PM), "void");
+}
+
+/// Revision 3, item 1: tokens reported before v2 were unclaimed at activation; an attacker
+/// filing them first after activation must still not silence the phones that own them.
+#[test]
+fn filing_old_tokens_first_cannot_silence_their_phones() {
+    let (c, _d) = chain();
+    let w = win(V2);
+    let elsewhere = &spread(2)[1];
+    let ta = [("wifi.fp:a1a1a1a1", -50), ("wifi.fp:a2a2a2a2", -55)];
+    let tb = [("wifi.fp:b1b1b1b1", -50), ("wifi.fp:b2b2b2b2", -55)];
+    // The honest phones' tokens are on chain from before v2.
+    score(&c, "h1", &st("h1", 1), elsewhere, w - 40, &m(&ta), V2 - 20);
+    score(&c, "h2", &st("h2", 1), elsewhere, w - 40, &m(&tb), V2 - 20);
+    // Right after activation the attacker files them, then claims with them.
+    let mut all = m(&ta); all.extend(m(&tb));
+    score(&c, "liar", "liar", elsewhere, w - 6, &all, V2);
+    let mut lie = all.clone(); lie.insert(PM.into(), 50);
+    score(&c, "liar", "liar", C, w, &lie, V2 + 1);
+    for (o, t, dw) in [("h1", &ta, 1u64), ("h2", &tb, 2)] {
+        let mut r = m(t); r.insert(PM.into(), 150);
+        let (v, _) = score(&c, o, &st(o, 1), C, w + dw, &r, V2 + 2);
+        assert_eq!(verdict(&v, PM), Verdict::Contradict, "{o} still votes");
+    }
+    u::release_due(&c, V2 + 1 + DECIDE_BY_EPOCHS);
+    assert_eq!(status(&c, C, w, PM), "void");
+    assert!(c.store.state_scan_prefix("v2fpfirst").is_empty());
+}
+
+/// Revision 3, item 4: at most MAX_VOTERS voters per side are considered, in vote order.
+#[test]
+fn voters_per_side_are_capped() {
+    let (c, _d) = chain();
+    let n = MAX_VOTERS as u64 + 6;
+    let owners: Vec<String> = (0..n).map(|i| format!("x{i:03}")).collect();
+    let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 100, &[]).to_json(), "corr": [], "contra": owners });
+    for (i, o) in owners.iter().enumerate() { push_vote(&mut cj, "contra", &rep(o, 1_000 + i as u64, &[])); }
+    u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
+    decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
+    assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(MAX_VOTERS as u64));
 }
 
 #[test]
@@ -392,10 +417,11 @@ fn sybils_outvoting_honest_contradictors_never_strike_them() {
     }
 }
 
+/// Revision 3, item 2: disagreements are recorded per (metric, model), never applied.
 #[test]
-fn calibration_converges_for_two_phone_models() {
+fn calibration_is_recorded_never_applied() {
     let (c, _d) = chain();
-    u::release_due(&c, V2); // fresh start first, then both earn trust
+    u::release_due(&c, V2);
     u::add_trust(&c, "ann", 1);
     u::add_trust(&c, "bob", 1);
     let cells = spread(12);
@@ -403,34 +429,33 @@ fn calibration_converges_for_two_phone_models() {
     for (k, cell) in cells.iter().enumerate() {
         let e = V2 + k as u64 * 40;
         let w = win(e);
-        // Model "moto" reads 15 higher than model "pixel" for the same air (band 10).
         score(&c, "b", "bob", cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), e);
         let (v, _) = score(&c, "a", "ann", cell, w + 1, &m(&[(PM, 65), ("dev.model:moto", 1)]), e);
         seen.push(verdict(&v, PM));
     }
-    assert_eq!(seen[0], Verdict::Contradict, "before learning they disagree");
-    assert!(seen[3..].iter().all(|v| *v == Verdict::Verify), "{seen:?}");
-    let (om, op) = (offset(&c, PM, "moto"), offset(&c, PM, "pixel"));
-    assert!(om > 6_000 && op < -6_000 && (om - op - 15_000).abs() < 1_500, "{om} {op}");
+    assert!(seen.iter().all(|v| *v == Verdict::Contradict), "no offset is applied: {seen:?}");
+    let st = cal_stats(&c, PM, "moto").unwrap();
+    assert!(st["n"].as_u64().unwrap() >= 8 && st["sum_milli"].as_i64().unwrap() == 15_000 * st["n"].as_i64().unwrap());
+    assert!(c.store.state_scan_prefix("v2cal:").is_empty(), "no offsets exist");
 }
 
-/// M5: owners with no trust cannot steer calibration, and updates are capped per day.
+/// Owners with no trust are not even recorded, and recording is capped per model per day.
 #[test]
-fn calibration_cannot_be_steered_by_new_accounts() {
+fn calibration_statistics_are_capped() {
     let (c, _d) = chain();
     for (k, cell) in spread(20).iter().enumerate() {
         let w = win(V2);
         score(&c, &format!("b{k}"), &format!("sy{k}"), cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
         score(&c, &format!("a{k}"), &format!("sz{k}"), cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
     }
-    assert_eq!(offset(&c, PM, "moto"), 0, "trust 0 on both sides: nothing learned");
+    assert!(cal_stats(&c, PM, "moto").is_none(), "trust 0 on both sides: nothing recorded");
     for o in ["p", "q"] { u::add_trust(&c, o, 5); }
     for (k, cell) in spread(40)[20..].iter().enumerate() {
         let w = win(V2);
         score(&c, &format!("pb{k}"), "p", cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
         score(&c, &format!("qa{k}"), "q", cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
     }
-    assert_eq!(u::read_u64(&c, &format!("v2calday:{PM}:moto:{}", V2 / 2_880)), CAL_MAX_PER_DAY, "capped per day");
+    assert_eq!(cal_stats(&c, PM, "moto").unwrap()["n"].as_u64(), Some(CAL_MAX_PER_DAY), "capped per day");
 }
 
 #[test]
