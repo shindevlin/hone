@@ -421,6 +421,15 @@ for col in ("source TEXT", "tier TEXT", "station TEXT"):
         db.execute("ALTER TABLE sightings ADD COLUMN " + col)
     except sqlite3.OperationalError:
         pass  # already there
+# Cross-collector provenance (hone-hub-1123): a sighting is counted once per (account, minute,
+# name, cell), but every collector that handed it in is kept as a via. The sightings row holds
+# the first via; this table holds all of them.
+db.executescript("""
+CREATE TABLE IF NOT EXISTS sighting_vias(sid TEXT, via TEXT, PRIMARY KEY(sid, via));
+CREATE INDEX IF NOT EXISTS sv_sid ON sighting_vias(sid);
+CREATE INDEX IF NOT EXISTS s_dedupe ON sightings(account, window, latin, cell);
+""")
+db.commit()
 if os.environ.get("HONE_SEALS", "1") == "1":
     devices.start_seals()
 
@@ -579,6 +588,18 @@ def add_labels(body):
     return occupancy.add_labels(str(p["account"]), p.get("labels"))
 
 
+def _via_of(p, s):
+    """Which collector a species row came from (hone-hub-1123). Partner apps name themselves in
+    `via` (and `model`); Hone's own rows carry neither and are `hone`."""
+    via = str(s.get("via") or "").strip().lower()
+    if via in ("hone", "birderlands", "fieldwork_scout"):
+        return via
+    model = str(p.get("model") or "").strip().lower()
+    if model in ("birderlands", "fieldwork_scout"):
+        return model
+    return "hone"
+
+
 def add_sighting(body):
     p, pub, verified = verify(body)
     if verified and "home_set" in p:
@@ -594,7 +615,7 @@ def add_sighting(body):
     source = p.get("source") if p.get("source") in ("phone", "station") else "phone"
     tier = p.get("tier") if p.get("tier") in ("A", "B", "C") else None
     station = str(p.get("station", ""))[:16] if re.fullmatch(r"[0-9a-f]{16}", str(p.get("station", ""))) else None
-    rows, extra = [], {}
+    rows, extra, colls = [], {}, {}
     for i, s in enumerate(p["species"][:20]):
         lv = hard.parse(s, LATIN)
         if not lv:
@@ -614,17 +635,36 @@ def add_sighting(body):
             v, hold = hard.HELD_REVIEW, "playback"
         t0 = s.get("t")
         t_first = int(t0) if isinstance(t0, (int, float)) and abs(int(t0) - int(p["window"]) * 900) <= 1800 else None
-        via = s.get("via") if s.get("via") in hard.VIAS else None
+        coll = _via_of(p, s)                       # hone / birderlands / fieldwork_scout
+        via = None if coll == "hone" else coll     # column as on main: NULL for Hone's own rows
+        colls[f"{sid}:{i}"] = coll
         src = s.get("src") if s.get("src") in hard.SRCS else None
         extra[f"{sid}:{i}"] = (level, taxon, t_first, pb or None, 1 if s.get("fp_match") is True else 0,
                                1 if s.get("flock") is True else 0, hold, level, via, src)
         rows.append((f"{sid}:{i}", int(p["window"]), cell, res, name, int(s["conf_q8"]),
                      int(s.get("frames", 1)), str(p.get("model", ""))[:64],
-                     p["account"], pub, int(time.time()), v, 1 if p.get("show_name") else 0, source, tier, station))
+                     p["account"], pub, int(time.time()), v, 1 if p.get("show_name") else 0, source, tier, station,
+                     via))
     first = []
     a5 = h3.cell_to_parent(cell, 5) if res > 5 else cell
     with lock:
+        # Cross-collector dedupe (hone-hub-1123): (account, minute, latin, cell) counts once,
+        # whichever app collected it. Only a *different* collector merges: the first row owns the
+        # sighting and later collectors just add their via. A collector re-sending the same bird
+        # with other evidence still gets its own row. Every via is kept in sighting_vias.
+        insert_rows, insert_vias = [], []
+        deduped = 0
         for r in rows:
+            owner = db.execute(
+                "SELECT sid FROM sightings WHERE account=? AND window=? AND latin=? AND cell=? AND COALESCE(via,'hone') <> ? LIMIT 1",
+                (r[8], r[1], r[4], r[2], colls[r[0]])).fetchone()
+            if owner:
+                db.execute("INSERT OR IGNORE INTO sighting_vias(sid, via) VALUES(?,?)", (owner[0], colls[r[0]]))
+                deduped += 1
+                continue
+            insert_rows.append(r)
+            insert_vias.append((r[0], colls[r[0]]))
+        for r in insert_rows:
             if r[11] not in (1, 4):
                 continue
             prior = db.execute("SELECT cell, res FROM sightings WHERE latin=? AND verified IN (1,4) AND account<>? LIMIT 5000",
@@ -633,19 +673,20 @@ def add_sighting(body):
             if not mine and not any((h3.cell_to_parent(c, 5) if rs > 5 else c) == a5 for c, rs in prior):
                 first.append(r[4])
         db.executemany("INSERT OR IGNORE INTO sightings(sid,window,cell,res,latin,conf_q8,frames,model,account,pub,received,"
-                       "verified,show_name,source,tier,station) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+                       "verified,show_name,source,tier,station,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", insert_rows)
+        db.executemany("INSERT OR IGNORE INTO sighting_vias(sid, via) VALUES(?,?)", insert_vias)
         db.executemany("UPDATE sightings SET level=?, taxon=?, t_first=?, playback_q8=?, fp_match=?, flock=?, hold=?, "
                        "earn_class=?, via=?, src=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
         # Occupancy: phones from v8 send their evidence as listening windows ("occ": 1); older
         # phones and camera stations feed it from sightings (positive evidence only).
         if not p.get("occ"):
-            for r in rows:
+            for r in insert_rows:
                 if extra[r[0]][0] != "species":
                     continue  # occupancy scores species only
                 occupancy.ingest_sighting(r[2], r[4], r[5], r[6], r[1], occupancy.listener_of(r[8]), r[11])
         # A rare report is confirmed (4) when a different person reports the same species
         # in the same res-3 area within 72 h (288 windows). Same signing key or linked seat = same person.
-        for r in rows:
+        for r in insert_rows:
             if r[11] != 3:
                 continue
             c3 = area(r[2])
@@ -657,7 +698,7 @@ def add_sighting(body):
                 db.executemany("UPDATE sightings SET verified=4 WHERE sid=?", [(o[0],) for o in others] + [(r[0],)])
         # Broadcast check: the same taxon at the same minute from many accounts far apart (hone_hard.py).
         held = set()
-        for r in rows:
+        for r in insert_rows:
             t_first = extra[r[0]][2]
             if t_first is None or r[11] not in (1, 3, 4):
                 continue
@@ -668,8 +709,8 @@ def add_sighting(body):
                            [(hard.HELD_REVIEW, x) for x in held])
         db.commit()
     _ledger_sync()   # bookkeeping: the new rows and their verdicts land in the observation ledger now
-    return {"ok": True, "stored": len(rows), "first_in_area": first, "held": len(held),
-            "rows": game.ids_and_status([r[0] for r in rows])}
+    return {"ok": True, "stored": len(insert_rows), "deduped": deduped, "first_in_area": first,
+            "held": len(held), "rows": game.ids_and_status([r[0] for r in insert_rows])}
 
 
 def chain_rows(body):
