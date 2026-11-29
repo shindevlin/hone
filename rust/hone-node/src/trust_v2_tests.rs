@@ -159,8 +159,9 @@ fn a_planted_report_cannot_merge_honest_corroborators_away() {
     let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
         "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 100, &[]).to_json(),
         "corr": ["p", "v1", "v2"], "contra": ["x", "y"] });
-    for (k, r) in [("corr", &v1), ("corr", &v2), ("corr", &p), ("contra", &x), ("contra", &y)] { push_vote(&mut cj, k, r); }
+    let cj = { cj["corr"] = serde_json::json!([]); cj["contra"] = serde_json::json!([]); cj };
     u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
+    for (k, r) in [("corr", &v1), ("corr", &v2), ("corr", &p), ("contra", &x), ("contra", &y)] { assert!(record_vote(&c, &u::claim_key(C, PM, 100), &cj, k, r)); }
     decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
     let after = claim(&c, C, 100, PM);
     assert_eq!((after["status"].as_str(), after["witnesses"]["corr"].as_u64()), (Some("proven"), Some(2)));
@@ -239,19 +240,20 @@ fn voters_per_side_are_capped() {
     let owners: Vec<String> = (0..n).map(|i| format!("x{i:03}")).collect();
     let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
         "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 100, &[]).to_json(), "corr": [], "contra": owners });
-    for (i, o) in owners.iter().enumerate() { push_vote(&mut cj, "contra", &rep(o, 1_000 + i as u64, &[])); }
+    cj["contra"] = serde_json::json!([]);
     u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
+    for (i, o) in owners.iter().enumerate() { record_vote(&c, &u::claim_key(C, PM, 100), &cj, "contra", &rep(o, 1_000 + i as u64, &[])); }
     decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
     assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(70));
 }
 
 fn claim_with(c: &Chain, w0: u64, owner: &str, corr: &[Rep], contra: &[Rep]) {
-    let names = |v: &[Rep]| { let mut n: Vec<String> = v.iter().map(|r| r.owner.clone()).collect(); n.sort(); n };
-    let mut cj = serde_json::json!({ "owner": owner, "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
-        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep(owner, w0, &[]).to_json(), "corr": names(corr), "contra": names(contra) });
-    for r in corr { push_vote(&mut cj, "corr", r); }
-    for r in contra { push_vote(&mut cj, "contra", r); }
+    let cj = serde_json::json!({ "owner": owner, "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep(owner, w0, &[]).to_json() });
     u::set_json(c, &u::claim_key(C, PM, w0), &cj);
+    let ck = u::claim_key(C, PM, w0);
+    for r in corr { record_vote(c, &ck, &cj, "corr", r); }
+    for r in contra { record_vote(c, &ck, &cj, "contra", r); }
     decide(c, &cj, C, PM, w0, V2 + DECIDE_BY_EPOCHS);
 }
 
@@ -309,30 +311,84 @@ fn a_coarse_parent_cell_cannot_swallow_honest_corroborators() {
     assert_eq!(cl["status"].as_str(), Some("proven"), "{cl}");
 }
 
-/// Revision 5: the cost of a full side, MAX_CONSIDERED voters, half a linked ring and half
-/// scattered phones: the decision takes well under 2 s (release build) and counts at most
-/// the independent voters among them.
+/// The cost of full sides: MAX_CONSIDERED voters on each side, half a linked ring and half
+/// scattered phones: the decision takes well under 1 s (release build).
 #[test]
-fn a_full_side_of_voters_decides_quickly() {
+fn full_sides_of_voters_decide_quickly() {
     let (c, _d) = chain();
     let cells = spread(40);
     let ring = ["wifi.fp:9f9f9f9f", "wifi.fp:a0a0a0a0"];
-    let contra: Vec<Rep> = (0..MAX_CONSIDERED + 200).map(|i| {
-        if i % 2 == 0 { Rep { cell: cells[i % 40].clone(), ..rep(&format!("r{i:04}"), 100 + (i as u64 % 5), &ring) } }
-        else { Rep { cell: cells[(i * 7) % 40].clone(), ..rep(&format!("o{i:04}"), 100 + (i as u64 % 13), &[]) } }
-    }).collect();
-    let mut names: Vec<String> = contra.iter().map(|r| r.owner.clone()).collect();
-    names.sort();
+    let mk = |p: &str, i: usize| if i % 2 == 0 { Rep { cell: cells[i % 40].clone(), ..rep(&format!("{p}r{i:04}"), 100 + (i as u64 % 5), &ring) } }
+        else { Rep { cell: cells[(i * 7) % 40].clone(), ..rep(&format!("{p}o{i:04}"), 100 + (i as u64 % 13), &[]) } };
     let cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
-        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 50, &[]).to_json(), "contra": names,
-        "ev": contra.iter().map(|r| serde_json::json!({ "k": "contra", "rep": r.to_json() })).collect::<Vec<_>>() });
-    u::set_json(&c, &u::claim_key(C, PM, 50), &cj);
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 50, &[]).to_json() });
+    let ck = u::claim_key(C, PM, 50);
+    u::set_json(&c, &ck, &cj);
+    for i in 0..MAX_CONSIDERED + 50 { record_vote(&c, &ck, &cj, "corr", &mk("c", i)); record_vote(&c, &ck, &cj, "contra", &mk("x", i)); }
     let t = std::time::Instant::now();
     decide(&c, &cj, C, PM, 50, V2 + DECIDE_BY_EPOCHS);
     let took = t.elapsed();
-    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
-    eprintln!("decide over {} voters took {took:?}", contra.len());
+    eprintln!("decide over 2 x {MAX_CONSIDERED} voters took {took:?}");
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     assert!(claim(&c, C, 50, PM)["witnesses"]["contra"].as_u64().unwrap() >= 2);
+}
+
+/// Revision 7: a vote is three small writes and never rewrites the claim.
+#[test]
+fn a_vote_is_one_small_record() {
+    let (c, _d) = chain();
+    let w = win(V2);
+    score(&c, "h", "honest", C, w, &m(&[(PM, 50)]), V2);
+    let ck = u::claim_key(C, PM, w);
+    let before_claim = c.store.state_get(&ck).unwrap();
+    let keys = |c: &Chain| c.store.state_scan_prefix("").into_iter().map(|(k, _)| k).collect::<std::collections::BTreeSet<_>>();
+    let before = keys(&c);
+    let r = Rep { cell: C.into(), ..rep("v1", w + 1, &[]) };
+    assert!(u::note(&c, C, PM, w, "contra", "v1", V2, Some(&r)));
+    let added: Vec<String> = keys(&c).difference(&before).cloned().collect();
+    assert_eq!(added.len(), 3, "{added:?}");
+    assert!(added.iter().all(|k| k.starts_with("uvote")));
+    assert_eq!(c.store.state_get(&ck).unwrap(), before_claim, "the claim is not rewritten");
+    assert!(!u::note(&c, C, PM, w, "contra", "v1", V2, Some(&r)), "once per owner");
+}
+
+/// Revision 7: the per-release decide budget carries claims over in order, with the same
+/// verdicts as deciding all of them at once.
+#[test]
+fn the_decide_budget_carries_over_with_the_same_verdicts() {
+    let mk_chain = || {
+        let (c, d) = chain();
+        for i in 0..140u64 {
+            let w = 10_000 + i * 10;
+            let ck = u::claim_key(C, PM, w);
+            let cj = serde_json::json!({ "owner": format!("h{i}"), "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
+                "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep(&format!("h{i}"), w, &[]).to_json() });
+            u::set_json(&c, &ck, &cj);
+            let _ = c.store.state_set(&format!("uclaim_due:{:016x}:{C}:{PM}:{w}", V2 + DECIDE_BY_EPOCHS), b"1");
+            let nc = if i % 2 == 0 { 200 } else { 120 };
+            for k in 0..200u64 {
+                // corroborators of even claims are independent; of odd claims, one building
+                let cw = if i % 2 == 0 { w + 1 + k } else { w + 1 };
+                if k < nc { record_vote(&c, &ck, &cj, "corr", &rep(&format!("c{i}_{k}"), cw, &[])); }
+                record_vote(&c, &ck, &cj, "contra", &rep(&format!("x{i}_{k}"), w + 300 + k, &[]));
+            }
+        }
+        (c, d)
+    };
+    let (a, _da) = mk_chain();
+    let (b, _db) = mk_chain();
+    let due = V2 + DECIDE_BY_EPOCHS;
+    let mut releases = 0;
+    while !a.store.state_scan_prefix("uclaim_due:").is_empty() { u::release_due(&a, due + releases); releases += 1; }
+    assert!(releases >= 2, "the budget split the work over {releases} releases");
+    for i in 0..140u64 {
+        let w = 10_000 + i * 10;
+        let cj = u::get_json(&b, &u::claim_key(C, PM, w)).unwrap();
+        decide(&b, &cj, C, PM, w, due);
+        let (sa, sb) = (status(&a, C, w, PM), status(&b, C, w, PM));
+        assert_eq!(sa, sb, "claim {i}");
+        assert_eq!(sa, if i % 2 == 0 { "proven" } else { "void" });
+    }
 }
 
 /// Revision 6: "raisers" carrying the honest corroborators' public tokens raise their
@@ -373,10 +429,14 @@ fn a_side_stops_growing_at_max_considered() {
         u::note(&c, C, PM, w, "contra", &r.owner, V2, Some(&r));
     }
     let cl = claim(&c, C, w, PM);
-    assert_eq!(cl["contra"].as_array().unwrap().len(), MAX_CONSIDERED);
-    assert_eq!(cl["ev"].as_array().unwrap().len(), MAX_CONSIDERED);
-    assert_eq!(cl["ev"][0]["rep"]["fp"].as_array().unwrap().len(), VOTE_FP_MAX);
-    assert!(cl["ev"][0]["rep"].get("model").is_none());
+    let ck = u::claim_key(C, PM, w);
+    assert!(cl.get("contra").is_none() && cl.get("ev").is_none(), "the claim does not grow");
+    assert_eq!(u::read_u64(&c, &format!("uvote_n:{ck}:x")), MAX_CONSIDERED as u64);
+    let recs = c.store.state_scan_prefix(&format!("uvote:{ck}:x:"));
+    assert_eq!(recs.len(), MAX_CONSIDERED);
+    let first: serde_json::Value = serde_json::from_slice(&recs[0].1).unwrap();
+    assert_eq!(first["fp"].as_array().unwrap().len(), VOTE_FP_MAX);
+    assert!(first.get("model").is_none());
 }
 
 /// Revision 4, item 2: a claimant that makes a cell its home no longer silences its residents.
@@ -404,17 +464,13 @@ fn a_claimant_home_cell_does_not_silence_residents() {
 #[test]
 fn votes_cast_before_v2_are_not_pushed_out() {
     let (c, _d) = chain();
-    let cells = spread(74);
-    // v2 voters, all in one fingerprint group (one witness), enough to fill the cap.
+    // v2 voters, all in one fingerprint group (one witness), more than fill the side.
     let fp = ["wifi.fp:f1f1f1f1", "wifi.fp:f2f2f2f2"];
-    let late: Vec<Rep> = cells.iter().enumerate().map(|(i, cell)| Rep { cell: cell.clone(), ..rep(&format!("v{i:02}"), 101 + (i as u64 % 3), &fp) }).collect();
-    let early = ["pre_a", "pre_b", "pre_c"];
-    let mut owners: Vec<String> = early.iter().map(|s| s.to_string()).chain(late.iter().map(|r| r.owner.clone())).collect();
-    owners.sort();
-    let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2 - 100, "status": "pending", "value": 50,
-        "decide_by": V2 + DECIDE_BY_EPOCHS, "contra": owners });
-    for r in &late { push_vote(&mut cj, "contra", r); }
+    let late: Vec<Rep> = (0..300).map(|i| rep(&format!("v{i:03}"), 101 + (i as u64 % 3), &fp)).collect();
+    let cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2 - 100, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "contra": ["pre_a", "pre_b", "pre_c"] });
     u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
+    for r in &late { record_vote(&c, &u::claim_key(C, PM, 100), &cj, "contra", r); }
     decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
     assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(4), "3 votes from before v2 + the v2 group");
 }

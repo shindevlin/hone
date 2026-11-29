@@ -113,12 +113,11 @@ pub(crate) fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: 
     if epoch > db { return false; }
     let mut list: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if list.iter().any(|x| x == by) { return false; }
-    // Trust v2: a side holds at most MAX_CONSIDERED votes (the rest would never be counted).
-    if rep.is_some() && crate::trust_v2::side_full(&c, kind) { return false; }
+    // Trust v2: a vote is its own small record; the claim is not rewritten.
+    if let Some(r) = rep { return crate::trust_v2::record_vote(chain, &ck, &c, kind, r); }
     list.push(by.to_owned());
     list.sort();
     c[kind] = serde_json::json!(list);
-    if let Some(r) = rep { crate::trust_v2::push_vote(&mut c, kind, r); }
     set_json(chain, &ck, &c);
     true
 }
@@ -671,13 +670,22 @@ pub fn release_due(chain: &Chain, epoch: u64) -> usize {
     apply_trust_resets(chain, epoch);
     crate::trust_v2::apply_reset(chain, epoch);
     let mut n = 0;
+    let mut work = 0u64; // trust v2: decide work this release (DECIDE_BUDGET)
     for (k, _) in chain.store.state_scan_prefix("uclaim_due:") {
         let rest = &k["uclaim_due:".len()..];
         let Some(due) = rest.get(..16).and_then(|h| u64::from_str_radix(h, 16).ok()) else { continue };
         if due > epoch { break; }
         let mut parts = rest[17..].splitn(3, ':');
         let (Some(cell), Some(m), Some(w)) = (parts.next(), parts.next(), parts.next()) else { continue };
-        if let Ok(w) = w.parse::<u64>() { decide(chain, cell, m, w, epoch); n += 1; }
+        if let Ok(w) = w.parse::<u64>() {
+            if crate::trust_v2::active(epoch) {
+                // Over budget: this claim and the rest wait for the next release, in order.
+                let cost = crate::trust_v2::decide_cost(chain, &claim_key(cell, m, w));
+                if work > 0 && work + cost > crate::trust_v2::DECIDE_BUDGET { break; }
+                work += cost;
+            }
+            decide(chain, cell, m, w, epoch); n += 1;
+        }
         let _ = chain.store.state_delete(&k);
     }
     release_queues(chain, epoch);
