@@ -16,6 +16,10 @@ use crate::store::Store;
 /// At era-0 (30s epochs): 10 epochs = 5 minutes.
 const UNBONDING_EPOCHS: u64 = 10;
 
+/// Consensus activation for reclaiming a previously claimed runtime job.
+/// The placeholder must be replaced with a coordinated network upgrade epoch.
+pub const RUNTIME_RECLAIM_FROM_EPOCH: u64 = u64::MAX;
+
 /// Recover the signer's address from an external-chain signature.
 /// Currently supports Ethereum personal_sign (EIP-191).
 /// Also used by tx.rs for 2FA signature verification.
@@ -2026,6 +2030,10 @@ impl Chain {
                 match job_upd["status"].as_str() {
                     Some("queued") => {}
                     Some("claimed") => {
+                        anyhow::ensure!(
+                            *epoch >= RUNTIME_RECLAIM_FROM_EPOCH,
+                            "job '{}' is not queued (status: {})", job_id, job_upd["status"]
+                        );
                         let prev_lease_id = job_upd["lease_id"]
                             .as_str()
                             .filter(|s| !s.is_empty())
@@ -6890,7 +6898,22 @@ mod property_tests {
             signed_by: "host-a".into(),
         });
         let err = busy.expect_err("a live lease must not be reclaimable").to_string();
-        assert!(err.contains("leased by host 'host-a' until epoch 16"), "unexpected error: {}", err);
+        assert!(err.contains("is not queued"), "unexpected error: {}", err);
+
+        // An expired lease is still rejected immediately before activation, with
+        // no changes to either the job or the original lease.
+        let original_job = job_state(&chain, "job-1");
+        let original_lease = lease_state(&chain, "lease-a1");
+        let before = chain.apply_entry(&LedgerEntry::RuntimeClaim {
+            lease_id: "lease-before".into(), runtime_id: "rt-1".into(),
+            job_id: "job-1".into(), host_id: "host-a".into(),
+            expires_epoch: u64::MAX, epoch: RUNTIME_RECLAIM_FROM_EPOCH - 1,
+            signed_by: "host-a".into(),
+        });
+        assert!(before.expect_err("reclaim before activation").to_string().contains("is not queued"));
+        assert_eq!(job_state(&chain, "job-1"), original_job);
+        assert_eq!(lease_state(&chain, "lease-a1"), original_lease);
+        assert!(chain.store.state_get("runtime_lease:lease-before").is_none());
 
         // At the expiry epoch the holder may renew the lease by re-claiming.
         chain.apply_entry(&LedgerEntry::RuntimeClaim {
@@ -6899,7 +6922,7 @@ mod property_tests {
             job_id: "job-1".into(),
             host_id: "host-a".into(),
             expires_epoch: 40,
-            epoch: 16,
+            epoch: RUNTIME_RECLAIM_FROM_EPOCH,
             signed_by: "host-a".into(),
         }).expect("renew at expiry");
 
@@ -6911,7 +6934,7 @@ mod property_tests {
         assert_eq!(job["previous_lease_id"].as_str(), Some("lease-a1"));
         let old = lease_state(&chain, "lease-a1");
         assert_eq!(old["status"].as_str(), Some("expired"));
-        assert_eq!(old["expired_epoch"].as_u64(), Some(16));
+        assert_eq!(old["expired_epoch"].as_u64(), Some(RUNTIME_RECLAIM_FROM_EPOCH));
         assert_eq!(old["superseded_by_lease"].as_str(), Some("lease-a2"));
 
         // A completed job is never claimable again, expired lease or not.
@@ -6922,7 +6945,7 @@ mod property_tests {
             host_id: "host-a".into(),
             output_commitment: "out-done".into(),
             runtime_sha: None,
-            epoch: 20,
+            epoch: RUNTIME_RECLAIM_FROM_EPOCH,
             signed_by: "host-a".into(),
         }).expect("attest");
         let after = chain.apply_entry(&LedgerEntry::RuntimeClaim {
@@ -6959,7 +6982,7 @@ mod property_tests {
             job_id: "job-1".into(),
             host_id: "host-b".into(),
             expires_epoch: 46,
-            epoch: 20,
+            epoch: RUNTIME_RECLAIM_FROM_EPOCH,
             signed_by: "host-b".into(),
         }).expect("host-b reclaims the expired lease");
 

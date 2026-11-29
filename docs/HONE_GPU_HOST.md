@@ -24,16 +24,16 @@ enqueue examples. This page records the two protocol decisions and the evidence.
 
 ## Decisions
 
-1. **A lease that expires is claimable again.** Before this change a job moved
+1. **Expired leases can be reclaimed after activation.** Before this change a job moved
    `queued -> claimed` and never moved back: a host that died, or that waited
    past its lease in the GPU line, stranded the job forever, because the node
-   refused every other claim. `RuntimeClaim` now also accepts a job whose lease
+   refused every other claim. At `RUNTIME_RECLAIM_FROM_EPOCH`, `RuntimeClaim` accepts a job whose lease
    is expired, marks the old lease `expired` (with `superseded_by_lease`), and
    bumps the job's `reclaim_count`. Expiry is judged against the entry's epoch,
    never wall-clock, so every node reaches the same verdict for the same entry.
    A live lease is still refused, and a completed job is never claimable.
-   The host renews its own lease by re-claiming before expiry, so a long wait in
-   the line does not look like an abandoned job.
+   The activation epoch is currently `u64::MAX` pending a coordinated upgrade;
+   existing rules apply before it. Safe live renewal is not implemented.
 
 2. **"No turn" is not success.** `gpu_lease.py run` exits 0 in three different
    situations: the command ran and succeeded, no turn came within `--max-wait`,

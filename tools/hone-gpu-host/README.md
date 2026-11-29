@@ -3,6 +3,8 @@
 > **Incomplete:** Do not deploy as a working service. Live lease renewal and
 > older-node market discovery need correction and a real end-to-end GPU job
 > remains unverified. Submission acceptance alone is not chain confirmation.
+> Expired-lease reclaim is disabled until the coordinated chain activation
+> epoch is set; before then an expired claimed job remains claimed.
 
 Claims HONE runtime jobs of class `gpu/*` on beastly and runs them on the 3090,
 through the line every GPU user already goes through
@@ -21,9 +23,8 @@ and nothing claimed. This is the thing that claims.
     1. yield check      gpu_lease.py waiting --than <prio>
       |                 -> someone more urgent waiting? wait, claim nothing
     2. claim            RuntimeClaim  (lease = now + 120 epochs)
-      |                 -> the node refuses a live lease; an EXPIRED lease can be
-      |                    re-claimed, which is how a dead or stalled host's job
-      |                    is recovered instead of stranded
+      |                 -> after activation, an expired lease can be reclaimed;
+      |                    until then, previously claimed jobs cannot be reclaimed
     3. lease            gpu_lease.py run hone-gpu-host --prio <60 + age> -- \
       |                    python -m hone_gpu_host.run_job --job <dir>
     4. run              comfy_workflow | llama_batch | render_command
@@ -34,10 +35,9 @@ and nothing claimed. This is the thing that claims.
       |
     completed (node)    fee share to the host account, the rest to the recycle fund
 
-The on-chain lease is renewed by re-claiming the same job before it runs out, so
-a long wait in the GPU line does not make the job look abandoned. If another
-host takes the job over after expiry, this host stops believing it owns it and
-does not attest (`attest_skipped`, `lease_lost` in the log).
+On-chain lease renewal is not yet safely implemented. The host skips attestation
+when ownership is unconfirmed or close to expiry (`attest_skipped`, `lease_lost`
+in the log).
 
 ## Install on beastly
 
