@@ -93,9 +93,14 @@ pub const CAL_MAX_PAIRS: u64 = 256;
 /// A model name: 1..=MODEL_MAX_LEN of [a-z0-9_.]; anything else counts as no model.
 pub const MODEL_MAX_LEN: usize = 24;
 /// Voters (one per owner) stored and considered per side of one claim, in cast order.
-// ponytail: the crowd-out ceiling is now MAX_CONSIDERED funded owners voting first on one
-// claim; raise it (O(n^2) links per side at seal) if that becomes affordable.
-pub const MAX_CONSIDERED: usize = 1024;
+// ponytail: the crowd-out ceiling is now 256 funded owners voting first on one claim; raise
+// MAX_CONSIDERED (O(n^2) links per side at seal) if that becomes affordable.
+pub const MAX_CONSIDERED: usize = 256;
+/// Decide work per release, in voters considered (both sides of every claim decided, plus 1
+/// per claim). Claims beyond it wait for the next release, in due order (due epoch, then
+/// claim key); a claim takes no votes after its decide-by epoch, so waiting never changes
+/// its verdict (only when it is settled and paid).
+pub const DECIDE_BUDGET: u64 = 50_000;
 /// Wi-Fi tokens kept per stored vote (sorted, first ones): bounds a claim's size.
 pub const VOTE_FP_MAX: usize = 8;
 /// Passes of the dominated-voter prune (an optimisation only: any prune is safe).
@@ -603,31 +608,45 @@ pub fn cal_stats(chain: &Chain, m: &str, model: &str) -> Option<Value> { get_jso
 // ── verdict ──────────────────────────────────────────────────────────────────────
 
 /// Votes of one kind in the order they were cast: the votes cast before v2 first (a bare
-/// owner each; they carry no v2 record, in owner order), then the v2 records (`ev`) in vote
-/// order.
-fn votes(c: &Value, kind: &str) -> Vec<Rep> {
-    let owners: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    let evs: Vec<Rep> = c["ev"].as_array().into_iter().flatten().filter(|e| e["k"] == kind).filter_map(|e| Rep::from_json(&e["rep"])).collect();
-    let mut out: Vec<Rep> = owners.iter().filter(|o| !evs.iter().any(|r| &r.owner == *o)).map(|o| Rep::bare(o)).collect();
-    for r in evs {
-        if owners.contains(&r.owner) && !out.iter().any(|x| x.owner == r.owner) { out.push(r); }
+/// owner each, from the claim's list, in owner order), then the v2 records in seq order.
+fn votes(chain: &Chain, ck: &str, c: &Value, kind: &str) -> Vec<Rep> {
+    let mut out: Vec<Rep> = c[kind].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(Rep::bare).collect();
+    for (_, v) in chain.store.state_scan_prefix(&format!("uvote:{ck}:{}:", side(kind))) {
+        let Some(r) = serde_json::from_slice::<Value>(&v).ok().as_ref().and_then(Rep::from_json) else { continue };
+        if !out.iter().any(|x| x.owner == r.owner) { out.push(r); }
     }
     out
 }
 
-/// Is this side of a claim full? (v2 stops storing votes past MAX_CONSIDERED.)
-pub fn side_full(c: &Value, kind: &str) -> bool { c[kind].as_array().is_some_and(|a| a.len() >= MAX_CONSIDERED) }
+fn side(kind: &str) -> &'static str { if kind == "corr" { "c" } else { "x" } }
+fn pre_v2_votes(c: &Value, kind: &str) -> usize { c[kind].as_array().map_or(0, |a| a.len()) }
 
-/// Add a voter's record to a claim (usefulness::note, once the vote is recorded): only what
-/// linking needs (seat, owner, cell, window, home and the first VOTE_FP_MAX sorted tokens).
-pub fn push_vote(c: &mut Value, kind: &str, rep: &Rep) {
+/// Record a v2 vote on claim `ck` (usefulness::note, after its checks): three small keys
+/// (the record `uvote:<ck>:<c|x>:<seq>`, the owner index and the side's counter); the claim
+/// itself is not rewritten. The record keeps only what linking needs (seat, owner, cell,
+/// window, home and the first VOTE_FP_MAX sorted tokens). False if this owner already voted
+/// on this side, or the side holds MAX_CONSIDERED votes (counting votes from before v2).
+pub fn record_vote(chain: &Chain, ck: &str, c: &Value, kind: &str, rep: &Rep) -> bool {
+    let s = side(kind);
+    let ok = format!("uvote_o:{ck}:{s}:{}", rep.owner);
+    if chain.store.state_get(&ok).is_some() { return false; }
+    let nk = format!("uvote_n:{ck}:{s}");
+    let n = read_u64(chain, &nk);
+    if pre_v2_votes(c, kind) as u64 + n >= MAX_CONSIDERED as u64 { return false; }
     let fp: Vec<&String> = rep.fp.iter().take(VOTE_FP_MAX).collect();
     let mut v = json!({ "seat": rep.seat, "owner": rep.owner, "cell": rep.cell, "window": rep.window, "fp": fp });
     if !rep.home.is_empty() { v["home"] = json!(rep.home); }
-    match c["ev"].as_array_mut() {
-        Some(ev) => ev.push(json!({ "k": kind, "rep": v })),
-        None => c["ev"] = json!([{ "k": kind, "rep": v }]),
-    }
+    set_json(chain, &format!("uvote:{ck}:{s}:{n:08x}"), &v);
+    put(chain, &ok, n);
+    put(chain, &nk, n + 1);
+    true
+}
+
+/// The decide work of a claim, for DECIDE_BUDGET: 1 plus its votes (each side at most
+/// MAX_CONSIDERED), read from counters only.
+pub fn decide_cost(chain: &Chain, ck: &str) -> u64 {
+    let c = get_json(chain, ck).unwrap_or(Value::Null);
+    1 + ["corr", "contra"].iter().map(|k| (pre_v2_votes(&c, k) as u64 + read_u64(chain, &format!("uvote_n:{ck}:{}", side(k)))).min(MAX_CONSIDERED as u64)).sum::<u64>()
 }
 
 /// The single verdict of a pending decide-by claim from v2: void only when at least
@@ -636,7 +655,8 @@ pub fn push_vote(c: &mut Value, kind: &str, rep: &Rep) {
 pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64) {
     let owner = c["owner"].as_str().unwrap_or("").to_owned();
     let claimant = Rep::from_json(&c["crep"]).unwrap_or_else(|| Rep::bare(&owner)).as_claimant();
-    let (corr_all, contra_all) = (votes(c, "corr"), votes(c, "contra"));
+    let ck = claim_key(cell, m, w);
+    let (corr_all, contra_all) = (votes(chain, &ck, c, "corr"), votes(chain, &ck, c, "contra"));
     // An owner on both sides says nothing.
     let both: BTreeSet<&str> = corr_all.iter().map(|r| r.owner.as_str())
         .filter(|o| contra_all.iter().any(|r| r.owner == *o)).collect();
@@ -649,7 +669,6 @@ pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64)
     let (corr_w, contra_w) = (corr_set.len(), contra_set.len());
     let proven = contra_w < MIN_CONTRA_WITNESSES || corr_w >= contra_w;
     if proven && corr_w > 0 { u::add_trust(chain, &owner, corr_w as i64); }
-    let ck = claim_key(cell, m, w);
     if let Some(mut cj) = get_json(chain, &ck) {
         cj["witnesses"] = json!({ "corr": corr_w, "contra": contra_w });
         if proven && contra_w > 0 { cj["disputed"] = json!(true); }
