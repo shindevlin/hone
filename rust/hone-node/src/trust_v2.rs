@@ -17,10 +17,11 @@
 //!    report carries a single token). A claimant is linked to a voter only by owner or the
 //!    same place in the same window: home and fingerprint links apply only between voters
 //!    (tokens are public and can be copied, and anyone can make a cell their home). Each
-//!    side of a vote keeps one representative per owner and per (place, window) in cast
-//!    order, caps them at `MAX_VOTERS`, and counts the largest set of mutually unlinked
-//!    ones, so links never chain through a third party, a planted report can never merge
-//!    honest witnesses, and cheap duplicates cannot fill the cap. A claim is voided only by >= 2 contradicting
+//!    side of a vote keeps one vote per owner, considers the first `MAX_CONSIDERED` in cast
+//!    order, keeps the `MAX_VOTERS` least linked of them (sybil rings are linked among
+//!    themselves; a lone honest phone is not), and counts the largest set of mutually
+//!    unlinked ones: links never chain through a third party, a planted report can never
+//!    merge honest witnesses, and cheap linked duplicates cannot fill the cap. A claim is voided only by >= 2 contradicting
 //!    witnesses that outnumber the corroborating ones (with the claimant: 3 independent
 //!    witnesses). Votes linked to the claimant never count. A void costs no trust.
 //!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
@@ -91,8 +92,11 @@ pub const CAL_MAX_PER_DAY: u64 = 8;
 pub const CAL_MAX_PAIRS: u64 = 256;
 /// A model name: 1..=MODEL_MAX_LEN of [a-z0-9_.]; anything else counts as no model.
 pub const MODEL_MAX_LEN: usize = 24;
-/// Representatives considered per side of one claim (one per owner and per place-window, in
-/// cast order): bounds the work at seal however many funded accounts vote.
+/// Voters (one per owner) considered per side of one claim, in cast order.
+// ponytail: the crowd-out ceiling is now MAX_CONSIDERED funded owners voting first on one
+// claim; raise it (O(n^2) links per side at seal) if that becomes affordable.
+pub const MAX_CONSIDERED: usize = 1024;
+/// Of those, the least linked ones counted per side (largest-unlinked-set search).
 pub const MAX_VOTERS: usize = 64;
 /// Work budget of the independent-set search (then the best set found so far counts).
 const MIS_BUDGET: u64 = 20_000;
@@ -583,17 +587,25 @@ fn votes(c: &Value, kind: &str) -> Vec<Rep> {
     out
 }
 
-/// One representative per owner and per (place, window) — a cell and the cells containing it
-/// or contained in it are one place, as in `linked` — keeping the first in cast order, then at
-/// most MAX_VOTERS of them.
+/// The voters of one side that are counted: the first MAX_CONSIDERED (already one per owner,
+/// in cast order), then the MAX_VOTERS with the fewest links to the others on that side
+/// (ties: earlier cast). Nobody is dropped for voting later, and a coarse cell and the cells
+/// inside it never knock each other out: only how linked a voter is matters.
 fn representatives(v: Vec<Rep>) -> Vec<Rep> {
-    let mut out: Vec<Rep> = Vec::new();
-    for r in v {
-        if out.len() >= MAX_VOTERS { break; }
-        let dup = out.iter().any(|x| x.owner == r.owner || (x.window == r.window && same_place(&x.cell, &r.cell)));
-        if !dup { out.push(r); }
+    let v: Vec<Rep> = v.into_iter().take(MAX_CONSIDERED).collect();
+    let n = v.len();
+    if n <= MAX_VOTERS { return v; }
+    let mut deg = vec![0usize; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            if linked(&v[i], &v[j]) { deg[i] += 1; deg[j] += 1; }
+        }
     }
-    out
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_by_key(|&i| (deg[i], i));
+    idx.truncate(MAX_VOTERS);
+    idx.sort();
+    idx.into_iter().map(|i| v[i].clone()).collect()
 }
 
 /// Add a voter's record to a claim (usefulness::note, once the vote is recorded).

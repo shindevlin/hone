@@ -276,6 +276,64 @@ fn duplicates_voting_first_cannot_fill_the_cap() {
     assert_eq!((cl["status"].as_str(), cl["witnesses"]["corr"].as_u64()), (Some("proven"), Some(4)));
 }
 
+/// Revision 5: fingerprint-linked sybils contradicting first from C at w-2, w-1, w+1 and w+2
+/// used to take the (place, window) slots of the honest contradictors there.
+#[test]
+fn planted_voters_cannot_take_honest_contradictors_slots() {
+    let (c, _d) = chain();
+    let fp = ["wifi.fp:5b5b5b5b", "wifi.fp:6c6c6c6c"];
+    let mut contra: Vec<Rep> = [98u64, 99, 101, 102].iter().enumerate().map(|(i, w)| rep(&format!("s{i}"), *w, &fp)).collect();
+    contra.extend([rep("h1", 101, &[]), rep("h2", 102, &[])]);
+    claim_with(&c, 100, "liar", &[], &contra);
+    let cl = claim(&c, C, 100, PM);
+    assert_eq!(cl["status"].as_str(), Some("void"), "{cl}");
+    assert!(cl["witnesses"]["contra"].as_u64().unwrap() >= 2);
+}
+
+/// Revision 5: sybils corroborating first from C's res-7 parent used to swallow the honest
+/// corroborators inside it; two sybil contradictors then voided the honest claim.
+#[test]
+fn a_coarse_parent_cell_cannot_swallow_honest_corroborators() {
+    let (c, _d) = chain();
+    let parent = {
+        let x = h3o::CellIndex::try_from(u64::from_str_radix(C, 16).unwrap()).unwrap();
+        format!("{:x}", u64::from(x.parent(h3o::Resolution::Seven).unwrap()))
+    };
+    let fp = ["wifi.fp:7d7d7d7d", "wifi.fp:8e8e8e8e"];
+    let mut corr: Vec<Rep> = [98u64, 99, 101, 102].iter().enumerate()
+        .map(|(i, w)| Rep { cell: parent.clone(), ..rep(&format!("p{i}"), *w, &fp) }).collect();
+    corr.extend([rep("g1", 101, &[]), rep("g2", 102, &[])]);
+    let contra = vec![rep("x", 103, &[]), rep("y", 104, &[])];
+    claim_with(&c, 100, "honest", &corr, &contra);
+    let cl = claim(&c, C, 100, PM);
+    assert_eq!(cl["status"].as_str(), Some("proven"), "{cl}");
+}
+
+/// Revision 5: the cost of a full side, MAX_CONSIDERED voters, half a linked ring and half
+/// scattered phones: the decision takes well under 2 s (release build) and counts at most
+/// MAX_VOTERS representatives.
+#[test]
+fn a_full_side_of_voters_decides_quickly() {
+    let (c, _d) = chain();
+    let cells = spread(40);
+    let ring = ["wifi.fp:9f9f9f9f", "wifi.fp:a0a0a0a0"];
+    let contra: Vec<Rep> = (0..MAX_CONSIDERED + 200).map(|i| {
+        if i % 2 == 0 { Rep { cell: cells[i % 40].clone(), ..rep(&format!("r{i:04}"), 100 + (i as u64 % 5), &ring) } }
+        else { Rep { cell: cells[(i * 7) % 40].clone(), ..rep(&format!("o{i:04}"), 100 + (i as u64 % 13), &[]) } }
+    }).collect();
+    let mut names: Vec<String> = contra.iter().map(|r| r.owner.clone()).collect();
+    names.sort();
+    let cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 50, &[]).to_json(), "contra": names,
+        "ev": contra.iter().map(|r| serde_json::json!({ "k": "contra", "rep": r.to_json() })).collect::<Vec<_>>() });
+    u::set_json(&c, &u::claim_key(C, PM, 50), &cj);
+    let t = std::time::Instant::now();
+    decide(&c, &cj, C, PM, 50, V2 + DECIDE_BY_EPOCHS);
+    let took = t.elapsed();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert!(claim(&c, C, 50, PM)["witnesses"]["contra"].as_u64().unwrap() <= MAX_VOTERS as u64);
+}
+
 /// Revision 4, item 2: a claimant that makes a cell its home no longer silences its residents.
 #[test]
 fn a_claimant_home_cell_does_not_silence_residents() {
