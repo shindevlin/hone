@@ -17,11 +17,11 @@
 //!    report carries a single token). A claimant is linked to a voter only by owner or the
 //!    same place in the same window: home and fingerprint links apply only between voters
 //!    (tokens are public and can be copied, and anyone can make a cell their home). Each
-//!    side of a vote keeps one vote per owner, considers the first `MAX_CONSIDERED` in cast
-//!    order, keeps the `MAX_VOTERS` least linked of them (sybil rings are linked among
-//!    themselves; a lone honest phone is not), and counts the largest set of mutually
-//!    unlinked ones: links never chain through a third party, a planted report can never
-//!    merge honest witnesses, and cheap linked duplicates cannot fill the cap. A claim is voided only by >= 2 contradicting
+//!    side of a vote keeps one vote per owner (at most `MAX_CONSIDERED`, in cast order) and
+//!    counts the largest set of mutually unlinked ones, after dropping dominated voters
+//!    (which never lowers that count): links never chain through a third party, a planted
+//!    report can never merge honest witnesses, and nothing an attacker adds can push an
+//!    honest voter out of the count. A claim is voided only by >= 2 contradicting
 //!    witnesses that outnumber the corroborating ones (with the claimant: 3 independent
 //!    witnesses). Votes linked to the claimant never count. A void costs no trust.
 //!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
@@ -92,12 +92,14 @@ pub const CAL_MAX_PER_DAY: u64 = 8;
 pub const CAL_MAX_PAIRS: u64 = 256;
 /// A model name: 1..=MODEL_MAX_LEN of [a-z0-9_.]; anything else counts as no model.
 pub const MODEL_MAX_LEN: usize = 24;
-/// Voters (one per owner) considered per side of one claim, in cast order.
+/// Voters (one per owner) stored and considered per side of one claim, in cast order.
 // ponytail: the crowd-out ceiling is now MAX_CONSIDERED funded owners voting first on one
 // claim; raise it (O(n^2) links per side at seal) if that becomes affordable.
 pub const MAX_CONSIDERED: usize = 1024;
-/// Of those, the least linked ones counted per side (largest-unlinked-set search).
-pub const MAX_VOTERS: usize = 64;
+/// Wi-Fi tokens kept per stored vote (sorted, first ones): bounds a claim's size.
+pub const VOTE_FP_MAX: usize = 8;
+/// Passes of the dominated-voter prune (an optimisation only: any prune is safe).
+const PRUNE_PASSES: usize = 8;
 /// Work budget of the independent-set search (then the best set found so far counts).
 const MIS_BUDGET: u64 = 20_000;
 const DAY_EPOCHS: u64 = 2_880;
@@ -209,8 +211,14 @@ pub fn linked(a: &Rep, b: &Rep) -> bool {
 }
 
 /// The largest set of mutually unlinked reports (indexes, ascending): links never chain
-/// through a third report, and adding a report never shrinks it. Exact within MIS_BUDGET
-/// search steps (then the largest set found so far).
+/// through a third report, and adding a report never shrinks it.
+///
+/// First, dominated voters are dropped: v goes when another remaining voter u has a closed
+/// neighbourhood N[u] (u and its links) inside N[v] (on a tie the later cast goes). Any
+/// largest unlinked set holding v can hold u instead, so this never lowers the count; it
+/// collapses linked groups (sybil rings, one building) to one voter each. Then an exact
+/// search over everything that remains; its MIS_BUDGET steps only matter for adversarial
+/// dense graphs (then the largest set found so far counts).
 fn independent(reps: &[&Rep]) -> Vec<usize> {
     let n = reps.len();
     let wn = n.div_ceil(64);
@@ -222,6 +230,26 @@ fn independent(reps: &[&Rep]) -> Vec<usize> {
     }
     let mut cand = vec![0u64; wn];
     for i in 0..n { cand[i / 64] |= 1 << (i % 64); }
+    let has = |set: &[u64], i: usize| set[i / 64] & (1 << (i % 64)) != 0;
+    for _ in 0..PRUNE_PASSES {
+        let mut changed = false;
+        for v in 0..n {
+            if !has(&cand, v) { continue; }
+            // N[x] within the remaining voters: links & cand, plus x itself.
+            let closed = |x: usize, cand: &[u64]| -> Vec<u64> {
+                let mut c: Vec<u64> = adj[x].iter().zip(cand).map(|(a, c)| a & c).collect();
+                c[x / 64] |= 1 << (x % 64);
+                c
+            };
+            let nv = closed(v, &cand);
+            let dominated = (0..n).filter(|&u| u != v && has(&nv, u)).any(|u| {
+                let nu = closed(u, &cand);
+                nu.iter().zip(&nv).all(|(a, b)| a & !b == 0) && (nu != nv || u < v)
+            });
+            if dominated { cand[v / 64] &= !(1u64 << (v % 64)); changed = true; }
+        }
+        if !changed { break; }
+    }
     struct S<'a> { adj: &'a [Vec<u64>], best: Vec<usize>, cur: Vec<usize>, budget: u64 }
     fn ones(v: &[u64]) -> usize { v.iter().map(|w| w.count_ones() as usize).sum() }
     fn members(v: &[u64]) -> Vec<usize> {
@@ -587,32 +615,19 @@ fn votes(c: &Value, kind: &str) -> Vec<Rep> {
     out
 }
 
-/// The voters of one side that are counted: the first MAX_CONSIDERED (already one per owner,
-/// in cast order), then the MAX_VOTERS with the fewest links to the others on that side
-/// (ties: earlier cast). Nobody is dropped for voting later, and a coarse cell and the cells
-/// inside it never knock each other out: only how linked a voter is matters.
-fn representatives(v: Vec<Rep>) -> Vec<Rep> {
-    let v: Vec<Rep> = v.into_iter().take(MAX_CONSIDERED).collect();
-    let n = v.len();
-    if n <= MAX_VOTERS { return v; }
-    let mut deg = vec![0usize; n];
-    for i in 0..n {
-        for j in i + 1..n {
-            if linked(&v[i], &v[j]) { deg[i] += 1; deg[j] += 1; }
-        }
-    }
-    let mut idx: Vec<usize> = (0..n).collect();
-    idx.sort_by_key(|&i| (deg[i], i));
-    idx.truncate(MAX_VOTERS);
-    idx.sort();
-    idx.into_iter().map(|i| v[i].clone()).collect()
-}
+/// Is this side of a claim full? (v2 stops storing votes past MAX_CONSIDERED.)
+pub fn side_full(c: &Value, kind: &str) -> bool { c[kind].as_array().is_some_and(|a| a.len() >= MAX_CONSIDERED) }
 
-/// Add a voter's record to a claim (usefulness::note, once the vote is recorded).
+/// Add a voter's record to a claim (usefulness::note, once the vote is recorded): only what
+/// linking needs (seat, owner, cell, window, home and the first VOTE_FP_MAX sorted tokens).
 pub fn push_vote(c: &mut Value, kind: &str, rep: &Rep) {
-    let mut ev: Vec<Value> = c["ev"].as_array().cloned().unwrap_or_default();
-    ev.push(json!({ "k": kind, "rep": rep.to_json() }));
-    c["ev"] = json!(ev);
+    let fp: Vec<&String> = rep.fp.iter().take(VOTE_FP_MAX).collect();
+    let mut v = json!({ "seat": rep.seat, "owner": rep.owner, "cell": rep.cell, "window": rep.window, "fp": fp });
+    if !rep.home.is_empty() { v["home"] = json!(rep.home); }
+    match c["ev"].as_array_mut() {
+        Some(ev) => ev.push(json!({ "k": kind, "rep": v })),
+        None => c["ev"] = json!([{ "k": kind, "rep": v }]),
+    }
 }
 
 /// The single verdict of a pending decide-by claim from v2: void only when at least
@@ -626,7 +641,7 @@ pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64)
     let both: BTreeSet<&str> = corr_all.iter().map(|r| r.owner.as_str())
         .filter(|o| contra_all.iter().any(|r| r.owner == *o)).collect();
     let keep = |v: &[Rep]| -> Vec<Rep> {
-        representatives(v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).cloned().collect())
+        v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).take(MAX_CONSIDERED).cloned().collect()
     };
     let (corr, contra) = (keep(&corr_all), keep(&contra_all));
     let corr_set = independent(&corr.iter().collect::<Vec<_>>());
