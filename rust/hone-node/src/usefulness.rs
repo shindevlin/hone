@@ -54,6 +54,10 @@ pub const MAX_TRUST_LOSS_PER_DAY: i64 = 10;
 const DAY_EPOCHS: u64 = 2_880;
 /// One-time reset at the fix: trust lost only to honest disagreement (Josh approved, 26 Nov 2026).
 pub const TRUST_RESETS: &[&str] = &["josh"];
+/// Second one-time reset (Josh, 28 Nov 2026: "every other user should go back to zero as well"):
+/// from this epoch every owner's trust is set to 0 once, recorded under utrust_reset_all:<owner>.
+pub const TRUST_RESET_ALL_FROM_EPOCH: u64 = 432_000;
+pub fn trust_reset_all_epoch() -> u64 { if cfg!(test) { 380_000 } else { TRUST_RESET_ALL_FROM_EPOCH } }
 /// Release cap: proven points paid out per owner per epoch; the rest waits in the owner's
 /// queue for later epochs, so a bulk backlog pays the same total as a spread one.
 pub const RELEASE_CAP_PER_EPOCH: u64 = 1_000;
@@ -285,6 +289,20 @@ fn apply_trust_resets(chain: &Chain, epoch: u64) {
             "reason": "trust lost only to honest disagreement between two owners' phones in one home (Josh, 26 Nov 2026)" }));
         let _ = chain.store.state_set(&format!("utrust:{o}"), b"0");
         let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+    }
+    if epoch >= trust_reset_all_epoch() && chain.store.state_get("utrust_reset_all_done").is_none() {
+        let mut n = 0u64;
+        for (k, v) in chain.store.state_scan_prefix("utrust:") {
+            let o = k["utrust:".len()..].to_owned();
+            let from: i64 = String::from_utf8(v).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+            if from == 0 { continue; }
+            set_json(chain, &format!("utrust_reset_all:{o}"), &serde_json::json!({ "from": from, "to": 0, "epoch": epoch,
+                "reason": "one-time reset of every owner's trust to 0 (Josh, 28 Nov 2026)" }));
+            let _ = chain.store.state_set(&k, b"0");
+            let _ = chain.store.state_delete(&format!("utrust_rec:{o}"));
+            n += 1;
+        }
+        set_json(chain, "utrust_reset_all_done", &serde_json::json!({ "epoch": epoch, "owners": n }));
     }
 }
 
@@ -564,6 +582,8 @@ pub fn owner_view(chain: &Chain, owner: &str) -> serde_json::Value {
         "trust": trust(chain, &owner), "counts": counts, "claims": claims,
         "trust_fix_from_epoch": trust_fix_epoch(),
         "trust_reset": get_json(chain, &format!("utrust_reset:{owner}")),
+        "trust_reset_all": get_json(chain, &format!("utrust_reset_all:{owner}")),
+        "trust_reset_all_from_epoch": trust_reset_all_epoch(),
         "claim_window_epochs": CLAIM_WINDOW_EPOCHS, "release_cap_per_epoch": RELEASE_CAP_PER_EPOCH })
 }
 
@@ -1168,6 +1188,25 @@ mod tests {
         add_trust(&c, "josh", -3);
         release_due(&c, TF + 1);
         assert_eq!(trust(&c, "josh"), -3, "runs once");
+    }
+
+    #[test]
+    fn trust_reset_all_sets_every_owner_to_zero_once() {
+        let (c, _d) = chain();
+        let ra = trust_reset_all_epoch();
+        add_trust(&c, "ann", 5);
+        add_trust(&c, "bob", -7);
+        add_trust(&c, "josh", -3);
+        release_due(&c, ra - 1);
+        assert_eq!((trust(&c, "ann"), trust(&c, "bob")), (5, -7));
+        release_due(&c, ra);
+        assert_eq!((trust(&c, "ann"), trust(&c, "bob"), trust(&c, "josh")), (0, 0, 0));
+        let r = get_json(&c, "utrust_reset_all:bob").unwrap();
+        assert_eq!((r["from"].as_i64(), r["to"].as_i64(), r["epoch"].as_u64()), (Some(-7), Some(0), Some(ra)));
+        assert_eq!(get_json(&c, "utrust_reset_all:ann").unwrap()["from"].as_i64(), Some(5));
+        add_trust(&c, "bob", -2);
+        release_due(&c, ra + 1);
+        assert_eq!(trust(&c, "bob"), -2, "runs once");
     }
 
     #[test]
