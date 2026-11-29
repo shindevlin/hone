@@ -14,11 +14,11 @@
 //!    the same owner (any window); the same place in the same window (the same cell, or one
 //!    cell containing the other); or, within `LINK_WINDOWS` windows, the same established
 //!    home cell or overlapping Wi-Fi fingerprints (>= 2 shared `wifi.fp:*` tokens, or 1 when a
-//!    report carries a single token). A claimant is linked to a voter by fingerprint only
-//!    through tokens the claimant's owner reported first on chain, so copying honest phones'
-//!    public tokens cannot silence them. Each side of a vote counts as the largest set of
-//!    mutually unlinked reports, so links never chain through a third party and a planted
-//!    report can never merge honest witnesses. A claim is voided only by >= 2 contradicting
+//!    report carries a single token). A claimant is never linked to a voter by fingerprint
+//!    (tokens are public on chain and can be copied or filed first): only by owner, place in
+//!    the same window, or established home cell. Each side of a vote counts as the largest
+//!    set of mutually unlinked reports among its first `MAX_VOTERS` voters, so links never
+//!    chain through a third party and a planted report can never merge honest witnesses. A claim is voided only by >= 2 contradicting
 //!    witnesses that outnumber the corroborating ones (with the claimant: 3 independent
 //!    witnesses). Votes linked to the claimant never count. A void costs no trust.
 //!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
@@ -30,9 +30,11 @@
 //!    while `AUTO_STRIKES` is false. The strike machinery (3 in 30 days block one seat,
 //!    expiry, owner appeal, founder ruling, records kept) is in place for when it turns on.
 //!    Invalid signatures never reach this module and never count against the seat they name.
-//! 3. **Calibration.** Comparisons between independent witnesses with trust > 0 on different
-//!    phone models (`dev.model:<token>`) teach per (metric, model) offsets in milli-units,
-//!    capped per day and at 3 bands, applied before every comparison.
+//! 3. **Calibration, recorded only.** Comparisons between independent witnesses with trust > 0
+//!    on different phone models (`dev.model:<token>`) are recorded as per (metric, model)
+//!    disagreement statistics, capped per day. No offset is applied in consensus (offset 0
+//!    everywhere) until reference anchors exist (reference stations / HONE Max, a later
+//!    order): the model is self-declared and trust is cheap, so learned offsets can be steered.
 //! 4. **Fresh start.** At the first release at or after the epoch, every owner's trust goes to
 //!    0, recorded under `utrust_reset_v2:<owner>` (earlier reset records are never touched).
 use crate::chain::Chain;
@@ -44,17 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// PLACEHOLDER: the Hone head sets the activation epoch at review (>= 48 h after deploy).
 /// Until then nothing here runs and the trust-fix rules apply unchanged.
 pub const TRUST_V2_FROM_EPOCH: u64 = u64::MAX;
-pub fn v2_epoch() -> u64 {
-    #[cfg(test)]
-    { return if TEST_V2_OFF.with(|c| c.get()) { u64::MAX } else { 400_000 }; }
-    #[allow(unreachable_code)]
-    TRUST_V2_FROM_EPOCH
-}
-#[cfg(test)]
-thread_local! {
-    /// Tests: switch every v2 path off (to compare state with and without the v2 code).
-    pub static TEST_V2_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+pub fn v2_epoch() -> u64 { if cfg!(test) { 400_000 } else { TRUST_V2_FROM_EPOCH } }
 pub fn active(epoch: u64) -> bool { epoch >= v2_epoch() }
 
 /// Strikes are written automatically only once summaries carry a signed per-device sequence
@@ -89,12 +81,13 @@ pub const COLLUDE_SHARE_PCT: u64 = 90;
 pub const SPOOF_MIN_FAR_TOKENS: usize = 3;
 pub const FP_KNOWN_OWNERS: u64 = 2;
 pub const SPOOF_RINGS: i32 = 2;
-/// Calibration: each comparison within `CAL_MAX_BANDS` bands moves each model's offset by
-/// 1/`CAL_STEP_DIV` of the residual; offsets stay within that many bands; at most
-/// `CAL_MAX_PER_DAY` updates per (metric, model) per day.
-const CAL_STEP_DIV: i64 = 8;
+/// Calibration statistics: comparisons within `CAL_MAX_BANDS` bands are recorded, at most
+/// `CAL_MAX_PER_DAY` per (metric, model) per day. Never applied (see `same`).
 const CAL_MAX_BANDS: i64 = 3;
 pub const CAL_MAX_PER_DAY: u64 = 8;
+/// Voters considered per side of one claim, in vote order (then owner, for votes cast before
+/// v2): bounds the work at seal however many funded accounts vote.
+pub const MAX_VOTERS: usize = 64;
 /// Work budget of the independent-set search (then the best set found so far counts).
 const MIS_BUDGET: u64 = 20_000;
 const DAY_EPOCHS: u64 = 2_880;
@@ -103,9 +96,6 @@ fn h(s: &str) -> String { hex::encode(Sha256::digest(s.as_bytes())) }
 /// Fixed-length key part for a seat or location id.
 fn sk(s: &str) -> String { h(s)[..24].to_owned() }
 fn put<T: ToString>(chain: &Chain, k: &str, v: T) { let _ = chain.store.state_set(k, v.to_string().as_bytes()); }
-fn get_i64(chain: &Chain, k: &str) -> i64 {
-    chain.store.state_get(k).and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.parse().ok()).unwrap_or(0)
-}
 fn bump(chain: &Chain, k: &str) -> u64 { let n = read_u64(chain, k) + 1; put(chain, k, n); n }
 
 fn h3c(cell: &str) -> Option<h3o::CellIndex> { u64::from_str_radix(cell, 16).ok().and_then(|v| h3o::CellIndex::try_from(v).ok()) }
@@ -123,6 +113,21 @@ fn content_key(sensor_id: &str, owner: &str, batch_hash: &str, cell: &str, windo
 pub fn replayed(chain: &Chain, sensor_id: &str, owner: &str, batch_hash: &str, cell: &str, window: u64, metrics: &BTreeMap<String, i64>) -> bool {
     chain.store.state_get(&content_key(sensor_id, owner, batch_hash, cell, window, metrics)).is_some()
 }
+/// A re-dated summary first applied before v2 (which wrote no `v2once` key): every scored
+/// metric is already a duplicate for this owner, cell and window (`usum_o`, owner-scoped:
+/// sensor ids are chosen by clients), and no v2 report of this seat and sensor exists for
+/// the cell and window. Treated as a no-op, so nothing from before v2
+/// can produce a flag. (A summary with no scored metric is not covered: it pays nothing.)
+pub fn pre_v2_replay(chain: &Chain, sensor_id: &str, seat: &str, cell: &str, window: u64, metrics: &BTreeMap<String, i64>, epoch: u64) -> bool {
+    let scored: Vec<&String> = metrics.keys().filter(|m| u::scored_metric_at(m, epoch)).collect();
+    !scored.is_empty()
+        && chain.store.state_get(&eq_key(seat, sensor_id, cell, window)).is_none()
+        && scored.iter().all(|m| chain.store.state_get(&format!("usum_o:{}:{cell}:{window}:{m}", u::owner_of(seat))).is_some())
+}
+fn eq_key(seat: &str, sensor_id: &str, cell: &str, window: u64) -> String {
+    format!("v2eq:{}:{}:{cell}:{window}", sk(seat), &h(sensor_id)[..16])
+}
+
 /// Mark the signed content applied. False if it was already (a re-dated replay: a no-op).
 pub fn once(chain: &Chain, sensor_id: &str, owner: &str, batch_hash: &str, cell: &str, window: u64, metrics: &BTreeMap<String, i64>) -> bool {
     let k = content_key(sensor_id, owner, batch_hash, cell, window, metrics);
@@ -142,8 +147,6 @@ pub struct Rep {
     pub window: u64,
     pub home: String,
     pub fp: BTreeSet<String>,
-    /// The tokens of `fp` whose first reporter on chain is this report's owner.
-    pub fpf: BTreeSet<String>,
     pub model: String,
 }
 
@@ -155,20 +158,20 @@ impl Rep {
     /// A vote or claim recorded before v2: only its owner is known.
     pub fn bare(owner: &str) -> Rep {
         Rep { seat: owner.to_owned(), owner: owner.to_owned(), cell: String::new(), window: 0,
-              home: String::new(), fp: BTreeSet::new(), fpf: BTreeSet::new(), model: String::new() }
+              home: String::new(), fp: BTreeSet::new(), model: String::new() }
     }
     fn is_bare(&self) -> bool { self.cell.is_empty() }
-    /// As a claimant: fingerprint links only through tokens its owner introduced.
-    pub fn as_claimant(&self) -> Rep { Rep { fp: self.fpf.clone(), ..self.clone() } }
+    /// As a claimant: never linked by fingerprint (owner, place, home only).
+    pub fn as_claimant(&self) -> Rep { Rep { fp: BTreeSet::new(), ..self.clone() } }
     pub fn to_json(&self) -> Value {
         json!({ "seat": self.seat, "owner": self.owner, "cell": self.cell, "window": self.window,
-                "home": self.home, "fp": self.fp, "fpf": self.fpf, "model": self.model })
+                "home": self.home, "fp": self.fp, "model": self.model })
     }
     pub fn from_json(v: &Value) -> Option<Rep> {
         let s = |k: &str| v[k].as_str().unwrap_or("").to_owned();
         Some(Rep { seat: v["seat"].as_str()?.to_owned(), owner: v["owner"].as_str()?.to_owned(),
             cell: s("cell"), window: v["window"].as_u64().unwrap_or(0), home: s("home"),
-            fp: str_set(&v["fp"]), fpf: str_set(&v["fpf"]), model: s("model") })
+            fp: str_set(&v["fp"]), model: s("model") })
     }
 }
 
@@ -269,17 +272,6 @@ pub fn home_of(chain: &Chain, seat: &str) -> String {
     get_json(chain, &format!("v2home:{}", sk(seat)))
         .filter(|b| b["n"].as_u64().unwrap_or(0) >= HOME_MIN_DAYS)
         .and_then(|b| b["cell"].as_str().map(str::to_owned)).unwrap_or_default()
-}
-
-/// The tokens of `fp` first reported on chain by `owner` (recording first reporters).
-fn first_tokens(chain: &Chain, owner: &str, fp: &BTreeSet<String>) -> BTreeSet<String> {
-    fp.iter().filter(|t| {
-        let k = format!("v2fpfirst:{t}");
-        match chain.store.state_get(&k) {
-            None => { put(chain, &k, owner); true }
-            Some(b) => b == owner.as_bytes(),
-        }
-    }).cloned().collect()
 }
 
 fn note_fp(chain: &Chain, owner: &str, cell: &str, fp: &BTreeSet<String>) {
@@ -450,14 +442,14 @@ pub fn begin(chain: &Chain, sensor_id: &str, seat: &str, cell: &str, window: u64
     if blocked(chain, seat, epoch) { return Begin::Struck; }
     let fp: BTreeSet<String> = metrics.keys().filter(|k| k.starts_with("wifi.fp:")).cloned().collect();
     let rep = Rep { seat: seat.to_owned(), owner: owner.clone(), cell: cell.to_owned(), window,
-                    home: home_of(chain, seat), fpf: first_tokens(chain, &owner, &fp), fp: fp.clone(), model: model_of(metrics) };
+                    home: home_of(chain, seat), fp: fp.clone(), model: model_of(metrics) };
     let mut kinds: Vec<&str> = Vec::new();
     let mut ev = serde_json::Map::new();
 
     // Equivocation: the same seat and sensor signed two different values for the same
     // (cell, window, metric), beyond the noise band. (Honest phones do this today: one
     // summary per raw row, several rows per window.)
-    let eqk = format!("v2eq:{}:{}:{cell}:{window}", sk(seat), &h(sensor_id)[..16]);
+    let eqk = eq_key(seat, sensor_id, cell, window);
     match get_json(chain, &eqk) {
         None => set_json(chain, &eqk, &json!({ "m": metrics, "epoch": epoch })),
         Some(first) => {
@@ -533,50 +525,47 @@ pub fn coverage_credit(chain: &Chain, owner: &str) { bump(chain, &format!("v2cov
 
 // ── calibration ──────────────────────────────────────────────────────────────────
 
-fn cal_key(m: &str, model: &str) -> String { format!("v2cal:{m}:{model}") }
-pub fn offset(chain: &Chain, m: &str, model: &str) -> i64 { get_i64(chain, &cal_key(m, model)) }
-
-/// (v on model vm) - (ev on model em) in milli-units after each model's offset; offsets
-/// apply only between two different known models.
-fn residual(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str) -> i64 {
-    let (ov, oe) = if vm.is_empty() || em.is_empty() || vm == em { (0, 0) } else { (offset(chain, m, vm), offset(chain, m, em)) };
-    v.saturating_mul(1000).saturating_sub(ov).saturating_sub(ev.saturating_mul(1000).saturating_sub(oe))
+/// Calibrated "the same value within `band`". Offset 0 everywhere: learned offsets apply
+/// only once reference anchors exist (reference stations / HONE Max, a later order).
+pub fn same(_chain: &Chain, _m: &str, v: i64, _vm: &str, ev: i64, _em: &str, band: i64) -> bool {
+    v.abs_diff(ev) <= band.unsigned_abs()
 }
 
-/// Calibrated "the same value within `band`".
-pub fn same(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64) -> bool {
-    residual(chain, m, v, vm, ev, em).unsigned_abs() <= band.unsigned_abs().saturating_mul(1000)
-}
-
-/// Learn from one comparison between two independent witnesses (different owners, both with
-/// trust > 0: the caller checks) on different models: if close enough to be one reality, each
-/// offset takes 1/CAL_STEP_DIV of the residual, at most CAL_MAX_PER_DAY times per model a day.
+/// Record one disagreement between two independent witnesses (different owners, both with
+/// trust > 0: the caller checks) on different self-declared models, per (metric, model):
+/// count and sum of the difference in milli-units (each within CAL_MAX_BANDS bands), at most
+/// CAL_MAX_PER_DAY per model a day. Statistics only, never applied.
 #[allow(clippy::too_many_arguments)]
-pub fn learn(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64, epoch: u64) {
+pub fn record_disagreement(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64, epoch: u64) {
     if vm.is_empty() || em.is_empty() || vm == em { return; }
     let lim = CAL_MAX_BANDS * band.clamp(1, 1_000_000) * 1000;
-    let r = residual(chain, m, v, vm, ev, em);
+    let r = v.saturating_sub(ev).saturating_mul(1000);
     if r.unsigned_abs() > lim.unsigned_abs() { return; }
-    let step = r / CAL_STEP_DIV;
-    if step == 0 { return; }
     let day = epoch / DAY_EPOCHS;
     let dk = |model: &str| format!("v2calday:{m}:{model}:{day}");
     if read_u64(chain, &dk(vm)) >= CAL_MAX_PER_DAY || read_u64(chain, &dk(em)) >= CAL_MAX_PER_DAY { return; }
-    bump(chain, &dk(vm));
-    bump(chain, &dk(em));
-    put(chain, &cal_key(m, vm), (offset(chain, m, vm) + step).clamp(-lim, lim));
-    put(chain, &cal_key(m, em), (offset(chain, m, em) - step).clamp(-lim, lim));
+    for (model, d) in [(vm, r), (em, -r)] {
+        bump(chain, &dk(model));
+        let k = format!("v2calstat:{m}:{model}");
+        let st = get_json(chain, &k).unwrap_or(json!({ "n": 0, "sum_milli": 0 }));
+        set_json(chain, &k, &json!({ "n": st["n"].as_u64().unwrap_or(0) + 1,
+            "sum_milli": st["sum_milli"].as_i64().unwrap_or(0).saturating_add(d) }));
+    }
 }
+pub fn cal_stats(chain: &Chain, m: &str, model: &str) -> Option<Value> { get_json(chain, &format!("v2calstat:{m}:{model}")) }
 
 // ── verdict ──────────────────────────────────────────────────────────────────────
 
-/// Votes of one kind: the v2 record of each voter (`ev`), or a bare owner for votes cast
-/// before v2. In the order of the claim's (sorted) owner list.
+/// Votes of one kind: the v2 record of each voter (`ev`) in vote order, then a bare owner
+/// (in owner order) for each vote cast before v2.
 fn votes(c: &Value, kind: &str) -> Vec<Rep> {
-    let evs: Vec<Rep> = c["ev"].as_array().map(|a| a.iter().filter(|e| e["k"] == kind)
-        .filter_map(|e| Rep::from_json(&e["rep"])).collect()).unwrap_or_default();
     let owners: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    owners.into_iter().map(|o| evs.iter().find(|r| r.owner == o).cloned().unwrap_or_else(|| Rep::bare(&o))).collect()
+    let mut out: Vec<Rep> = Vec::new();
+    for r in c["ev"].as_array().into_iter().flatten().filter(|e| e["k"] == kind).filter_map(|e| Rep::from_json(&e["rep"])) {
+        if owners.contains(&r.owner) && !out.iter().any(|x| x.owner == r.owner) { out.push(r); }
+    }
+    for o in owners { if !out.iter().any(|x| x.owner == o) { out.push(Rep::bare(&o)); } }
+    out
 }
 
 /// Add a voter's record to a claim (usefulness::note, once the vote is recorded).
@@ -596,7 +585,9 @@ pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64)
     // An owner on both sides says nothing.
     let both: BTreeSet<&str> = corr_all.iter().map(|r| r.owner.as_str())
         .filter(|o| contra_all.iter().any(|r| r.owner == *o)).collect();
-    let keep = |v: &[Rep]| -> Vec<Rep> { v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).cloned().collect() };
+    let keep = |v: &[Rep]| -> Vec<Rep> {
+        v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).take(MAX_VOTERS).cloned().collect()
+    };
     let (corr, contra) = (keep(&corr_all), keep(&contra_all));
     let corr_set = independent(&corr.iter().collect::<Vec<_>>());
     let contra_set = independent(&contra.iter().collect::<Vec<_>>());

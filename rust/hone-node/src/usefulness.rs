@@ -444,6 +444,8 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
     // and votes nothing. Before v2 `rep` is None and every path below is unchanged.
     let rep = if crate::trust_v2::active(epoch) {
         let none = |v: Verdict| (metrics.keys().filter(|m| scored_metric_at(m, epoch)).map(|m| (m.clone(), v.clone())).collect(), 0);
+        // A re-dated summary from before v2: a no-op, before any v2 check.
+        if crate::trust_v2::pre_v2_replay(chain, sensor_id, seat, cell, window, metrics, epoch) { return none(Verdict::Duplicate); }
         match crate::trust_v2::begin(chain, sensor_id, seat, cell, window, metrics, epoch) {
             crate::trust_v2::Begin::Struck => return none(Verdict::Struck),
             crate::trust_v2::Begin::Withheld => return none(Verdict::Withheld),
@@ -485,9 +487,9 @@ pub fn score(chain: &Chain, sensor_id: &str, owner: &str, cell: &str, window: u6
                         else {
                             let b = band_at(m, ev, epoch);
                             let s = crate::trust_v2::same(chain, m, v, &r.model, ev, &e.model, b);
-                            // Calibration learns only between owners who both have trust > 0.
+                            // Calibration statistics (never applied), only between owners who both have trust > 0.
                             if trust(chain, &owner) > 0 && trust(chain, eo) > 0 {
-                                crate::trust_v2::learn(chain, m, v, &r.model, ev, &e.model, b, epoch);
+                                crate::trust_v2::record_disagreement(chain, m, v, &r.model, ev, &e.model, b, epoch);
                             }
                             if s { Verdict::Verify } else { Verdict::Contradict }
                         }

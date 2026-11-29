@@ -45,6 +45,8 @@ mod mem_profile;
 mod usefulness;
 mod trust_v2;
 #[cfg(test)]
+mod trust_golden;
+#[cfg(test)]
 mod trust_v2_tests;
 #[cfg(test)]
 mod trust_v2_sim;
