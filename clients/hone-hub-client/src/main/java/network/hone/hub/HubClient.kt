@@ -29,7 +29,13 @@ sealed class SubmitResult {
     data class Refused(val code: Int, val response: String) : SubmitResult()
 }
 
-/** Calls are synchronous: invoke on an I/O thread. No key or raw coordinates are stored here. */
+/**
+ * The partner's bridge to Hone (hone-hub-1123). When Hone is installed it is primary: rows are
+ * handed to Hone's `.hub` provider (`.heard` kept as an alias) and Hone uploads them under the
+ * player's Hone account. When Hone is absent, rows are signed with the partner's own bound seat
+ * key and posted straight to the Hone network. Calls are synchronous: invoke on an I/O thread.
+ * No key or raw coordinates are stored here.
+ */
 class HubClient(private val context: Context, private val partner: String) {
     init { require(partner == "birderlands" || partner == "fieldwork_scout") }
 
@@ -55,7 +61,6 @@ class HubClient(private val context: Context, private val partner: String) {
         require(row.id.isNotBlank() && row.id.length <= 60 && row.timeMs > 0 && row.name.isNotBlank())
         require(row.cell.isNotBlank() && row.confidence in 0..100 && row.source in setOf("active", "passive", "photo"))
         require(row.level in setOf("species", "genus", "group"))
-        if (partner != "birderlands") return SubmitResult.Retry("Fieldwork Scout support is not enabled on the provider and indexer")
         if (honeInstalled()) {
             val a = authority() ?: return SubmitResult.Retry("Hone provider unavailable")
             val values = ContentValues().apply {
@@ -83,6 +88,67 @@ class HubClient(private val context: Context, private val partner: String) {
             .appendQueryParameter("since", sinceMs.toString()).build(), null, null, null, null)
     }
 
+    /** Hone's finds read: columns t, name, conf, cell. Null when Hone is not present or not readable. */
+    fun readFinds(sinceMs: Long): Cursor? = readBirds(sinceMs)
+
+    /** Which sensors Hone is running: columns account, sound, listening, sensors, gps, ble. */
+    fun readStatus(): Cursor? {
+        val a = authority() ?: return null
+        return query(Uri.parse("content://$a/read/status"))
+    }
+
+    /** Hone's account on this phone: columns account, handle, referrer. */
+    fun readAccount(): Cursor? {
+        val a = authority() ?: return null
+        return query(Uri.parse("content://$a/account"))
+    }
+
+    private fun query(uri: Uri): Cursor? =
+        context.contentResolver.query(uri, null, null, null, null)
+
+    /**
+     * The sensor endpoint (https://honemesh.net/api/devices/status): report that this device's
+     * sensors are alive and where it is at a coarse cell, signed by the bound seat key. [device]
+     * is the 16-hex device id (the seat pubkey prefix). [cell7] is an optional H3 cell at res <= 7.
+     */
+    fun submitStatus(account: String, signer: SeatSigner, device: String, cell7: String?): SubmitResult {
+        require(account.isNotBlank() && signer.publicKeyHex.matches(Regex("[0-9a-f]{64}")))
+        require(device.matches(Regex("[0-9a-f]{16}")))
+        val ts = System.currentTimeMillis() / 1000
+        val payload = JSONObject().put("kind", "device_status").put("account", account)
+            .put("device", device).put("seat_pub", signer.publicKeyHex).put("ts", ts)
+            .apply { cell7?.let { put("cell7", it) } }.toString()
+        return post("https://honemesh.net/api/devices/status", payload, signer) { it.optBoolean("ok") }
+    }
+
+    /** Shared seat-signed POST. [accept] decides, from the JSON reply, whether the row was taken. */
+    private fun post(url: String, payload: String, signer: SeatSigner, accept: (JSONObject) -> Boolean): SubmitResult {
+        val signature = signer.sign(payload.toByteArray(Charsets.UTF_8))
+        require(signature.size == 64) { "Ed25519 signature must be 64 bytes" }
+        val envelope = JSONObject().put("payload", payload).put("key", "seat").put("pub", signer.publicKeyHex)
+            .put("sig", signature.joinToString("") { "%02x".format(it.toInt() and 255) }).toString()
+        return try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"; conn.connectTimeout = 10_000; conn.readTimeout = 20_000
+                conn.instanceFollowRedirects = false; conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText().take(4096) } ?: ""
+                when {
+                    code in 200..299 -> {
+                        val reply = runCatching { JSONObject(body) }.getOrNull()
+                        if (reply != null && accept(reply)) SubmitResult.Taken(body)
+                        else SubmitResult.Refused(code, "Indexer did not accept the row")
+                    }
+                    code == 429 || code >= 500 || code in 300..399 -> SubmitResult.Retry("HTTP $code")
+                    else -> SubmitResult.Refused(code, body)
+                }
+            } finally { conn.disconnect() }
+        } catch (_: java.io.IOException) { SubmitResult.Retry("Network unavailable") }
+    }
+
     private fun postBird(row: BirdRow, account: String, signer: SeatSigner): SubmitResult {
         require(account.isNotBlank())
         require(signer.publicKeyHex.matches(Regex("[0-9a-f]{64}")))
@@ -94,29 +160,10 @@ class HubClient(private val context: Context, private val partner: String) {
         val payload = JSONObject().put("v", 1).put("sid", sid).put("window", row.timeMs / 900_000)
             .put("cell", row.cell).put("model", partner).put("source", "phone")
             .put("species", JSONArray().put(species)).put("account", account).put("show_name", false).toString()
-        val signature = signer.sign(payload.toByteArray(Charsets.UTF_8))
-        require(signature.size == 64) { "Ed25519 signature must be 64 bytes" }
-        val envelope = JSONObject().put("payload", payload).put("key", "seat").put("pub", signer.publicKeyHex)
-            .put("sig", signature.joinToString("") { "%02x".format(it.toInt() and 255) }).toString()
-        return try {
-            val conn = URL("https://honemesh.net/api/birds/sightings").openConnection() as HttpURLConnection
-            try {
-                conn.requestMethod = "POST"; conn.connectTimeout = 10_000; conn.readTimeout = 20_000
-                conn.instanceFollowRedirects = false; conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText().take(4096) } ?: ""
-                when {
-                    code in 200..299 -> {
-                        val reply = runCatching { JSONObject(body) }.getOrNull()
-                        if (reply?.optBoolean("ok") == true && reply.optInt("stored", 0) > 0) SubmitResult.Taken(body)
-                        else SubmitResult.Refused(code, "Indexer did not accept a row")
-                    }
-                    code == 429 || code >= 500 || code in 300..399 -> SubmitResult.Retry("HTTP $code")
-                    else -> SubmitResult.Refused(code, body)
-                }
-            } finally { conn.disconnect() }
-        } catch (_: java.io.IOException) { SubmitResult.Retry("Network unavailable") }
+        // stored: a new sighting row; deduped: merged into an existing (account, minute, name,
+        // cell) row and its via recorded. Either way the network took the row.
+        return post("https://honemesh.net/api/birds/sightings", payload, signer) {
+            it.optBoolean("ok") && (it.optInt("stored", 0) > 0 || it.optInt("deduped", 0) > 0)
+        }
     }
 }
