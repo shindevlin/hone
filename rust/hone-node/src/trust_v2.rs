@@ -642,6 +642,12 @@ pub fn record_vote(chain: &Chain, ck: &str, c: &Value, kind: &str, rep: &Rep) ->
     true
 }
 
+/// The epoch of the latest release run from v2 (the late-vote watermark, see usefulness::note).
+pub fn last_release(chain: &Chain) -> Option<u64> {
+    chain.store.state_get("v2release").and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.parse().ok())
+}
+pub fn set_last_release(chain: &Chain, epoch: u64) { put(chain, "v2release", epoch); }
+
 /// The decide work of a claim, for DECIDE_BUDGET: 1 plus its votes (each side at most
 /// MAX_CONSIDERED), read from counters only.
 pub fn decide_cost(chain: &Chain, ck: &str) -> u64 {

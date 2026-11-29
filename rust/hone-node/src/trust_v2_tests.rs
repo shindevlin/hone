@@ -353,7 +353,8 @@ fn a_vote_is_one_small_record() {
 }
 
 /// Revision 7: the per-release decide budget carries claims over in order, with the same
-/// verdicts as deciding all of them at once.
+/// verdicts as deciding all of them at once. Votes dated at decide-by but applied after the
+/// decide-by release (enough to flip every even claim) are ignored on time and carried over.
 #[test]
 fn the_decide_budget_carries_over_with_the_same_verdicts() {
     let mk_chain = || {
@@ -378,13 +379,30 @@ fn the_decide_budget_carries_over_with_the_same_verdicts() {
     let (a, _da) = mk_chain();
     let (b, _db) = mk_chain();
     let due = V2 + DECIDE_BY_EPOCHS;
-    let mut releases = 0;
+    // Late contradictors, dated at decide-by: they would void every even claim if counted.
+    let late = |c: &Chain| -> usize {
+        let mut taken = 0;
+        for i in (0..140u64).step_by(2) {
+            let w = 10_000 + i * 10;
+            for k in 0..56u64 {
+                let r = rep(&format!("late{i}_{k}"), w + 700 + k, &[]);
+                taken += u::note(c, C, PM, w, "contra", &r.owner, due, Some(&r)) as usize;
+            }
+        }
+        taken
+    };
+    u::release_due(&a, due);
+    let carried = a.store.state_scan_prefix("uclaim_due:").len();
+    assert!(carried > 0, "some claims were carried over");
+    assert_eq!(late(&a), 0, "late votes refused, on time and carried over");
+    let mut releases = 1;
     while !a.store.state_scan_prefix("uclaim_due:").is_empty() { u::release_due(&a, due + releases); releases += 1; }
     assert!(releases >= 2, "the budget split the work over {releases} releases");
     for i in 0..140u64 {
         let w = 10_000 + i * 10;
         let cj = u::get_json(&b, &u::claim_key(C, PM, w)).unwrap();
         decide(&b, &cj, C, PM, w, due);
+        if i == 139 { assert_eq!(late(&b), 0, "settled claims take no votes either"); }
         let (sa, sb) = (status(&a, C, w, PM), status(&b, C, w, PM));
         assert_eq!(sa, sb, "claim {i}");
         assert_eq!(sa, if i % 2 == 0 { "proven" } else { "void" });

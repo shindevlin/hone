@@ -111,6 +111,11 @@ pub(crate) fn note(chain: &Chain, ccell: &str, m: &str, w: u64, kind: &str, by: 
     if c["status"] != "pending" { return false; }
     let Some(db) = c["decide_by"].as_u64() else { return false };
     if epoch > db { return false; }
+    // Trust v2: once the release at the claim's decide-by epoch has run (whether or not the
+    // budget let it decide this claim), the claim takes no more votes. An entry dated up to
+    // decide-by but applied after that release is refused for an on-time claim (already
+    // settled) and, by this rule, for a carried-over one too: both see the same votes.
+    if crate::trust_v2::active(epoch) && crate::trust_v2::last_release(chain).is_some_and(|r| r >= db) { return false; }
     let mut list: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if list.iter().any(|x| x == by) { return false; }
     // Trust v2: a vote is its own small record; the claim is not rewritten.
@@ -670,23 +675,33 @@ pub fn release_due(chain: &Chain, epoch: u64) -> usize {
     apply_trust_resets(chain, epoch);
     crate::trust_v2::apply_reset(chain, epoch);
     let mut n = 0;
+    let v2 = crate::trust_v2::active(epoch);
+    if v2 { crate::trust_v2::set_last_release(chain, epoch); }
     let mut work = 0u64; // trust v2: decide work this release (DECIDE_BUDGET)
-    for (k, _) in chain.store.state_scan_prefix("uclaim_due:") {
+    // One due key: false to stop (not due yet, or the v2 budget is spent).
+    let mut step = |k: &str| -> bool {
         let rest = &k["uclaim_due:".len()..];
-        let Some(due) = rest.get(..16).and_then(|h| u64::from_str_radix(h, 16).ok()) else { continue };
-        if due > epoch { break; }
+        let Some(due) = rest.get(..16).and_then(|h| u64::from_str_radix(h, 16).ok()) else { return true };
+        if due > epoch { return false; }
         let mut parts = rest[17..].splitn(3, ':');
-        let (Some(cell), Some(m), Some(w)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let (Some(cell), Some(m), Some(w)) = (parts.next(), parts.next(), parts.next()) else { return true };
         if let Ok(w) = w.parse::<u64>() {
-            if crate::trust_v2::active(epoch) {
+            if v2 {
                 // Over budget: this claim and the rest wait for the next release, in order.
                 let cost = crate::trust_v2::decide_cost(chain, &claim_key(cell, m, w));
-                if work > 0 && work + cost > crate::trust_v2::DECIDE_BUDGET { break; }
+                if work > 0 && work + cost > crate::trust_v2::DECIDE_BUDGET { return false; }
                 work += cost;
             }
             decide(chain, cell, m, w, epoch); n += 1;
         }
-        let _ = chain.store.state_delete(&k);
+        let _ = chain.store.state_delete(k);
+        true
+    };
+    if v2 {
+        // Trust v2: stream the due keys and stop as soon as the budget is spent.
+        for (k, _) in chain.store.state_iter_prefix("uclaim_due:") { if !step(&k) { break; } }
+    } else {
+        for (k, _) in chain.store.state_scan_prefix("uclaim_due:") { if !step(&k) { break; } }
     }
     release_queues(chain, epoch);
     n

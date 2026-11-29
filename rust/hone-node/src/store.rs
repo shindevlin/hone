@@ -470,6 +470,16 @@ impl Store {
         out
     }
 
+    /// `state_scan_prefix` as a stream: keys in order, read as the caller goes, so a caller
+    /// that stops early never loads the rest.
+    pub fn state_iter_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (String, Vec<u8>)> + 'a {
+        let iter = self.db.cf_handle(CF_META)
+            .map(|cf| self.db.iterator_cf(&cf, IteratorMode::From(prefix.as_bytes(), Direction::Forward)));
+        iter.into_iter().flatten().map_while(|item| item.ok())
+            .take_while(move |(k, _)| k.starts_with(prefix.as_bytes()))
+            .filter_map(|(k, v)| std::str::from_utf8(&k).ok().map(|s| (s.to_owned(), v.to_vec())))
+    }
+
     pub fn state_scan_prefix(&self, prefix: &str) -> Vec<(String, Vec<u8>)> {
         let Some(cf) = self.db.cf_handle(CF_META) else { return vec![] };
         let iter = self.db.iterator_cf(
