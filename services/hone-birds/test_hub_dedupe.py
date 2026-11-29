@@ -71,4 +71,17 @@ sighting("a5", [{"name": "Turdus grayi", "conf_q8": 200}], sid="x2")
 n = B.db.execute("SELECT COUNT(*) FROM sightings WHERE latin='Turdus grayi' AND account IN ('a4','a5')").fetchone()[0]
 check("different accounts each count", n == 2)
 
+# 5. A row stored before the via column existed (via NULL, i.e. Hone's own app) still owns the
+#    sighting: a partner row the same minute+cell merges onto it instead of counting twice.
+B.db.execute("INSERT OR REPLACE INTO sightings(sid,window,cell,res,latin,conf_q8,frames,model,account,pub,"
+             "received,verified,show_name,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             ("legacy:0", now_w, cell, 9, "Turdus grayi", 200, 1, "", "a6", "pub-a6", int(time.time()), 1, 0, "phone"))
+B.db.commit()
+r6 = sighting("a6", [{"name": "Turdus grayi", "conf_q8": 200, "via": "birderlands"}], sid="b6")
+n = B.db.execute("SELECT COUNT(*) FROM sightings WHERE account='a6' AND latin='Turdus grayi' AND cell=?",
+                 (cell,)).fetchone()[0]
+check("partner row merges onto a pre-via Hone row", n == 1 and r6["deduped"] == 1)
+vias = [r[0] for r in B.db.execute("SELECT via FROM sighting_vias WHERE sid='legacy:0'").fetchall()]
+check("merge onto a pre-via row keeps the partner via", vias == ["birderlands"])
+
 print(f"all ok ({ok} checks)")

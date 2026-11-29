@@ -160,9 +160,10 @@ object BirdsSync {
     }
 
     /**
-     * Birds Birderlands heard with its own mic (PartnerHeard), as sightings of this phone's Hone account. Same
-     * rules as Hone's own: home area at res 7, weak one-offs and unlikely-here species stay on the phone, and only
-     * closed windows go. Each species carries via/src (and level for genus or group) so the indexer can tell them apart.
+     * Birds a partner (Birderlands or Fieldwork Scout) heard with its own mic (PartnerHeard), as sightings of this
+     * phone's Hone account. Same rules as Hone's own: home area at res 7, weak one-offs and unlikely-here species
+     * stay on the phone, and only closed windows go. Each species carries via/src (and level for genus or group) so
+     * the indexer can tell them apart; a window is grouped per collector so a mixed window keeps both vias.
      */
     private fun pushPartner(ctx: Context) {
         val rows = PartnerHeard.pending(ctx)
@@ -173,8 +174,9 @@ object BirdsSync {
         val tier = tiered(ctx)
         val show = prefs(ctx).getBoolean("show_name", false)
         val held = HashSet<String>()
-        // (window, public cell) -> name -> rows
-        val by = sortedMapOf<Pair<Long, String>, HashMap<String, MutableList<JSONObject>>>(compareBy({ it.first }, { it.second }))
+        // (window, public cell, collector via) -> name -> rows. Grouping per collector keeps a window that
+        // mixes Birderlands and Fieldwork Scout rows honest: each upload names the app that heard it.
+        val by = sortedMapOf<Triple<Long, String, String>, HashMap<String, MutableList<JSONObject>>>(compareBy({ it.first }, { it.second }, { it.third }))
         for (r in rows) {
             val w = r.getLong("t") / WINDOW_MS
             if (w >= current) continue                                  // window still open
@@ -187,34 +189,35 @@ object BirdsSync {
             if (r.optString("level", "species") == "species" && range?.contains(r.getString("name")) == false) {
                 held += r.getString("id"); continue                     // unlikely here: kept on the phone, like Hone's own
             }
-            by.getOrPut(w to cell) { HashMap() }.getOrPut(r.getString("name")) { ArrayList() } += r
+            val via = r.optString("via").takeIf { it.isNotBlank() } ?: "birderlands"
+            by.getOrPut(Triple(w, cell, via)) { HashMap() }.getOrPut(r.getString("name")) { ArrayList() } += r
         }
         PartnerHeard.mark(ctx, held, "held")
         if (held.isNotEmpty()) Log.i(TAG, "partner held rows=${held.size} (unlikely here, or no usable cell)")
         for ((key, names) in by) {
-            val (w, cell) = key
+            val (w, cell, via) = key
             val keep = names.filter { (name, rs) -> publishable(rs.maxOf { it.getDouble("conf") }, rs.size, range?.contains(name), tier) }
             val weak = names.keys - keep.keys
             PartnerHeard.mark(ctx, weak.flatMap { names.getValue(it) }.map { it.getString("id") }.toSet(), "private")
-            for (chunk in keep.entries.chunked(20)) pushPartnerWindow(ctx, acct, w, cell, chunk.associate { it.key to it.value }, show)
+            for (chunk in keep.entries.chunked(20)) pushPartnerWindow(ctx, acct, w, cell, via, chunk.associate { it.key to it.value }, show)
         }
     }
 
-    /** One sighting upload: up to 20 names (the indexer reads no more per payload). */
-    private fun pushPartnerWindow(ctx: Context, acct: String, w: Long, cell: String, keep: Map<String, List<JSONObject>>, show: Boolean) {
+    /** One sighting upload: up to 20 names (the indexer reads no more per payload), all from one collector. */
+    private fun pushPartnerWindow(ctx: Context, acct: String, w: Long, cell: String, via: String, keep: Map<String, List<JSONObject>>, show: Boolean) {
         run {
             val ids = keep.values.flatten().map { it.getString("id") }.toSet()
             // Same rows give the same sid, so a retry after a network error is not stored twice.
             val sid = "bl-" + java.security.MessageDigest.getInstance("SHA-256").digest(ids.sorted().joinToString("\n").toByteArray())
                 .joinToString("") { "%02x".format(it) }.take(24)
             val payload = JSONObject().put("v", 1).put("sid", sid).put("window", w).put("cell", cell)
-                .put("model", "birderlands").put("source", "phone")
+                .put("model", via).put("source", "phone")
                 .put("species", JSONArray().apply {
                     keep.forEach { (name, rs) ->
                         val best = rs.maxBy { it.getDouble("conf") }
                         put(JSONObject().put("name", name).put("conf_q8", (best.getDouble("conf") * 2.55).toInt().coerceIn(0, 255))
                             .put("frames", rs.size).put("t", rs.minOf { it.getLong("t") } / 1000)
-                            .put("via", "birderlands").put("src", best.getString("src"))
+                            .put("via", via).put("src", best.getString("src"))
                             .apply { if (best.optString("level", "species") != "species") put("level", best.getString("level")) })
                     }
                 })
