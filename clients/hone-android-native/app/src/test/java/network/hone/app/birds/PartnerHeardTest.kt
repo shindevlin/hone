@@ -1,8 +1,10 @@
 package network.hone.app.birds
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PartnerHeardTest {
@@ -29,5 +31,13 @@ class PartnerHeardTest {
         assertNull(PartnerHeard.parse(row("name" to "Turdus grayi", "src" to "radio")))
         assertNull(PartnerHeard.parse(row("name" to "Turdus grayi", "conf" to 140)))
         assertNull(PartnerHeard.parse(row("name" to null)))
+    }
+
+    @Test fun bothPartnersAreOnTheAllowlist() {
+        assertNotNull(PartnerHeard.parse(row("name" to "Turdus grayi", "via" to "birderlands")))
+        assertNotNull(PartnerHeard.parse(row("name" to "Turdus grayi", "via" to "fieldwork_scout")))
+        assertTrue(HubPartners.viaAllowed("birderlands"))
+        assertTrue(HubPartners.viaAllowed("fieldwork_scout"))
+        assertFalse(HubPartners.viaAllowed("someone-else"))
     }
 }

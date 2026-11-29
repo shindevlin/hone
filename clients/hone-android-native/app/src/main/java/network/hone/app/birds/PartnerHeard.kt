@@ -2,48 +2,34 @@ package network.hone.app.birds
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
 import network.hone.app.sightings.Cells
 import network.hone.app.telemetry.Telemetry
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
- * Birds heard by Birderlands while it held the microphone (Hone heard silence then). Birderlands hands each
- * row to HeardProvider (content://<applicationId>.heard/register); Hone keeps it here and BirdsSync uploads it
- * under this phone's Hone account, through the same rules as its own listener. The indexer decides what earns.
+ * Birds heard by a partner (Birderlands or Fieldwork Scout) while it held the microphone (Hone
+ * heard silence then). The partner hands each row to HubProvider (content://<applicationId>.hub/register);
+ * Hone keeps it here and BirdsSync uploads it under this phone's Hone account, through the same
+ * rules as its own listener. The indexer decides what earns.
  */
 object PartnerHeard {
-    const val PACKAGE = "net.honemesh.birderlands"
-    /** SHA-256 of Birderlands' release signing certificate. */
-    private const val CERT_SHA256 = "d1eff2f8e16c279684c0925c6ce34f01f280e378c8a8a1acf1a8925fb1b335f9"
     private val LEVELS = setOf("species", "genus", "group")
     private val SRCS = setOf("active", "passive", "photo")
     private val GROUPS = setOf("ducks", "parrots", "gulls", "hummingbirds", "hawks", "owls", "herons", "doves", "woodpeckers", "flycatchers")
     private val LATIN = Regex("^[A-Z][a-z]+( [a-z-]+)?$")
 
     sealed class Result {
-        /** Hone took responsibility for the row (kept, held or rejected): Birderlands deletes it. */
+        /** Hone took responsibility for the row (kept, held or rejected): the partner deletes it. */
         data class Taken(val id: String) : Result()
-        /** Not now (no account yet): Birderlands keeps the row and retries at its next sync. */
+        /** Not now (no account yet): the partner keeps the row and retries at its next sync. */
         object Later : Result()
     }
 
-    /** True only for Birderlands signed with its release key, whatever uid Android gave it. */
-    fun isBirderlands(ctx: Context, uid: Int): Boolean {
-        val pm = ctx.packageManager
-        if (pm.getPackagesForUid(uid)?.contains(PACKAGE) != true) return false
-        val want = CERT_SHA256.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= 28) pm.hasSigningCertificate(PACKAGE, want, PackageManager.CERT_INPUT_SHA256)
-            else @Suppress("DEPRECATION") pm.getPackageInfo(PACKAGE, PackageManager.GET_SIGNATURES).signatures.orEmpty()
-                .any { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).contentEquals(want) }
-        }.getOrDefault(false)
-    }
+    /** The allowlisted partner that owns this uid, by package and release certificate. */
+    fun authorized(ctx: Context, uid: Int): HubPartners.Partner? = HubPartners.partnerFor(ctx, uid)
 
     private fun file(ctx: Context) = File(ctx.filesDir, "birds/partner.jsonl").apply { parentFile?.mkdirs() }
 
@@ -54,27 +40,28 @@ object PartnerHeard {
         val level = (v["level"] as? String) ?: "species"
         val conf = (v["conf"] as? Number)?.toDouble() ?: return null
         val src = v["src"] as? String ?: return null
-        if (v["via"] != "birderlands" || level !in LEVELS || src !in SRCS || conf !in 0.0..100.0 || t <= 0) return null
+        val via = v["via"] as? String
+        if (!HubPartners.viaAllowed(via) || level !in LEVELS || src !in SRCS || conf !in 0.0..100.0 || t <= 0) return null
         if (level == "group" && name !in GROUPS) return null
         if (level != "group" && !LATIN.matches(name)) return null
         if (level == "species" && !name.contains(' ')) return null
         val cell = (v["cell"] as? String)?.takeIf { it.isNotBlank() }
         return JSONObject().put("t", t / 60_000 * 60_000).put("name", name).put("level", level)
-            .put("conf", conf).put("src", src).put("via", "birderlands")
+            .put("conf", conf).put("src", src).put("via", via)
             .apply { if (cell != null) put("cell", cell) }
             .apply { (v["proof"] as? Number)?.let { put("proof", it.toInt()) } }
             .apply { (v["ufl"] as? Number)?.let { put("ufl", it.toLong()) } }
     }
 
-    /** Called by HeardProvider.insert after the caller check. */
+    /** Called by HubProvider.insert after the caller check; [via] is the authorized partner's value. */
     @Synchronized
-    fun take(ctx: Context, values: ContentValues): Result {
+    fun take(ctx: Context, values: ContentValues, via: String): Result {
         if (Telemetry.account(ctx) == null) return Result.Later      // no Hone account on this phone yet
-        val map = values.keySet().associateWith { values.get(it) }
+        val map = values.keySet().associateWith { values.get(it) } + ("via" to via)  // authorized via wins
         val row = parse(map)
-        val id = "${map["t"]}|${map["name"]}|${map["src"]}"
+        val id = "${map["t"]}|${map["name"]}|${map["src"]}|$via"
         if (row == null) {
-            Telemetry.skipped(ctx, "partner_heard", "bad row from Birderlands: ${map.keys.sorted()}")
+            Telemetry.skipped(ctx, "partner_heard", "bad row from partner: ${map.keys.sorted()}")
             android.util.Log.i(TAG, "taken status=rejected keys=${map.keys.sorted()}")
             return Result.Taken("rejected")
         }
@@ -100,10 +87,11 @@ object PartnerHeard {
 
     /** Copies the photo once (the grant may not last). It uploads only with the player's UFL agreement. */
     private fun keepPhoto(ctx: Context, row: JSONObject, uri: Uri) {
-        if (row.getString("level") != "species" || uri.authority?.startsWith("$PACKAGE.") != true) return
+        val partner = HubPartners.ALL.firstOrNull { it.via == row.optString("via") } ?: return
+        if (row.getString("level") != "species" || uri.authority?.startsWith("${partner.pkg}.") != true) return
         val bmp = runCatching { ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() ?: return
         // proof = 1: Birderlands' in-app camera checks passed (three frames, parallax, motion).
-        val ev = if (row.optInt("proof") == 1) JSONObject().put("in_app", true).put("frames", 3).put("via", "birderlands") else null
+        val ev = if (row.optInt("proof") == 1) JSONObject().put("in_app", true).put("frames", 3).put("via", row.optString("via")) else null
         val ufl = row.optLong("ufl", 0L)
         if (ufl > 0) Birds.addPhoto(ctx, row.getString("name"), bmp, ufl, ev)
         else row.put("photo_held", "no UFL agreement")

@@ -67,6 +67,7 @@ class NodeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         capture = SensorCapture(applicationContext)
         network.hone.app.telemetry.Telemetry.installCrashHandler(applicationContext)
         runCatching { network.hone.app.telemetry.StatusWorker.schedule(applicationContext) }
@@ -307,6 +308,7 @@ class NodeService : Service() {
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     override fun onDestroy() {
+        running = false
         netCb?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         netCb = null
         network.hone.app.sightings.SightingsEngine.stop()
@@ -372,6 +374,8 @@ class NodeService : Service() {
         private const val COMMIT_INTERVAL_MS = 30_000L
         /** Foreground service types the system accepted last (0 = not started). */
         @Volatile var fgsTypes: Int = 0
+        /** True while the sensor node service is alive (read by the hub provider's read/status). */
+        @Volatile var running: Boolean = false
 
         fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

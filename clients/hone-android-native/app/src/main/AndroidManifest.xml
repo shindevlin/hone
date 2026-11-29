@@ -62,9 +62,12 @@
          phone stamps only while the app is open. -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
-    <!-- Android 11+: lets Hone check Birderlands' signing certificate before taking its heard rows. -->
+    <!-- Android 11+: lets Hone check a partner's signing certificate before taking its hub rows. -->
     <queries>
         <package android:name="net.honemesh.birderlands" />
+        <package android:name="net.honemesh.fieldworkscout" />
+        <provider android:authorities="network.hone.app.hub" />
+        <provider android:authorities="network.hone.app.heard" />
     </queries>
 
     <application
@@ -152,7 +155,14 @@
                 android:resource="@xml/update_paths" />
         </provider>
         <provider
-            android:name=".birds.HeardProvider"
+            android:name=".birds.HubProvider"
+            android:authorities="${applicationId}.hub"
+            android:exported="true"
+            android:readPermission="network.hone.permission.READ_HEARD"
+            android:writePermission="network.hone.permission.READ_HEARD" />
+        <!-- .heard is kept as an alias so existing partner builds keep working. -->
+        <provider
+            android:name=".birds.HubProvider"
             android:authorities="${applicationId}.heard"
             android:exported="true"
             android:readPermission="network.hone.permission.READ_HEARD"
