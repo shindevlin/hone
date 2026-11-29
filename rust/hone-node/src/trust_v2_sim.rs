@@ -5,10 +5,12 @@
 //! - a building farm that never establishes a home cell and sends no Wi-Fi fingerprint can be
 //!   one witness per 15-minute window (place links are same-window only);
 //! - N colluding, independent-looking witnesses void a claim that has fewer than N
-//!   independent corroborators (they are only struck when outvoted, see `colluding_group`);
+//!   independent corroborators (a collusion pattern is only ever recorded);
+//! - no misconduct is struck yet (`AUTO_STRIKES` is off until summaries carry a signed
+//!   per-device sequence): misbehaving reports earn nothing, but seats are never blocked;
 //! - the phone model (`dev.model:*`) and the Wi-Fi fingerprint are the phone's own claims.
 use crate::trust_v2::*;
-use crate::trust_v2_tests::{chain, m, rich, spread, st, status, win, cell_at, sydney, nstrikes, C, PM, V2};
+use crate::trust_v2_tests::{chain, m, rich, spread, st, status, win, cell_at, sydney, nstrikes, flag_kinds, C, PM, V2};
 use crate::usefulness::{self as u, score, trust, Verdict, DECIDE_BY_EPOCHS, NOVEL_POINTS};
 
 /// Score with the seat as its own sensor id (sensor ids are global keys).
@@ -59,7 +61,7 @@ fn sybil_farm_in_one_building_cannot_void_or_vouch() {
 }
 
 #[test]
-fn gps_spoofer_touring_the_world_is_blocked() {
+fn gps_spoofer_touring_the_world_earns_at_most_its_first_place() {
     let (c, _d) = chain();
     let s = st("spoofer", 1);
     let tour = [cell_at(51.5, -0.12), sydney(), cell_at(40.7, -74.0), cell_at(35.7, 139.7), cell_at(-33.9, 18.4), C.to_owned()];
@@ -68,15 +70,15 @@ fn gps_spoofer_touring_the_world_is_blocked() {
     for (i, cell) in tour.iter().enumerate() {
         pts += sc(&c, &s, cell, w + i as u64, &m(&[(PM, 40 + i as i64 * 30)]), V2 + i as u64).1;
     }
-    assert!(blocked(&c, &s, V2 + 10));
-    assert_eq!(nstrikes(&c, &s), 3, "three impossible jumps, then blocked");
-    // Bound today: at most two claims (the first place, and one jump the distance bound
-    // cannot prove impossible) before the block.
+    assert_eq!(nstrikes(&c, &s), 0, "record-only");
+    assert!(flag_kinds(&c, "spoofer").iter().filter(|k| *k == "impossible_travel").count() >= 4);
+    // Bound today: at most two claims (the first place, and a jump the distance bound
+    // cannot prove impossible).
     assert!(pts <= 2 * NOVEL_POINTS, "spoofer earned {pts}");
 }
 
 #[test]
-fn replay_ring_is_struck_and_blocked() {
+fn replay_ring_earns_nothing() {
     let (c, _d) = chain();
     let cells = spread(4);
     let honest = st("honest", 1);
@@ -94,12 +96,13 @@ fn replay_ring_is_struck_and_blocked() {
         ring_pts += sc(&c, &seat, &cells[1 + i % 3], w + 20 + i as u64, r, V2 + 300 + i as u64).1;
     }
     assert_eq!(ring_pts, 0);
-    for i in 0..3 { assert!(blocked(&c, &st(&format!("ring{i}"), 1), V2 + 320)); }
-    assert_eq!(nstrikes(&c, &honest), 0);
+    for i in 0..3 { assert_eq!(flag_kinds(&c, &format!("ring{i}")), ["copy"; 3]); }
+    assert!(c.store.state_scan_prefix("v2strike:").is_empty());
+    assert!(flag_kinds(&c, "honest").is_empty());
 }
 
 #[test]
-fn colluding_group_is_struck_when_outvoted_and_blocked_over_time() {
+fn colluding_group_is_recorded_when_outvoted() {
     let (c, _d) = chain();
     let n = 3 * COLLUDE_MIN_CLAIMS as usize;
     let cells = spread(n);
@@ -117,10 +120,7 @@ fn colluding_group_is_struck_when_outvoted_and_blocked_over_time() {
         u::release_due(&c, e + DECIDE_BY_EPOCHS);
         assert_eq!(status(&c, cell, w, PM), "proven");
     }
-    let last = V2 + n as u64 * 2_000 + DECIDE_BY_EPOCHS;
-    for s in &group {
-        assert_eq!(nstrikes(&c, s), 3);
-        assert!(blocked(&c, s, last));
-    }
-    for i in 0..n { assert_eq!(nstrikes(&c, &st(&format!("h{i}"), 1)) + nstrikes(&c, &st(&format!("v{i}_0"), 1)), 0); }
+    for o in ["x", "y", "z"] { assert_eq!(flag_kinds(&c, o), ["collusion_pattern"; 3]); }
+    assert!(c.store.state_scan_prefix("v2strike:").is_empty());
+    for i in 0..n { assert!(flag_kinds(&c, &format!("h{i}")).is_empty() && flag_kinds(&c, &format!("v{i}_0")).is_empty()); }
 }

@@ -3,6 +3,7 @@
 use crate::chain::Chain;
 use crate::trust_v2::*;
 use crate::usefulness::{self as u, score, trust, Verdict, DECIDE_BY_EPOCHS, NOVEL_POINTS};
+use hone_types::LedgerEntry;
 use std::collections::BTreeMap;
 
 pub const V2: u64 = 400_000;
@@ -41,34 +42,62 @@ pub fn spread(n: usize) -> Vec<String> {
     out.into_iter().map(|x| format!("{:x}", u64::from(x))).collect()
 }
 pub fn nstrikes(c: &Chain, seat: &str) -> usize { strikes_of(c, seat).len() }
+/// Kinds of the record-only flags of an owner (misconduct flags list their kinds).
+pub fn flag_kinds(c: &Chain, owner: &str) -> Vec<String> {
+    flags_of(c, owner).iter().flat_map(|f| {
+        let k = f["kind"].as_str().unwrap().to_owned();
+        if k == "misconduct" { f["evidence"]["kinds"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect() } else { vec![k] }
+    }).collect()
+}
 /// A report with enough distinct non-zero values to be copy-checked.
 pub fn rich() -> BTreeMap<String, i64> {
     m(&[("wifi.rssi_p50", -61), ("wifi.rssi_max", -42), ("wifi.ap_count", 17), ("ble.crowd", 23),
         ("air.pm25", 7), ("lora.count", 3), ("subghz.433", 2), ("ble.rssi_p50", -77)])
 }
+fn rep(o: &str, w: u64, fp: &[&str]) -> Rep {
+    Rep { seat: o.into(), owner: o.into(), cell: C.into(), window: w, home: String::new(),
+          fp: fp.iter().map(|s| s.to_string()).collect(), fpf: Default::default(), model: String::new() }
+}
+
+/// Applies a set of summaries through Chain::apply_entry and releases, before the v2 epoch.
+fn pre_v2_scenario(c: &Chain) {
+    let e = V2 - 3_000;
+    let w = win(e);
+    let sum = |owner: &str, sensor: &str, cell: &str, w: u64, metrics: BTreeMap<String, i64>, epoch: u64| LedgerEntry::SensorSummary {
+        sensor_id: sensor.into(), owner: owner.into(), batch_hash: String::new(), cell: cell.into(), window: w, metrics, epoch, signed_by: owner.into() };
+    let s = st("ann", 1);
+    let mut entries = vec![
+        sum(&s, "p1", C, w, m(&[("wifi.rssi_p50", 50), ("wifi.ap_count", 9), ("wifi.fp:0a0a0a0a", -40), ("dev.model:pixel", 1)]), e),
+        sum(&s, "p1", C, w, m(&[("wifi.ap_count", 90)]), e),
+        sum("bob", "p2", C, w + 1, m(&[("wifi.ap_count", 90), ("wifi.fp:0a0a0a0a", -42)]), e),
+        sum("carol", "p3", C, w + 2, m(&[("wifi.ap_count", 95)]), e + 1),
+        sum(&st("carl", 1), "p4", &sydney(), w, rich(), e),
+        sum(&st("dan", 1), "p5", C, w + 9, rich(), e + 100),
+    ];
+    let again = entries[0].clone();
+    if let LedgerEntry::SensorSummary { epoch, .. } = &mut entries[1] { *epoch = e + 1; }
+    entries.push(again);
+    for x in &entries { c.apply_entry(x).unwrap(); }
+    u::release_due(c, e + DECIDE_BY_EPOCHS);
+}
 
 #[test]
 fn nothing_changes_before_the_epoch() {
-    let (c, _d) = chain();
-    let e = V2 - 3_000;
-    let (w, s) = (win(e), st("ann", 1));
-    // Impossible values, equivocation and copies are not misconduct before v2.
-    let (_, p) = score(&c, "p1", &s, C, w, &m(&[("wifi.rssi_p50", 50), ("wifi.ap_count", 9)]), e);
-    assert_eq!(p, 2 * NOVEL_POINTS);
-    let (v, _) = score(&c, "p1", &s, C, w, &m(&[("wifi.ap_count", 90)]), e);
-    assert_eq!(verdict(&v, "wifi.ap_count"), Verdict::Duplicate);
-    score(&c, "p2", "bob", C, w + 1, &m(&[("wifi.ap_count", 90)]), e);
-    score(&c, "p3", &st("carl", 1), &sydney(), w, &rich(), e);
-    score(&c, "p4", &st("dan", 1), C, w + 9, &rich(), e + 100);
-    u::release_due(&c, e + DECIDE_BY_EPOCHS);
-    assert!(c.store.state_scan_prefix("v2").is_empty(), "no v2 state before the epoch");
-    assert!(c.store.state_get("utrust_reset_v2_done").is_none());
-    assert!(u::get_json(&c, &format!("uest:{C}:wifi.ap_count")).unwrap().get("rep").is_none());
-    let cl = claim(&c, C, w, "wifi.ap_count");
-    assert!(cl.get("crep").is_none() && cl.get("ev").is_none() && cl.get("witnesses").is_none());
+    // The same entries, with every v2 path switched off and on: identical state, key by key.
+    let dump = |off: bool| {
+        TEST_V2_OFF.with(|x| x.set(off));
+        let (c, _d) = chain();
+        pre_v2_scenario(&c);
+        TEST_V2_OFF.with(|x| x.set(false));
+        c.store.state_scan_prefix("")
+    };
+    let (off, on) = (dump(true), dump(false));
+    assert!(off.len() > 50, "{}", off.len());
+    assert_eq!(off, on, "v2 code changes nothing before its epoch");
+    assert!(on.iter().all(|(k, _)| !k.starts_with("v2") && !k.starts_with("utrust_reset_v2")));
     assert!(!active(V2 - 1) && active(V2));
     assert_eq!(TRUST_V2_FROM_EPOCH, u64::MAX, "the real constant is a placeholder");
-    // dev.model is only a context metric from v2.
+    assert!(!AUTO_STRIKES, "no automatic strikes until summaries carry a signed sequence");
     assert!(u::scored_metric_at("dev.model:pixel7", V2 - 1) && !u::scored_metric_at("dev.model:pixel7", V2));
 }
 
@@ -85,7 +114,7 @@ fn a_thousand_devices_of_one_owner_are_one_witness_one_claim_no_penalty() {
     assert_eq!(paid, 2 * NOVEL_POINTS, "one novel claim per metric");
     u::release_due(&c, V2 + DECIDE_BY_EPOCHS);
     assert_eq!(status(&c, C, w, "wifi.ap_count"), "proven");
-    for i in 0..1000u64 { assert_eq!(nstrikes(&c, &st("ann", i)), 0); }
+    assert!(flags_of(&c, "ann").is_empty() && c.store.state_scan_prefix("v2strike:").is_empty());
     assert_eq!(trust(&c, "ann"), 0);
 }
 
@@ -95,7 +124,6 @@ fn a_thousand_owners_in_one_building_are_one_witness_no_penalty() {
     let w = win(V2);
     let (_, p) = score(&c, "h", &st("ann", 0), C, w, &m(&[("wifi.ap_count", 20)]), V2);
     assert_eq!(p, NOVEL_POINTS);
-    // 999 other owners, the same building and window: the claimant's own witness.
     for i in 1..1000u64 {
         let (v, p) = score(&c, &format!("d{i}"), &st(&format!("o{i}"), i), C, w, &m(&[("wifi.ap_count", 20 + (i as i64 % 50))]), V2);
         assert_eq!((verdict(&v, "wifi.ap_count"), p), (Verdict::Repeat, 0), "coverage only, no pay");
@@ -135,26 +163,61 @@ fn three_accounts_on_one_fingerprint_cannot_void_an_honest_phone() {
     assert_eq!(status(&c, c2, w + 3, PM), "void");
     assert_eq!(claim(&c, c2, w + 3, PM)["witnesses"]["contra"], 2);
     assert_eq!(trust(&c, "ann"), 0, "a void costs no trust");
-    assert!(c.store.state_scan_prefix("v2strike:").is_empty());
 }
 
 #[test]
 fn a_planted_report_cannot_merge_honest_corroborators_away() {
     let (c, _d) = chain();
-    let r = |o: &str, w: u64, fp: &[&str]| Rep { seat: o.into(), owner: o.into(), cell: C.into(), window: w,
-        home: String::new(), fp: fp.iter().map(|s| s.to_string()).collect(), model: String::new() };
-    let (v1, v2, p) = (r("v1", 101, &["wifi.fp:a1", "wifi.fp:a2"]), r("v2", 102, &["wifi.fp:b1", "wifi.fp:b2"]),
-                       r("p", 103, &["wifi.fp:a1", "wifi.fp:a2", "wifi.fp:b1", "wifi.fp:b2"]));
+    let (v1, v2, p) = (rep("v1", 101, &["wifi.fp:a1", "wifi.fp:a2"]), rep("v2", 102, &["wifi.fp:b1", "wifi.fp:b2"]),
+                       rep("p", 103, &["wifi.fp:a1", "wifi.fp:a2", "wifi.fp:b1", "wifi.fp:b2"]));
     assert!(linked(&v1, &p) && linked(&v2, &p) && !linked(&v1, &v2));
-    let (x, y) = (r("x", 101, &[]), r("y", 102, &[]));
+    let (x, y) = (rep("x", 101, &[]), rep("y", 102, &[]));
     let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
-        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": r("h", 100, &[]).to_json(),
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep("h", 100, &[]).to_json(),
         "corr": ["p", "v1", "v2"], "contra": ["x", "y"] });
-    for (k, rep) in [("corr", &v1), ("corr", &v2), ("corr", &p), ("contra", &x), ("contra", &y)] { push_vote(&mut cj, k, rep); }
+    for (k, r) in [("corr", &v1), ("corr", &v2), ("corr", &p), ("contra", &x), ("contra", &y)] { push_vote(&mut cj, k, r); }
     u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
     decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
     let after = claim(&c, C, 100, PM);
     assert_eq!((after["status"].as_str(), after["witnesses"]["corr"].as_u64()), (Some("proven"), Some(2)));
+}
+
+/// M2: two bridging sybils (each in the same cell and window as one honest contradictor,
+/// sharing a fake fingerprint) used to merge the honest contradictors into one witness.
+#[test]
+fn bridging_sybils_cannot_merge_honest_contradictors() {
+    let (c, _d) = chain();
+    let w = win(V2);
+    score(&c, "liar", "liar", C, w, &m(&[(PM, 50)]), V2);
+    let fake = [("wifi.fp:dead0001", -40), ("wifi.fp:dead0002", -41)];
+    score(&c, "h1", &st("h1", 1), C, w + 1, &m(&[(PM, 150)]), V2);
+    score(&c, "h2", &st("h2", 1), C, w + 2, &m(&[(PM, 150)]), V2);
+    for (o, dw) in [("b1", 1), ("b2", 2)] { let mut r = m(&fake); r.insert(PM.into(), 150); score(&c, o, o, C, w + dw, &r, V2); }
+    u::release_due(&c, V2 + DECIDE_BY_EPOCHS);
+    assert_eq!(status(&c, C, w, PM), "void", "the honest contradictors still count as two");
+    assert_eq!(claim(&c, C, w, PM)["witnesses"]["contra"], 2);
+}
+
+/// M3: a claimant that copies honest phones' public fingerprint tokens used to turn their
+/// contradictions into coverage repeats.
+#[test]
+fn a_claimant_copying_public_tokens_cannot_silence_voters() {
+    let (c, _d) = chain();
+    let w = win(V2);
+    let elsewhere = &spread(2)[1];
+    let ta = [("wifi.fp:a1a1a1a1", -50), ("wifi.fp:a2a2a2a2", -55)];
+    let tb = [("wifi.fp:b1b1b1b1", -50), ("wifi.fp:b2b2b2b2", -55)];
+    score(&c, "h1", &st("h1", 1), elsewhere, w - 3, &m(&ta), V2);
+    score(&c, "h2", &st("h2", 1), elsewhere, w - 3, &m(&tb), V2);
+    let mut lie = m(&ta); lie.extend(m(&tb)); lie.insert(PM.into(), 50);
+    score(&c, "liar", "liar", C, w, &lie, V2);
+    for (o, t, dw) in [("h1", &ta, 1u64), ("h2", &tb, 2)] {
+        let mut r = m(t); r.insert(PM.into(), 150);
+        let (v, _) = score(&c, o, &st(o, 1), C, w + dw, &r, V2);
+        assert_eq!(verdict(&v, PM), Verdict::Contradict, "{o} still votes");
+    }
+    u::release_due(&c, V2 + DECIDE_BY_EPOCHS);
+    assert_eq!(status(&c, C, w, PM), "void");
 }
 
 #[test]
@@ -167,8 +230,7 @@ fn home_cells_link_reports_within_the_link_span() {
         score(&c, "a", &s, C, win(e), &m(&[(PM, 50)]), e);
     }
     assert_eq!(home_of(&c, &s), C);
-    let r = |o: &str, cell: &str, w: u64, home: &str| Rep { seat: o.into(), owner: o.into(), cell: cell.into(), window: w,
-        home: home.into(), fp: Default::default(), model: String::new() };
+    let r = |o: &str, cell: &str, w: u64, home: &str| Rep { home: home.into(), cell: cell.into(), ..rep(o, w, &[]) };
     let other = &spread(2)[1];
     assert!(linked(&r("ann", C, 10, C), &r("bob", other, 10 + LINK_WINDOWS, C)), "same home");
     assert!(!linked(&r("ann", C, 10, C), &r("bob", other, 11 + LINK_WINDOWS, C)), "beyond the span");
@@ -176,66 +238,75 @@ fn home_cells_link_reports_within_the_link_span() {
     assert!(!linked(&r("ann", C, 10, ""), &r("bob", C, 11, "")), "same place, next window");
 }
 
+/// Equivocation is record-only: honest moving phones send several rows per window today.
 #[test]
-fn equivocation_is_struck_replays_and_two_sensors_are_not() {
+fn equivocation_is_flagged_never_struck() {
     let (c, _d) = chain();
     let (w, s) = (win(V2), st("ann", 1));
     score(&c, "phone", &s, C, w, &m(&[("wifi.ap_count", 10), (PM, 50)]), V2);
     let (v, _) = score(&c, "phone", &s, C, w, &m(&[(PM, 52)]), V2 + 1);
-    assert_eq!(verdict(&v, PM), Verdict::Duplicate, "within the band: a replay, not misconduct");
+    assert_eq!(verdict(&v, PM), Verdict::Duplicate, "within the band: no conflict");
+    let (v, p) = score(&c, "phone", &s, C, w, &m(&[(PM, 90), ("ble.crowd", 4)]), V2 + 2);
+    assert_eq!((verdict(&v, PM), p), (Verdict::Withheld, 0));
     assert_eq!(nstrikes(&c, &s), 0);
-    let (v, p) = score(&c, "phone", &s, C, w, &m(&[(PM, 90)]), V2 + 2);
-    assert_eq!((verdict(&v, PM), p), (Verdict::Struck, 0));
-    let k = &strikes_of(&c, &s)[0];
-    assert_eq!(k["kinds"][0], "equivocation");
-    assert_eq!(k["evidence"]["equivocation"]["conflicts"][0]["first"], 50);
-    // A posting-key owner's phone and Flipper read differently: two sensors, no strike.
+    assert_eq!(flag_kinds(&c, "ann"), ["equivocation"]);
+    assert_eq!(flags_of(&c, "ann")[0]["evidence"]["equivocation"]["conflicts"][0]["first"], 50);
+    // A posting-key owner's phone and Flipper read differently: two sensors, nothing.
     score(&c, "phoneb", "bob", C, w + 1, &m(&[(PM, 50)]), V2);
     score(&c, "flipper", "bob", C, w + 1, &m(&[(PM, 90)]), V2);
-    assert_eq!(nstrikes(&c, "bob"), 0);
+    assert!(flags_of(&c, "bob").is_empty());
 }
 
 #[test]
-fn a_copied_report_is_struck_only_when_its_order_is_certain() {
+fn a_copied_report_is_flagged_when_its_order_is_certain() {
     let (c, _d) = chain();
     let w = win(V2);
     let cells = spread(4);
     score(&c, "a", &st("ann", 1), &cells[0], w, &rich(), V2);
-    // Too close in time to know who copied whom: recorded, not struck.
-    let (_, _) = score(&c, "b", &st("bob", 1), &cells[1], w, &rich(), V2 + 5);
-    assert_eq!(nstrikes(&c, &st("bob", 1)), 0);
-    assert_eq!(view(&c, "bob", V2)["flags"][0]["kind"], "copy_unordered");
-    // A replay well after the original: struck.
+    // Too close in time to know who copied whom: recorded, still counted.
+    let (v, _) = score(&c, "b", &st("bob", 1), &cells[1], w, &rich(), V2 + 5);
+    assert_ne!(verdict(&v, PM), Verdict::Withheld);
+    assert_eq!(flag_kinds(&c, "bob"), ["copy_unordered"]);
+    // A replay well after the original: flagged and withheld, never a strike.
     let (v, p) = score(&c, "c", &st("carl", 1), &cells[2], w + 10, &rich(), V2 + 40);
-    assert_eq!((verdict(&v, PM), p), (Verdict::Struck, 0));
-    assert_eq!(strikes_of(&c, &st("carl", 1))[0]["evidence"]["copy"]["original_seat"], st("ann", 1));
+    assert_eq!((verdict(&v, PM), p), (Verdict::Withheld, 0));
+    assert_eq!(flags_of(&c, "carl")[0]["evidence"]["copy"]["original_seat"], st("ann", 1));
+    assert_eq!(nstrikes(&c, &st("carl", 1)), 0);
     // The owner's own second device, and an ordinary sparse report, are never copies.
     score(&c, "a2", &st("ann", 2), &cells[3], w + 20, &rich(), V2 + 80);
-    assert_eq!(nstrikes(&c, &st("ann", 2)), 0);
     score(&c, "d", &st("dan", 1), &cells[3], w + 30, &m(&[(PM, 7), ("lora.count", 3)]), V2 + 90);
     score(&c, "e", &st("eve", 1), &cells[1], w + 40, &m(&[(PM, 7), ("lora.count", 3)]), V2 + 120);
-    assert_eq!(nstrikes(&c, &st("eve", 1)), 0);
+    assert!(flags_of(&c, "ann").is_empty() && flags_of(&c, "eve").is_empty());
 }
 
+/// B3: Android sentinels and one bad location fix must never strike, and a bad fix costs
+/// exactly one report.
 #[test]
-fn impossible_values_and_travel_are_struck() {
+fn impossible_values_and_travel_are_record_only_and_recover() {
     let (c, _d) = chain();
     let w = win(V2);
-    let (v, _) = score(&c, "a", &st("ann", 1), C, w, &m(&[("wifi.rssi_p50", 45)]), V2);
-    assert_eq!(verdict(&v, "wifi.rssi_p50"), Verdict::Struck);
-    score(&c, "a", &st("ann", 2), C, w, &m(&[("ble.count", -1)]), V2);
-    assert_eq!(strikes_of(&c, &st("ann", 2))[0]["kinds"][0], "impossible");
-    // Travel: next window on the other side of the world is impossible; a neighbour is not.
+    for (i, bad) in [("wifi.rssi_p50", 127i64), ("ble.count", -1), ("wifi.rssi_max", i32::MAX as i64)].iter().enumerate() {
+        let s = st("ann", i as u64);
+        let (v, p) = score(&c, "a", &s, C, w, &m(&[*bad]), V2);
+        assert_eq!((verdict(&v, bad.0), p), (Verdict::Withheld, 0));
+        assert_eq!(nstrikes(&c, &s), 0);
+    }
+    assert_eq!(flag_kinds(&c, "ann"), ["impossible_value"; 3]);
+    // A stale fix on the other side of the world, then the true place every window.
     let s = st("bob", 1);
-    score(&c, "b", &s, C, w, &m(&[(PM, 50)]), V2);
-    let (v, _) = score(&c, "b", &s, &sydney(), w + 1, &m(&[(PM, 50)]), V2);
-    assert_eq!(verdict(&v, PM), Verdict::Struck);
-    assert!(strikes_of(&c, &s)[0]["evidence"]["speed"]["min_distance_m"].as_u64().unwrap() > 300_000);
-    let n = u::ring1(C)[0].clone();
+    score(&c, "b", &s, &sydney(), w, &m(&[(PM, 50)]), V2);
+    let mut out = vec![];
+    for k in 1..6u64 { out.push(score(&c, "b", &s, C, w + k, &m(&[(PM, 50 << k)]), V2 + k)); }
+    assert_eq!(verdict(&out[0].0, PM), Verdict::Withheld, "the first true report after the bad fix");
+    assert!(out[1..].iter().all(|(v, p)| verdict(v, PM) == Verdict::Novel && *p == NOVEL_POINTS), "recovered at once: {out:?}");
+    assert_eq!(flag_kinds(&c, "bob"), ["impossible_travel"]);
+    assert!(flags_of(&c, "bob")[0]["evidence"]["speed"]["min_distance_m"].as_u64().unwrap() > 300_000);
+    assert_eq!(nstrikes(&c, &s), 0);
+    // Ordinary movement is fine.
     let t = st("carl", 1);
     score(&c, "c", &t, C, w, &m(&[(PM, 50)]), V2);
-    score(&c, "c", &t, &n, w + 1, &m(&[(PM, 50)]), V2);
-    assert_eq!(nstrikes(&c, &t), 0);
+    score(&c, "c", &t, &u::ring1(C)[0], w + 1, &m(&[(PM, 50)]), V2);
+    assert!(flags_of(&c, "carl").is_empty());
 }
 
 #[test]
@@ -261,23 +332,22 @@ fn distance_bound_is_never_above_the_real_distance() {
     assert!(min_distance_m(C, &sydney()).is_some());
 }
 
+/// The strike machinery, driven directly (no rule writes strikes while AUTO_STRIKES is off).
 #[test]
 fn three_strikes_in_thirty_days_block_one_seat_then_expire_and_appeal() {
     let (c, _d) = chain();
     let w = win(V2);
     let (s, other) = (st("ann", 1), st("ann", 2));
-    for i in 0..3u64 { score(&c, "p", &s, C, w + i, &m(&[("wifi.rssi_p50", 99)]), V2 + i); }
+    for i in 0..3u64 { strike(&c, &s, &["test"], serde_json::json!({ "n": i }), V2 + i); }
     assert!(blocked(&c, &s, V2 + 3));
     let (v, p) = score(&c, "p", &s, C, w + 5, &m(&[(PM, 50)]), V2 + 5);
     assert_eq!((verdict(&v, PM), p), (Verdict::Struck, 0), "a blocked seat earns nothing");
-    assert_eq!(nstrikes(&c, &s), 3, "blocked reports add no strikes");
+    assert_eq!(nstrikes(&c, &s), 3);
     let (_, p) = score(&c, "q", &other, C, w + 6, &m(&[("wifi.ap_count", 4)]), V2 + 6);
     assert_eq!(p, NOVEL_POINTS, "the owner's other seat is untouched");
     assert_eq!(view(&c, "ann", V2 + 6)["blocked_seats"][0], s);
-    // Expiry.
     assert!(blocked(&c, &s, V2 + STRIKE_WINDOW_EPOCHS - 1));
-    assert!(!blocked(&c, &s, V2 + 2 + STRIKE_WINDOW_EPOCHS));
-    // Appeal: only the owner opens, only a founder rules; a removed strike keeps its record.
+    assert!(!blocked(&c, &s, V2 + 2 + STRIKE_WINDOW_EPOCHS), "expired");
     let ids: Vec<String> = strikes_of(&c, &s).iter().map(|k| k["id"].as_str().unwrap().to_owned()).collect();
     assert!(apply_appeal(&c, &s, &ids[0], "open", "", "ann", V2 - 1).is_err(), "not before v2");
     assert!(apply_appeal(&c, &s, &ids[0], "open", "", "mallory", V2 + 7).is_err());
@@ -295,34 +365,39 @@ fn three_strikes_in_thirty_days_block_one_seat_then_expire_and_appeal() {
     assert!(apply_appeal(&c, &s, &ids[1], "open", "", "ann", V2 + 10).is_err(), "no second appeal");
 }
 
+/// B2: a false claimant with two ring-1 sybil corroborators "outvotes" two honest
+/// contradictors claim after claim. The pattern is recorded; nobody is ever struck.
 #[test]
-fn collusion_over_many_claims_is_struck_never_one() {
+fn sybils_outvoting_honest_contradictors_never_strike_them() {
     let (c, _d) = chain();
-    let cells = spread(COLLUDE_MIN_CLAIMS as usize);
-    let (x, y) = (st("x", 1), st("y", 1));
-    for i in 0..COLLUDE_MIN_CLAIMS {
-        assert_eq!(nstrikes(&c, &x) + nstrikes(&c, &y), 0, "not after {i} claims");
-        let e = V2 + i * 3_000;
-        let (w, cell) = (win(e), &cells[i as usize]);
-        score(&c, "h", &format!("h{i}"), cell, w, &m(&[(PM, 50)]), e);
-        score(&c, "a", &format!("ca{i}"), cell, w + 1, &m(&[(PM, 50)]), e);
-        score(&c, "b", &format!("cb{i}"), cell, w + 2, &m(&[(PM, 52)]), e);
-        score(&c, "x", &x, cell, w + 1, &m(&[(PM, 150)]), e);
-        score(&c, "y", &y, cell, w + 2, &m(&[(PM, 150)]), e);
+    let n = 3 * COLLUDE_MIN_CLAIMS as usize;
+    let cells = spread(n);
+    let (h1, h2) = (st("h1", 1), st("h2", 1));
+    for (i, cell) in cells.iter().enumerate() {
+        let e = V2 + i as u64 * 2_000;
+        let w = win(e);
+        let near = &u::ring1(cell)[0];
+        score(&c, "s0", "s0", cell, w, &m(&[(PM, 50)]), e);
+        score(&c, "s1", "s1", near, w + 1, &m(&[(PM, 50)]), e);
+        score(&c, "s2", "s2", near, w + 2, &m(&[(PM, 51)]), e);
+        score(&c, "h1", &h1, cell, w + 1, &m(&[(PM, 150)]), e);
+        score(&c, "h2", &h2, cell, w + 2, &m(&[(PM, 150)]), e);
         u::release_due(&c, e + DECIDE_BY_EPOCHS);
         assert_eq!(status(&c, cell, w, PM), "proven");
     }
-    for s in [&x, &y] {
-        let k = strikes_of(&c, s);
-        assert_eq!((k.len(), k[0]["kinds"][0].as_str()), (1, Some("collusion")));
-        assert_eq!(k[0]["evidence"]["pairs"][0]["outvoted_together"], COLLUDE_MIN_CLAIMS);
+    for (o, s) in [("h1", &h1), ("h2", &h2)] {
+        assert_eq!(nstrikes(&c, s), 0);
+        assert!(!blocked(&c, s, V2 + n as u64 * 2_000 + DECIDE_BY_EPOCHS));
+        assert_eq!(flag_kinds(&c, o), ["collusion_pattern"; 3], "recorded only");
     }
-    for i in 0..COLLUDE_MIN_CLAIMS { assert_eq!(nstrikes(&c, &format!("ca{i}")) + nstrikes(&c, &format!("h{i}")), 0); }
 }
 
 #[test]
 fn calibration_converges_for_two_phone_models() {
     let (c, _d) = chain();
+    u::release_due(&c, V2); // fresh start first, then both earn trust
+    u::add_trust(&c, "ann", 1);
+    u::add_trust(&c, "bob", 1);
     let cells = spread(12);
     let mut seen = vec![];
     for (k, cell) in cells.iter().enumerate() {
@@ -336,14 +411,33 @@ fn calibration_converges_for_two_phone_models() {
     assert_eq!(seen[0], Verdict::Contradict, "before learning they disagree");
     assert!(seen[3..].iter().all(|v| *v == Verdict::Verify), "{seen:?}");
     let (om, op) = (offset(&c, PM, "moto"), offset(&c, PM, "pixel"));
-    assert!(om > 6_000 && op < -6_000 && (om - op - 15_000).abs() < 1_000, "{om} {op}");
+    assert!(om > 6_000 && op < -6_000 && (om - op - 15_000).abs() < 1_500, "{om} {op}");
+}
+
+/// M5: owners with no trust cannot steer calibration, and updates are capped per day.
+#[test]
+fn calibration_cannot_be_steered_by_new_accounts() {
+    let (c, _d) = chain();
+    for (k, cell) in spread(20).iter().enumerate() {
+        let w = win(V2);
+        score(&c, &format!("b{k}"), &format!("sy{k}"), cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
+        score(&c, &format!("a{k}"), &format!("sz{k}"), cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
+    }
+    assert_eq!(offset(&c, PM, "moto"), 0, "trust 0 on both sides: nothing learned");
+    for o in ["p", "q"] { u::add_trust(&c, o, 5); }
+    for (k, cell) in spread(40)[20..].iter().enumerate() {
+        let w = win(V2);
+        score(&c, &format!("pb{k}"), "p", cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
+        score(&c, &format!("qa{k}"), "q", cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
+    }
+    assert_eq!(u::read_u64(&c, &format!("v2calday:{PM}:moto:{}", V2 / 2_880)), CAL_MAX_PER_DAY, "capped per day");
 }
 
 #[test]
 fn fresh_start_resets_everyone_once_and_keeps_old_records() {
     let (c, _d) = chain();
     u::add_trust(&c, "josh", -3);
-    u::release_due(&c, V2 - 10); // the trust fix and the reset of all trust run first
+    u::release_due(&c, V2 - 10);
     let josh = u::get_json(&c, "utrust_reset:josh").unwrap();
     u::add_trust(&c, "ann", 5);
     u::add_trust(&c, "bob", -7);
@@ -360,22 +454,21 @@ fn fresh_start_resets_everyone_once_and_keeps_old_records() {
     assert!(c.store.state_scan_prefix("v2strike:").is_empty(), "nobody starts with a strike");
 }
 
+/// M4: tokens planted far away by two accounts flag the victim's true reports once, never
+/// withhold them, and the victim's own sighting clears the next one.
 #[test]
-fn gps_against_its_own_fingerprint_is_record_only() {
+fn planted_tokens_never_withhold_a_true_report() {
     let (c, _d) = chain();
     let w = win(V2);
     let toks = ["wifi.fp:1a1a1a1a", "wifi.fp:2b2b2b2b", "wifi.fp:3c3c3c3c", "wifi.fp:4d4d4d4d"];
-    let with = |extra: &[&str], v: i64| { let mut r = m(&[(PM, v)]); for t in toks.iter().chain(extra) { r.insert(t.to_string(), -50); } r };
-    for o in ["o1", "o2"] { score(&c, "s", &st(o, 1), &sydney(), w, &with(&[], 30), V2); }
-    // A phone at home in Sydney claiming GPS near C.
-    let s = st("spoof", 1);
-    let (v, p) = score(&c, "s", &s, C, w, &with(&[], 30), V2);
-    assert_eq!((verdict(&v, PM), p), (Verdict::Withheld, 0));
-    assert_eq!(nstrikes(&c, &s), 0, "never a strike");
-    assert_eq!(view(&c, "spoof", V2)["flags"][0]["kind"], "gps_vs_own_fingerprint");
-    // A traveller who sees one known token among new local ones is fine.
-    let mut r = m(&[(PM, 30), ("wifi.fp:1a1a1a1a", -70)]);
-    for t in ["wifi.fp:5e5e5e5e", "wifi.fp:6f6f6f6f", "wifi.fp:70707070", "wifi.fp:81818181"] { r.insert(t.into(), -60); }
-    let (v, _) = score(&c, "t", &st("trav", 1), &spread(2)[1], w, &r, V2);
-    assert_ne!(verdict(&v, PM), Verdict::Withheld);
+    let with = |v: i64| { let mut r = m(&[(PM, v)]); for t in toks { r.insert(t.to_string(), -50); } r };
+    for o in ["o1", "o2"] { score(&c, "s", &st(o, 1), &sydney(), w, &with(30), V2); }
+    let s = st("victim", 1);
+    let (v, p) = score(&c, "v", &s, C, w, &with(30), V2);
+    assert_eq!((verdict(&v, PM), p), (Verdict::Novel, NOVEL_POINTS), "counted and paid");
+    assert_eq!(flag_kinds(&c, "victim"), ["gps_vs_own_fingerprint"]);
+    let (v, _) = score(&c, "v", &s, C, w + 1, &with(80), V2 + 1);
+    assert_eq!(verdict(&v, PM), Verdict::Novel);
+    assert_eq!(flags_of(&c, "victim").len(), 1, "its own sighting clears the next report");
+    assert_eq!(nstrikes(&c, &s), 0);
 }
