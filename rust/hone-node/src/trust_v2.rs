@@ -14,11 +14,13 @@
 //!    the same owner (any window); the same place in the same window (the same cell, or one
 //!    cell containing the other); or, within `LINK_WINDOWS` windows, the same established
 //!    home cell or overlapping Wi-Fi fingerprints (>= 2 shared `wifi.fp:*` tokens, or 1 when a
-//!    report carries a single token). A claimant is never linked to a voter by fingerprint
-//!    (tokens are public on chain and can be copied or filed first): only by owner, place in
-//!    the same window, or established home cell. Each side of a vote counts as the largest
-//!    set of mutually unlinked reports among its first `MAX_VOTERS` voters, so links never
-//!    chain through a third party and a planted report can never merge honest witnesses. A claim is voided only by >= 2 contradicting
+//!    report carries a single token). A claimant is linked to a voter only by owner or the
+//!    same place in the same window: home and fingerprint links apply only between voters
+//!    (tokens are public and can be copied, and anyone can make a cell their home). Each
+//!    side of a vote keeps one representative per owner and per (place, window) in cast
+//!    order, caps them at `MAX_VOTERS`, and counts the largest set of mutually unlinked
+//!    ones, so links never chain through a third party, a planted report can never merge
+//!    honest witnesses, and cheap duplicates cannot fill the cap. A claim is voided only by >= 2 contradicting
 //!    witnesses that outnumber the corroborating ones (with the claimant: 3 independent
 //!    witnesses). Votes linked to the claimant never count. A void costs no trust.
 //!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
@@ -82,11 +84,15 @@ pub const SPOOF_MIN_FAR_TOKENS: usize = 3;
 pub const FP_KNOWN_OWNERS: u64 = 2;
 pub const SPOOF_RINGS: i32 = 2;
 /// Calibration statistics: comparisons within `CAL_MAX_BANDS` bands are recorded, at most
-/// `CAL_MAX_PER_DAY` per (metric, model) per day. Never applied (see `same`).
+/// `CAL_MAX_PER_DAY` per (metric, model) per day, for at most `CAL_MAX_PAIRS` distinct
+/// (metric, model) pairs. Never applied (see `same`).
 const CAL_MAX_BANDS: i64 = 3;
 pub const CAL_MAX_PER_DAY: u64 = 8;
-/// Voters considered per side of one claim, in vote order (then owner, for votes cast before
-/// v2): bounds the work at seal however many funded accounts vote.
+pub const CAL_MAX_PAIRS: u64 = 256;
+/// A model name: 1..=MODEL_MAX_LEN of [a-z0-9_.]; anything else counts as no model.
+pub const MODEL_MAX_LEN: usize = 24;
+/// Representatives considered per side of one claim (one per owner and per place-window, in
+/// cast order): bounds the work at seal however many funded accounts vote.
 pub const MAX_VOTERS: usize = 64;
 /// Work budget of the independent-set search (then the best set found so far counts).
 const MIS_BUDGET: u64 = 20_000;
@@ -161,8 +167,8 @@ impl Rep {
               home: String::new(), fp: BTreeSet::new(), model: String::new() }
     }
     fn is_bare(&self) -> bool { self.cell.is_empty() }
-    /// As a claimant: never linked by fingerprint (owner, place, home only).
-    pub fn as_claimant(&self) -> Rep { Rep { fp: BTreeSet::new(), ..self.clone() } }
+    /// As a claimant: linked only by owner or the same place in the same window.
+    pub fn as_claimant(&self) -> Rep { Rep { fp: BTreeSet::new(), home: String::new(), ..self.clone() } }
     pub fn to_json(&self) -> Value {
         json!({ "seat": self.seat, "owner": self.owner, "cell": self.cell, "window": self.window,
                 "home": self.home, "fp": self.fp, "model": self.model })
@@ -431,7 +437,10 @@ pub enum Begin {
 }
 
 pub fn model_of(metrics: &BTreeMap<String, i64>) -> String {
-    metrics.keys().find_map(|k| k.strip_prefix("dev.model:")).unwrap_or("").to_owned()
+    let m = metrics.keys().find_map(|k| k.strip_prefix("dev.model:")).unwrap_or("");
+    let ok = !m.is_empty() && m.len() <= MODEL_MAX_LEN
+        && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
+    if ok { m.to_owned() } else { String::new() }
 }
 
 /// Misconduct checks for one report (called once per signed content: see `once`), then the
@@ -534,7 +543,8 @@ pub fn same(_chain: &Chain, _m: &str, v: i64, _vm: &str, ev: i64, _em: &str, ban
 /// Record one disagreement between two independent witnesses (different owners, both with
 /// trust > 0: the caller checks) on different self-declared models, per (metric, model):
 /// count and sum of the difference in milli-units (each within CAL_MAX_BANDS bands), at most
-/// CAL_MAX_PER_DAY per model a day. Statistics only, never applied.
+/// CAL_MAX_PER_DAY per model a day, for at most CAL_MAX_PAIRS pairs (existing pairs keep
+/// updating). One key per pair. Statistics only, never applied.
 #[allow(clippy::too_many_arguments)]
 pub fn record_disagreement(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64, epoch: u64) {
     if vm.is_empty() || em.is_empty() || vm == em { return; }
@@ -542,29 +552,47 @@ pub fn record_disagreement(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em
     let r = v.saturating_sub(ev).saturating_mul(1000);
     if r.unsigned_abs() > lim.unsigned_abs() { return; }
     let day = epoch / DAY_EPOCHS;
-    let dk = |model: &str| format!("v2calday:{m}:{model}:{day}");
-    if read_u64(chain, &dk(vm)) >= CAL_MAX_PER_DAY || read_u64(chain, &dk(em)) >= CAL_MAX_PER_DAY { return; }
-    for (model, d) in [(vm, r), (em, -r)] {
-        bump(chain, &dk(model));
-        let k = format!("v2calstat:{m}:{model}");
-        let st = get_json(chain, &k).unwrap_or(json!({ "n": 0, "sum_milli": 0 }));
-        set_json(chain, &k, &json!({ "n": st["n"].as_u64().unwrap_or(0) + 1,
-            "sum_milli": st["sum_milli"].as_i64().unwrap_or(0).saturating_add(d) }));
+    let key = |model: &str| format!("v2calstat:{m}:{model}");
+    let (sv, se) = (get_json(chain, &key(vm)), get_json(chain, &key(em)));
+    let new = sv.is_none() as u64 + se.is_none() as u64;
+    let pairs = read_u64(chain, "v2calpairs");
+    if pairs + new > CAL_MAX_PAIRS { return; }
+    let today = |st: &Option<Value>| st.as_ref().filter(|x| x["day"].as_u64() == Some(day)).and_then(|x| x["day_n"].as_u64()).unwrap_or(0);
+    if today(&sv) >= CAL_MAX_PER_DAY || today(&se) >= CAL_MAX_PER_DAY { return; }
+    if new > 0 { put(chain, "v2calpairs", pairs + new); }
+    for (model, st, d) in [(vm, &sv, r), (em, &se, -r)] {
+        let n = st.as_ref().and_then(|x| x["n"].as_u64()).unwrap_or(0);
+        let sum = st.as_ref().and_then(|x| x["sum_milli"].as_i64()).unwrap_or(0);
+        set_json(chain, &key(model), &json!({ "n": n + 1, "sum_milli": sum.saturating_add(d), "day": day, "day_n": today(st) + 1 }));
     }
 }
 pub fn cal_stats(chain: &Chain, m: &str, model: &str) -> Option<Value> { get_json(chain, &format!("v2calstat:{m}:{model}")) }
 
 // ── verdict ──────────────────────────────────────────────────────────────────────
 
-/// Votes of one kind: the v2 record of each voter (`ev`) in vote order, then a bare owner
-/// (in owner order) for each vote cast before v2.
+/// Votes of one kind in the order they were cast: the votes cast before v2 first (a bare
+/// owner each; they carry no v2 record, in owner order), then the v2 records (`ev`) in vote
+/// order.
 fn votes(c: &Value, kind: &str) -> Vec<Rep> {
     let owners: Vec<String> = c[kind].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    let mut out: Vec<Rep> = Vec::new();
-    for r in c["ev"].as_array().into_iter().flatten().filter(|e| e["k"] == kind).filter_map(|e| Rep::from_json(&e["rep"])) {
+    let evs: Vec<Rep> = c["ev"].as_array().into_iter().flatten().filter(|e| e["k"] == kind).filter_map(|e| Rep::from_json(&e["rep"])).collect();
+    let mut out: Vec<Rep> = owners.iter().filter(|o| !evs.iter().any(|r| &r.owner == *o)).map(|o| Rep::bare(o)).collect();
+    for r in evs {
         if owners.contains(&r.owner) && !out.iter().any(|x| x.owner == r.owner) { out.push(r); }
     }
-    for o in owners { if !out.iter().any(|x| x.owner == o) { out.push(Rep::bare(&o)); } }
+    out
+}
+
+/// One representative per owner and per (place, window) — a cell and the cells containing it
+/// or contained in it are one place, as in `linked` — keeping the first in cast order, then at
+/// most MAX_VOTERS of them.
+fn representatives(v: Vec<Rep>) -> Vec<Rep> {
+    let mut out: Vec<Rep> = Vec::new();
+    for r in v {
+        if out.len() >= MAX_VOTERS { break; }
+        let dup = out.iter().any(|x| x.owner == r.owner || (x.window == r.window && same_place(&x.cell, &r.cell)));
+        if !dup { out.push(r); }
+    }
     out
 }
 
@@ -586,7 +614,7 @@ pub fn decide(chain: &Chain, c: &Value, cell: &str, m: &str, w: u64, epoch: u64)
     let both: BTreeSet<&str> = corr_all.iter().map(|r| r.owner.as_str())
         .filter(|o| contra_all.iter().any(|r| r.owner == *o)).collect();
     let keep = |v: &[Rep]| -> Vec<Rep> {
-        v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).take(MAX_VOTERS).cloned().collect()
+        representatives(v.iter().filter(|r| !both.contains(r.owner.as_str()) && !linked(r, &claimant)).cloned().collect())
     };
     let (corr, contra) = (keep(&corr_all), keep(&contra_all));
     let corr_set = independent(&corr.iter().collect::<Vec<_>>());

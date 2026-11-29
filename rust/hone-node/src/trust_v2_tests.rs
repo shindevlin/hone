@@ -245,6 +245,92 @@ fn voters_per_side_are_capped() {
     assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(MAX_VOTERS as u64));
 }
 
+fn claim_with(c: &Chain, w0: u64, owner: &str, corr: &[Rep], contra: &[Rep]) {
+    let names = |v: &[Rep]| { let mut n: Vec<String> = v.iter().map(|r| r.owner.clone()).collect(); n.sort(); n };
+    let mut cj = serde_json::json!({ "owner": owner, "points": NOVEL_POINTS, "epoch": V2, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "crep": rep(owner, w0, &[]).to_json(), "corr": names(corr), "contra": names(contra) });
+    for r in corr { push_vote(&mut cj, "corr", r); }
+    for r in contra { push_vote(&mut cj, "contra", r); }
+    u::set_json(c, &u::claim_key(C, PM, w0), &cj);
+    decide(c, &cj, C, PM, w0, V2 + DECIDE_BY_EPOCHS);
+}
+
+/// Revision 4, item 1: 64 cheap duplicates (one cell, one window) voting first used to fill
+/// the cap and push honest voters out of the count, on either side.
+#[test]
+fn duplicates_voting_first_cannot_fill_the_cap() {
+    let (c, _d) = chain();
+    let sybils: Vec<Rep> = (0..MAX_VOTERS).map(|i| rep(&format!("s{i:02}"), 101, &[])).collect();
+    let honest: Vec<Rep> = (0..3).map(|i| rep(&format!("h{i}"), 102 + i as u64, &[])).collect();
+    // A false claim: the sybils contradict first (to hide the honest contradictors).
+    let mut contra = sybils.clone(); contra.extend(honest.clone());
+    claim_with(&c, 100, "liar", &[], &contra);
+    let cl = claim(&c, C, 100, PM);
+    assert_eq!((cl["status"].as_str(), cl["witnesses"]["contra"].as_u64()), (Some("void"), Some(4)));
+    // An honest claim: the sybils corroborate first (to hide the honest corroborators), two
+    // independent sybils contradict.
+    let mut corr = sybils.clone(); corr.extend(honest.iter().map(|r| Rep { owner: format!("g{}", r.owner), seat: format!("g{}", r.owner), ..r.clone() }));
+    let contra = vec![rep("x", 106, &[]), rep("y", 107, &[])];
+    claim_with(&c, 200, "honest", &corr, &contra);
+    let cl = claim(&c, C, 200, PM);
+    assert_eq!((cl["status"].as_str(), cl["witnesses"]["corr"].as_u64()), (Some("proven"), Some(4)));
+}
+
+/// Revision 4, item 2: a claimant that makes a cell its home no longer silences its residents.
+#[test]
+fn a_claimant_home_cell_does_not_silence_residents() {
+    let (c, _d) = chain();
+    let r1 = st("resident", 1);
+    for day in 0..3u64 {
+        let e = V2 + day * 2_880;
+        score(&c, "l", "liar", C, win(e), &m(&[("ble.crowd", 40)]), e);
+        score(&c, "r", &r1, C, win(e) + 1, &m(&[("ble.crowd", 40)]), e);
+    }
+    assert_eq!((home_of(&c, "liar"), home_of(&c, &r1)), (C.to_owned(), C.to_owned()));
+    let e = V2 + 3 * 2_880;
+    let w = win(e);
+    score(&c, "l", "liar", C, w, &m(&[(PM, 50)]), e);
+    let (v, _) = score(&c, "r", &r1, C, w + 1, &m(&[(PM, 300)]), e);
+    assert_eq!(verdict(&v, PM), Verdict::Contradict, "a resident still votes");
+    score(&c, "v", &st("visitor", 1), C, w + 2, &m(&[(PM, 300)]), e);
+    u::release_due(&c, e + DECIDE_BY_EPOCHS);
+    assert_eq!(status(&c, C, w, PM), "void");
+}
+
+/// Revision 4, item 3: for a claim pending at activation, the votes cast before v2 come first.
+#[test]
+fn votes_cast_before_v2_are_not_pushed_out() {
+    let (c, _d) = chain();
+    let cells = spread(MAX_VOTERS + 10);
+    // v2 voters, all in one fingerprint group (one witness), enough to fill the cap.
+    let fp = ["wifi.fp:f1f1f1f1", "wifi.fp:f2f2f2f2"];
+    let late: Vec<Rep> = cells.iter().enumerate().map(|(i, cell)| Rep { cell: cell.clone(), ..rep(&format!("v{i:02}"), 101 + (i as u64 % 3), &fp) }).collect();
+    let early = ["pre_a", "pre_b", "pre_c"];
+    let mut owners: Vec<String> = early.iter().map(|s| s.to_string()).chain(late.iter().map(|r| r.owner.clone())).collect();
+    owners.sort();
+    let mut cj = serde_json::json!({ "owner": "h", "points": NOVEL_POINTS, "epoch": V2 - 100, "status": "pending", "value": 50,
+        "decide_by": V2 + DECIDE_BY_EPOCHS, "contra": owners });
+    for r in &late { push_vote(&mut cj, "contra", r); }
+    u::set_json(&c, &u::claim_key(C, PM, 100), &cj);
+    decide(&c, &cj, C, PM, 100, V2 + DECIDE_BY_EPOCHS);
+    assert_eq!(claim(&c, C, 100, PM)["witnesses"]["contra"].as_u64(), Some(4), "3 votes from before v2 + the v2 group");
+}
+
+/// Revision 4, item 4: calibration statistics are bounded.
+#[test]
+fn calibration_statistics_are_bounded() {
+    let (c, _d) = chain();
+    assert_eq!(model_of(&m(&[("dev.model:pixel_7.a", 1)])), "pixel_7.a");
+    assert_eq!(model_of(&m(&[("dev.model:abcdefghijklmnopqrstuvwxyz", 1)])), "", "too long");
+    for i in 0..400u64 { record_disagreement(&c, PM, 55, &format!("m{i}"), 50, "base", 10, V2 + i * 2_880); }
+    assert_eq!(u::read_u64(&c, "v2calpairs"), CAL_MAX_PAIRS);
+    assert_eq!(c.store.state_scan_prefix("v2calstat:").len() as u64, CAL_MAX_PAIRS);
+    assert!(c.store.state_scan_prefix("v2calday").is_empty(), "no per-day keys");
+    let before = cal_stats(&c, PM, "m0").unwrap()["n"].as_u64().unwrap();
+    record_disagreement(&c, PM, 55, "m0", 50, "base", 10, V2 + 401 * 2_880);
+    assert_eq!(cal_stats(&c, PM, "m0").unwrap()["n"].as_u64(), Some(before + 1), "existing pairs keep updating");
+}
+
 #[test]
 fn home_cells_link_reports_within_the_link_span() {
     let (c, _d) = chain();

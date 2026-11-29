@@ -55,7 +55,8 @@ fn sybil_farm_in_one_building_cannot_void_or_vouch() {
     for (k, cell) in cells[..5].iter().enumerate() {
         assert_eq!(status(&c, cell, win(e0 + k as u64 * 10), PM), "proven", "honest claim {k}");
     }
-    assert_eq!(trust(&c, "sybil0"), before, "the farm cannot vouch for itself");
+    // The members are one witness among themselves (home links between voters): at most one.
+    assert!(trust(&c, "sybil0") <= before + 1, "the farm vouches for itself as one witness at most");
     assert!(farm_pts <= NOVEL_POINTS, "farm earned {farm_pts}: at most its one own novel claim");
     for k in 0..5 { assert_eq!(nstrikes(&c, &st(&format!("honest{k}"), 1)), 0); }
 }
