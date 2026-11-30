@@ -1320,7 +1320,7 @@ class H(BaseHTTPRequestHandler):
             if m:
                 latin = unquote(m.group(1))
                 ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
-                if limited("xc:" + ip, 60, 3600):
+                if not getattr(self, "_api", None) and limited("xc:" + ip, 60, 3600):  # partner calls: plan limits instead
                     return self._send(429, {"error": "slow down"})
                 try:
                     recs = xc_calls(latin)
