@@ -43,6 +43,8 @@ mod clock;
 mod config;
 mod mem_profile;
 mod usefulness;
+#[cfg(test)]
+mod trust_golden;
 mod sign_guard;
 mod sensor_seat;
 mod heard_at;
