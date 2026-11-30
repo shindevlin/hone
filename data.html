@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HONE Data Console</title>
+<meta name="description" content="Keys, usage and billing for the HONE data API.">
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#1d1f22;--dim:#5d636b;--line:#e3dfd6;--accent:#c4560a;--ok:#2f7a3c;--warn:#a36b00;--bad:#b3261e;--code:#f1eee7}
+@media (prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--ink:#ecebe7;--dim:#a2a7ad;--line:#2c3035;--accent:#ff9a4d;--ok:#7fd18b;--warn:#e7b85a;--bad:#ff8a80;--code:#23272b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}h1{font-size:28px;margin:8px 0 4px}h2{font-size:19px;margin:28px 0 10px}
+.dim{color:var(--dim)}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:12px 0}
+label{display:block;font-weight:600;margin:10px 0 4px}input,select{width:100%;max-width:420px;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font:inherit}
+button{height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.err{color:var(--bad);min-height:1.5em}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--dim);font-weight:600}
+.scroll{overflow-x:auto}.pill{display:inline-block;padding:1px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1px solid var(--line)}
+.paid,.native{color:var(--ok)}.test{color:var(--warn)}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+pre{background:var(--code);border-radius:10px;padding:12px;overflow-x:auto;margin:8px 0}.key{word-break:break-all;background:var(--code);padding:10px;border-radius:10px;border:1px dashed var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}.hide{display:none}
+nav a{color:var(--accent);text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<nav class="row" style="justify-content:space-between"><span class="row"><a href="/">HONE</a><a href="/live">Live</a><a href="/provide">My data</a></span><span class="row"><span id="who" class="dim"></span><button class="ghost hide" id="out">Sign out</button></span></nav>
+<h1>Data console</h1>
+<p class="dim">Keys, usage and billing for the HONE data API: birds, insects, coverage and every data product Hone builds. Sending data in is always free; reading Hone's data products is metered.</p>
+
+<section id="signin" class="card">
+  <h2 style="margin-top:0">Sign in</h2>
+  <p class="dim">Use your Hone account (the same email and password as the apps). No account yet? <a href="/provide#signup">Create one here</a>, then come back and sign in.</p>
+  <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <div class="row" style="margin-top:14px"><button id="go">Sign in</button></div>
+  <div class="err" id="e-in"></div>
+  <p class="dim"><a href="/provide#reset">Forgot your password?</a></p>
+</section>
+
+<section id="home" class="hide">
+  <div class="card">
+    <h2 style="margin-top:0">Your partners</h2>
+    <p class="dim">A partner is the app or company that calls the API. Each has its own keys, plan and balance.</p>
+    <div id="plist"></div>
+    <div class="row" style="margin-top:12px"><input id="pname" placeholder="Company or app name" style="max-width:300px"><button id="pnew">Create partner</button></div>
+    <div class="err" id="e-home"></div>
+  </div>
+</section>
+
+<section id="partner" class="hide">
+  <div class="row" style="justify-content:space-between"><h2 id="ptitle" style="margin:16px 0 0"></h2><button class="ghost" id="back">All partners</button></div>
+  <div class="card stats" id="pstats"></div>
+  <div class="card">
+    <h2 style="margin-top:0">Keys</h2>
+    <p class="dim">A key is shown once, when it's made. Keep it on your server; never ship it in an app.</p>
+    <div id="newkey" class="hide"><p><b>Your new key</b> (copy it now; it won't be shown again):</p><div class="key" id="keytext"></div><div class="row" style="margin-top:8px"><button class="ghost" id="copy">Copy</button></div></div>
+    <div class="scroll"><table><thead><tr><th>Key</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody id="keys"></tbody></table></div>
+    <div class="row" style="margin-top:12px"><input id="klabel" placeholder="Label, e.g. production server" style="max-width:300px"><button id="knew">New key</button></div>
+    <div class="err" id="e-keys"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Usage</h2>
+    <div class="scroll"><table><thead><tr><th>Kind of call</th><th>Price (hunits)</th><th>Today</th><th>Last 30 days</th><th>Charged (30 days)</th></tr></thead><tbody id="usage"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Add balance</h2>
+    <p class="dim" id="topnote">Open an invoice for the hunits you want. Your balance is credited when the payment is confirmed.</p>
+    <div class="row"><input id="hunits" type="number" min="1000" step="1000" value="100000" style="max-width:200px"><select id="prov" style="max-width:200px"></select><button id="topup">Open invoice</button></div>
+    <div class="err" id="e-top"></div>
+    <div class="scroll"><table><thead><tr><th>Invoice</th><th>Hunits</th><th>USD</th><th>Via</th><th>Status</th><th>Opened</th></tr></thead><tbody id="invoices"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Ledger</h2>
+    <div class="scroll"><table><thead><tr><th>When</th><th>What</th><th>Hunits</th><th>Balance after</th><th>Note</th></tr></thead><tbody id="ledger"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Quickstart</h2>
+    <pre id="quick"></pre>
+    <p class="dim">Full route list: <a id="idx" href="#">GET /api/v1</a>.</p>
+  </div>
+</section>
+</main>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+let API = "/api/v1", T = null, cur = null;
+try { T = sessionStorage.getItem("hone_console"); } catch (e) {}
+const fmt = n => (n == null ? "-" : Number(n).toLocaleString());
+const when = s => s ? new Date(s * 1000).toLocaleString() : "-";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function base() {
+  try { const r = await fetch("/api/v1"); if (r.ok) return; } catch (e) {}
+  API = "/api/birds/v1";
+}
+async function call(path, body, method) {
+  const h = {"Content-Type": "application/json"}; if (T) h.Authorization = "Bearer " + T;
+  const r = await fetch(API + path, {method: method || (body ? "POST" : "GET"), headers: h, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "/console/login") { signout(); throw new Error("Please sign in again."); }
+  if (!r.ok) throw new Error(j.error || ("Error " + r.status));
+  return j;
+}
+function show(id) { for (const s of ["signin", "home", "partner"]) $(s).classList.toggle("hide", s !== id); $("out").classList.toggle("hide", id === "signin"); }
+function signout() { if (T) call("/console/logout", {}).catch(() => {}); T = null; try { sessionStorage.removeItem("hone_console"); } catch (e) {} $("who").textContent = ""; show("signin"); }
+$("out").onclick = signout;
+$("go").onclick = async () => {
+  $("e-in").textContent = ""; $("go").disabled = true;
+  try { T = (await call("/console/login", {email: $("em").value, password: $("pw").value})).token; $("pw").value = "";
+        try { sessionStorage.setItem("hone_console", T); } catch (e) {} await home(); }
+  catch (e) { $("e-in").textContent = e.message; } $("go").disabled = false;
+};
+async function home() {
+  const me = await call("/console/me");
+  $("who").textContent = me.account.email;
+  $("prov").innerHTML = me.providers.map(p => `<option value="${esc(p)}">${p === "manual" ? "Pay by arrangement" : esc(p)}</option>`).join("");
+  $("plist").innerHTML = me.partners.length ? `<div class="scroll"><table><thead><tr><th>Partner</th><th>Plan</th><th>Balance</th><th></th></tr></thead><tbody>${
+    me.partners.map(p => `<tr><td><b>${esc(p.name)}</b><br><code>${esc(p.partner)}</code></td><td><span class="pill ${esc(p.plan)}">${esc(p.plan)}</span></td><td>${fmt(p.balance_hunits)} hunits</td><td><button class="ghost" data-p="${esc(p.partner)}">Open</button></td></tr>`).join("")
+  }</tbody></table></div>` : `<p class="dim">No partners yet. Create one below; it starts on the free test plan.</p>`;
+  $("plist").querySelectorAll("button[data-p]").forEach(b => b.onclick = () => open(b.dataset.p));
+  show("home");
+}
+$("pnew").onclick = async () => { $("e-home").textContent = ""; try { const r = await call("/console/partners", {name: $("pname").value}); $("pname").value = ""; await open(r.partner); } catch (e) { $("e-home").textContent = e.message; } };
+$("back").onclick = () => home();
+async function open(p) {
+  cur = p; const v = await call("/console/partners/" + p); const u = v.usage;
+  $("ptitle").innerHTML = `${esc(u.name)} <span class="pill ${esc(u.plan)}">${esc(u.plan)}</span>`;
+  const tot = o => Object.values(o).reduce((a, x) => ({calls: a.calls + x.calls, hunits: a.hunits + x.hunits, would: a.would + x.would_hunits}), {calls: 0, hunits: 0, would: 0});
+  const t30 = tot(u.last_30_days), td = tot(u.today);
+  $("pstats").innerHTML = `<div class="stat"><span class="dim">Balance</span><b>${fmt(u.balance_hunits)}</b><span class="dim">hunits</span></div>
+    <div class="stat"><span class="dim">Calls today</span><b>${fmt(td.calls)}</b></div><div class="stat"><span class="dim">Calls, 30 days</span><b>${fmt(t30.calls)}</b></div>
+    <div class="stat"><span class="dim">${u.plan === "paid" ? "Charged, 30 days" : "Would cost, 30 days"}</span><b>${fmt(u.plan === "paid" ? t30.hunits : t30.would)}</b><span class="dim">hunits</span></div>
+    <div class="stat" style="grid-column:1/-1"><span class="dim">${esc(u.plan_note)}</span></div>`;
+  $("usage").innerHTML = Object.entries(v.prices_hunits).map(([c, pr]) => { const a = u.today[c] || {}, b = u.last_30_days[c] || {};
+    return `<tr><td>${esc(c)}</td><td>${fmt(pr)}</td><td>${fmt(a.calls || 0)}</td><td>${fmt(b.calls || 0)}</td><td>${fmt(b.hunits || 0)}</td></tr>`; }).join("");
+  $("keys").innerHTML = v.keys.map(k => `<tr><td><code>${esc(k.prefix)}…</code></td><td>${esc(k.label)}</td><td>${when(k.created)}</td><td>${when(k.last_used)}</td><td>${
+    k.revoked ? '<span class="dim">revoked</span>' : `<button class="ghost" data-k="${esc(k.prefix)}">Revoke</button>`}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">No keys yet.</td></tr>`;
+  $("keys").querySelectorAll("button[data-k]").forEach(b => b.onclick = async () => { try { await call(`/console/partners/${cur}/keys/revoke`, {prefix: b.dataset.k}); await open(cur); } catch (e) { $("e-keys").textContent = e.message; } });
+  $("invoices").innerHTML = v.invoices.map(i => `<tr><td><code>${esc(i.invoice)}</code></td><td>${fmt(i.hunits)}</td><td>${i.usd_cents == null ? "-" : "$" + (i.usd_cents / 100).toFixed(2)}</td><td>${esc(i.provider)}</td><td>${esc(i.status)}</td><td>${when(i.created)}</td></tr>`).join("") || `<tr><td colspan="6" class="dim">No invoices.</td></tr>`;
+  $("ledger").innerHTML = v.ledger.map(l => `<tr><td>${when(l.t)}</td><td>${esc(l.kind)}</td><td>${fmt(l.hunits)}</td><td>${fmt(l.balance_after)}</td><td>${esc(l.note)}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">Nothing yet.</td></tr>`;
+  const origin = location.origin;
+  $("quick").textContent = `curl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/birds/range?country=SV"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/insects/area?cell=876d24ab4ffffff"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/usage"`;
+  $("idx").href = API; $("newkey").classList.add("hide"); show("partner");
+}
+$("knew").onclick = async () => { $("e-keys").textContent = ""; try { const r = await call(`/console/partners/${cur}/keys`, {label: $("klabel").value}); $("klabel").value = ""; await open(cur);
+  $("keytext").textContent = r.key; $("newkey").classList.remove("hide"); } catch (e) { $("e-keys").textContent = e.message; } };
+$("copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("keytext").textContent);
+$("topup").onclick = async () => { $("e-top").textContent = ""; try { const r = await call(`/console/partners/${cur}/topup`, {hunits: Number($("hunits").value), provider: $("prov").value});
+  await open(cur); $("e-top").style.color = "var(--ok)"; $("e-top").textContent = `Invoice ${r.invoice} opened. ${r.pay || ""}`; } catch (e) { $("e-top").style.color = ""; $("e-top").textContent = e.message; } };
+base().then(() => { if (T) home().catch(() => signout()); else show("signin"); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HONE Live</title>
+<meta name="description" content="Where data is being provided to Hone right now.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#1d1f22;--dim:#5d636b;--line:#e3dfd6;--accent:#c4560a}
+@media (prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--ink:#ecebe7;--dim:#a2a7ad;--line:#2c3035;--accent:#ff9a4d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}h1{font-size:28px;margin:6px 0}.dim{color:var(--dim)}
+#map{height:min(62vh,560px);border-radius:14px;border:1px solid var(--line)}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+select{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;font:inherit}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.stat b{display:block;font-size:22px}
+a{color:var(--accent)}nav{display:flex;gap:16px}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">HONE</a><a href="/provide">My data</a><a href="/data">Buy data</a></nav>
+<h1>Live</h1>
+<p class="dim">Where data is being provided to Hone. Areas are about 250 km² so no home or person can be picked out. Companies with an API key see ~5 km² areas, only where at least three providers are active.</p>
+<div class="row"><label>Show the last <select id="hours"><option value="1">hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+<label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option></select></label>
+<span class="dim" id="when"></span></div>
+<div id="map"></div>
+<div class="stats" id="stats"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+<script>
+(() => {
+const map = L.map("map", {worldCopyJump: true}).setView([13.7, -89.2], 6);
+fetch("/api/birds/mapconfig").then(r => r.json()).catch(() => ({})).then(c => L.tileLayer(c.url || "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {maxZoom: 12, attribution: c.attribution || "© OpenStreetMap contributors"}).addTo(map));
+let layer = L.layerGroup().addTo(map), data = null;
+const $ = id => document.getElementById(id), fmt = n => Number(n).toLocaleString(undefined, {maximumFractionDigits: 1});
+const val = (c, k) => k === "all" ? Object.values(c.kinds).reduce((a, b) => a + b, 0) : (c.kinds[k] || 0);
+function draw() {
+  layer.clearLayers(); const k = $("kind").value; const vals = data.cells.map(c => val(c, k)).filter(v => v > 0);
+  const max = Math.max(1, ...vals);
+  for (const c of data.cells) { const v = val(c, k); if (!v) continue;
+    const poly = L.polygon(h3.cellToBoundary(c.cell), {weight: 1, color: "#c4560a", fillColor: "#c4560a", fillOpacity: 0.15 + 0.6 * Math.sqrt(v / max)});
+    poly.bindPopup(Object.entries(c.kinds).map(([kk, vv]) => `${kk}: ${fmt(vv)}`).join("<br>") + (c.providers ? `<br>${c.providers} providers` : ""));
+    layer.addLayer(poly); }
+  const t = data.totals; $("stats").innerHTML = [["birds", "bird records"], ["listening", "hours listened"], ["insects", "insect hours"], ["coverage", "coverage reports"], ["flipper", "Flipper reports"]]
+    .map(([kk, lab]) => `<div class="stat"><b>${fmt(t[kk] || 0)}</b><span class="dim">${lab}</span></div>`).join("") +
+    `<div class="stat"><b>${data.chain_sensors ?? "-"}</b><span class="dim">sensors on chain</span></div><div class="stat"><b>${data.cells.length}</b><span class="dim">areas active</span></div>`;
+  $("when").textContent = "Updated " + new Date(data.generated * 1000).toLocaleTimeString();
+}
+async function load() { const r = await fetch(`/api/v1/live?res=5&hours=${$("hours").value}`); data = await r.json(); draw(); }
+$("hours").onchange = load; $("kind").onchange = draw; load(); setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>
