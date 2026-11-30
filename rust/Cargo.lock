@@ -2509,6 +2509,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "hex",
+ "hone-license",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -2830,6 +2831,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "hex",
+ "hone-license",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2838,6 +2840,10 @@ dependencies = [
  "tracing-subscriber",
  "wasmtime",
 ]
+
+[[package]]
+name = "hone-license"
+version = "0.1.0"
 
 [[package]]
 name = "hone-market"
@@ -2849,6 +2855,7 @@ dependencies = [
  "dirs-next",
  "hex",
  "hmac 0.12.1",
+ "hone-license",
  "hone-types",
  "jsonwebtoken",
  "once_cell",
@@ -2891,6 +2898,7 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "hone-contract-runtime",
+ "hone-license",
  "hone-types",
  "libc",
  "libp2p",
@@ -2933,6 +2941,7 @@ dependencies = [
  "dirs-next",
  "futures",
  "hex",
+ "hone-license",
  "hone-types",
  "libp2p",
  "rand 0.8.6",
