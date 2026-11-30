@@ -187,11 +187,13 @@
     zoomControl: true,
   });
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    subdomains: 'abcd',
-    maxZoom: 19,
-  }).addTo(map);
+  // CARTO's basemaps now need a key; the basemap comes from Hone's config (keyless OpenStreetMap by default).
+  fetch('/api/birds/mapconfig').then(function (r) { return r.json(); }).catch(function () { return {}; }).then(function (c) {
+    L.tileLayer(c.url || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: c.attribution || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: c.maxZoom || 19,
+    }).addTo(map);
+  });
 
   // ── Legend ──────────────────────────────────────────────────────
   var legend = L.control({ position: 'bottomright' });

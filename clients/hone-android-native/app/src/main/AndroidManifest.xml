@@ -1,24 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Node participation: networking + keep-alive -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Birderlands (same phone) can read what Hone heard and which account it uses, after the player allows it. -->
+    <permission
+        android:name="network.hone.permission.READ_HEARD"
+        android:label="@string/read_heard_label"
+        android:description="@string/read_heard_desc"
+        android:protectionLevel="dangerous" />
+    <!-- In-app updates: hand a verified APK to the system installer (user confirms). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: HONE updates itself without a tap when the new APK is signed with the same key. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- BLE: hear HONE device announces (e.g. the Flipper). Not used for location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- BLE scans ARE used for location now (sightings and crowd counts are location-stamped),
+         so no neverForLocation: with it Android also filters beacon results out of scans. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Rotating-id advert (spec 1a): the phone broadcasts its own rid. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Firmware install over Bluetooth: connect to the paired Flipper's serial service. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Firmware install by USB-C cable (Flipper as CDC-ACM serial). Optional: phones without USB host still install. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- Wi-Fi coverage sensing (spec 2a). BSSIDs are hashed with a RAM-only day key. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- ONVIF WS-Discovery (multicast probe for cameras on the home Wi-Fi). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Wake at UTC quarter-hours so rid and advertising address rotate on time. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- specialUse, NOT dataSync: on Android 15+ a dataSync FGS is capped at ~6h/24h then
+         force-stopped, taking the node offline daily. specialUse has no such cap. HONE ships
+         a signed APK by hash (no Play review), so the justification is declared on the
+         <service> below. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Sound sensing (bird check + ambient noise). Off until the user accepts the notice.
+         Audio stays in RAM; frames with human voices are dropped on the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Bird photos taken in HONE (capture evidence for rare records). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Ask for Doze/App Standby exemption so a carried phone keeps sensing. No effect while
+         docked/charging (Doze needs on-battery); matters when carried. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Sensor node roles (requested at runtime, Phase 2) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Coverage stamping keeps working with the app closed. Optional: without it the
+         phone stamps only while the app is open. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- Android 11+: lets Hone check Birderlands' signing certificate before taking its heard rows. -->
+    <queries>
+        <package android:name="net.honemesh.birderlands" />
+    </queries>
 
     <application
         android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.HONE">
 
         <activity
@@ -29,13 +86,76 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Invite link hand-off from https://honemesh.net/join: hone://join?ref=<code> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hone" android:host="join" />
+            </intent-filter>
+            <!-- A Flipper plugged in by USB opens HONE (the user still grants USB access). -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/flipper_usb" />
         </activity>
 
-        <!-- The node lives here, alive in the background. -->
+        <!-- The node lives here, alive in the background as a sensor node. -->
         <service
             android:name=".service.NodeService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse|location|microphone">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a HONE sensor node: continuously signs and submits verified sensor readings to the chain." />
+        </service>
 
+        <!-- Camera bird stations: audio only, while charging and on Wi-Fi. -->
+        <service
+            android:name=".station.StationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Listens to the audio of the user's own Wi-Fi camera to recognize bird species; no audio is stored or sent." />
+        </service>
+
+        <!-- Restart the node after reboot so a docked phone self-heals. -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Result of a self-update session (PackageInstaller). -->
+        <receiver
+            android:name=".update.UpdateStatusReceiver"
+            android:exported="false" />
+
+        <!-- UTC quarter-hour boundary: rotate rid + advertising set, close the window. -->
+        <receiver
+            android:name=".sightings.WindowAlarmReceiver"
+            android:exported="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+        <provider
+            android:name=".birds.HeardProvider"
+            android:authorities="${applicationId}.heard"
+            android:exported="true"
+            android:readPermission="network.hone.permission.READ_HEARD"
+            android:writePermission="network.hone.permission.READ_HEARD" />
     </application>
 </manifest>

@@ -1,3 +1,8 @@
+// Emulator-only build: ./gradlew -Pemulator assembleDebug. Adds the x86_64 h3, hone_miner and
+// hone_voiceprint libraries from src/emulator/jniLibs (gitignored, built by tools/build-emu-libs.sh).
+// The release script never passes -Pemulator and refuses any APK holding lib/x86_64/.
+val emulatorBuild = project.hasProperty("emulator")
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,16 +11,23 @@ plugins {
 
 android {
     namespace = "network.hone.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "network.hone.app"   // HONE brand — matches the Rust JNI/uniffi package
         minSdk = 26                            // 8.0+ (foreground services, notification channels)
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 38
+        versionName = "1.18.7"
+        // Commit shown in the signed device status.
+        buildConfigField("String", "GIT_COMMIT", "\"" + (runCatching {
+            ProcessBuilder("git", "rev-parse", "--short=8", "HEAD").directory(rootDir).start()
+                .inputStream.bufferedReader().readText().trim()
+        }.getOrNull()?.ifEmpty { null } ?: "unknown") + "\"")
         // The Rust core is loaded per-ABI as libhone_miner.so (Phase 0b/uniffi).
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // Phones: ARM only. x86_64 exists only in emulator builds (-Pemulator), never shipped.
+        ndk { abiFilters += if (emulatorBuild) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
+        if (emulatorBuild) versionNameSuffix = "-emulator"
     }
 
     buildTypes {
@@ -33,15 +45,38 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
+        // What phones get (adb, updater, listeners): ./gradlew assemblePhone. Same package as
+        // the installed app (network.hone.app.debug) and the same signing key as the debug
+        // builds before it, so phones upgrade in place and keep their seat keys, but NOT
+        // debuggable (Android 16 shows a 16 KB compatibility warning for debuggable apps).
+        create("phone") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
     }
 
-    buildFeatures { compose = true }
+    // Native libraries stay uncompressed and 16 KB page aligned in the APK.
+    packaging { jniLibs { useLegacyPackaging = false } }
+    // lintVital crashes inside lint on this project (lint bug); debug builds never ran it either.
+    lint { checkReleaseBuilds = false }
+
+    buildFeatures { compose = true; buildConfig = true }
+    androidResources { noCompress += "tflite" }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // litert 2.3.2's Kotlin API jar carries Kotlin 2.4 metadata; we only call its Java
+        // Interpreter API, so skip the metadata check rather than bump the project's Kotlin.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
 }
 
 dependencies {
@@ -65,13 +100,73 @@ dependencies {
 
     // Biometric wallet unlock (Phase 2)
     implementation("androidx.biometric:biometric:1.1.0")
+    // In-app reference calls (xeno-canto), streamed with a small phone cache.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-datasource:1.5.1")
+    implementation("androidx.media3:media3-database:1.5.1")
 
     // QR generation for receive flow (Phase 2) — no copy-paste; show/scan a code.
     implementation("com.google.zxing:core:3.5.3")
-
     // uniffi runtime dep for the generated bindings (JNA), added in Phase 0b:
-    // implementation("net.java.dev.jna:jna:5.14.0@aar")
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // Ed25519 verify of HONE BLE announces (lightweight API only, no JCA provider).
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    // H3 cells for the coverage map (ships an android-arm64 JNI build).
+    implementation("com.uber:h3:4.5.1")
+    // Play services fused location (high accuracy) when GMS is present; LocationManager otherwise.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
+    // Perch v2 on-device (LiteRT, the TensorFlow Lite runtime).
+    implementation("com.google.ai.edge.litert:litert:2.3.2")
+    // In-app bird photos with capture evidence (focus distance, parallax, motion).
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    // Bird maps: MapLibre (BSD-2) with OpenFreeMap tiles (no key).
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // real org.json for JVM unit tests (firmware manifest)
 }
+
+// h3-java ships its Android JNI builds as jar resources, which AGP does not package as
+// native libs. Copy them into a generated jniLibs dir; Cells loads them with
+// H3Core.newSystemInstance(). The other platforms' binaries are dropped from the APK.
+val h3Jni: Configuration by configurations.creating { isTransitive = false }
+dependencies { h3Jni("com.uber:h3:4.5.1") }
+val extractH3Jni by tasks.registering(Copy::class) {
+    from({ zipTree(h3Jni.singleFile) }) {
+        include("android-arm64/libh3-java.so", "android-arm/libh3-java.so")
+        eachFile { path = path.replace("android-arm64/", "arm64-v8a/").replace("android-arm/", "armeabi-v7a/") }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("h3jni"))
+}
+android {
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("h3jni"))
+    if (emulatorBuild) listOf("debug", "phone").forEach { sourceSets[it].jniLibs.srcDir("src/emulator/jniLibs") }
+    // golden vectors shared with hone-firmware and the node (tests/vectors at the repo root)
+    sourceSets["test"].resources.srcDir("../../../tests/vectors")
+    packaging {
+        resources.excludes += listOf(
+            "android-arm/**", "android-arm64/**", "darwin-arm64/**", "darwin-x64/**",
+            "linux-arm64/**", "linux-armv5/**", "linux-armv7/**", "linux-ppc64le/**",
+            "linux-s390x/**", "linux-x64/**", "linux-x86/**", "windows-x64/**", "windows-x86/**",
+            "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+        )
+    }
+}
+tasks.named("preBuild") { dependsOn(extractH3Jni) }
+// Phone builds must never carry x86_64 code (emulator stubs or libraries).
+val checkNoX86 by tasks.registering {
+    doLast {
+        if (emulatorBuild) return@doLast
+        val apks = fileTree(layout.buildDirectory.dir("outputs/apk")) { include("**/*.apk") }
+        apks.forEach { apk ->
+            val bad = zipTree(apk).matching { include("lib/x86_64/**", "lib/x86/**") }.files.map { it.name }
+            if (bad.isNotEmpty()) throw GradleException("${apk.name} holds x86 libraries: $bad")
+        }
+    }
+}
+tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" || it.name == "assemblePhone" }.configureEach { finalizedBy(checkNoX86) }
