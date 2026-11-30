@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "hone_version": "2.0.0",
+  "hone_version": "1.2.2",
   "chain_id": "hone",
-  "surface_hash": "e335ba1b3cdede4786063bee1d4684efae30e80e62607b5bd68486840be398a5",
+  "surface_hash": "263e90eb26175e138b25adf75264a194768a50207fc687f20889c81dea34e586",
   "entries": {
     "AccountApiKeySet": {
       "name": "AccountApiKeySet",
@@ -673,6 +673,136 @@
       "system_only": false,
       "stability": "stable"
     },
+    "BirdMerge": {
+      "name": "BirdMerge",
+      "summary": "Merge bird `from` into `into` (eval/MERGE_AUTHORITY.md). Signed by the key of a",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "from",
+          "ty": "String"
+        },
+        {
+          "name": "into",
+          "ty": "String"
+        },
+        {
+          "name": "evidence",
+          "ty": "String"
+        },
+        {
+          "name": "stats",
+          "ty": "std::collections::BTreeMap<String, u64>"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "BIRD_MERGE",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "from",
+        "into",
+        "evidence",
+        "stats",
+        "epoch"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "BirdObserve": {
+      "name": "BirdObserve",
+      "summary": "A seat reports a bird_id (seat key). The first report records the bird.",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "bird_id",
+          "ty": "String"
+        },
+        {
+          "name": "species",
+          "ty": "String"
+        },
+        {
+          "name": "cell_res7",
+          "ty": "String"
+        },
+        {
+          "name": "first_night",
+          "ty": "String"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "BIRD_OBSERVE",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "bird_id",
+        "species",
+        "cell_res7",
+        "first_night"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "BirdSplit": {
+      "name": "BirdSplit",
+      "summary": "Reverse a merge (crate Event::Split): re-opens the absorbed id `bird_id`. Seat key of a",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "bird_id",
+          "ty": "String"
+        },
+        {
+          "name": "stats",
+          "ty": "std::collections::BTreeMap<String, u64>"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "BIRD_SPLIT",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "bird_id",
+        "stats",
+        "epoch"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
     "BlobServeProof": {
       "name": "BlobServeProof",
       "summary": "Node proves it served a blob and claims a bandwidth reward.",
@@ -1311,6 +1441,179 @@
       "system_only": false,
       "stability": "stable"
     },
+    "DecideChallenge": {
+      "name": "DecideChallenge",
+      "summary": "Dispute a judgment on `entry_hash` (committed at `vote_epoch`); opens a jury.",
+      "fields": [
+        {
+          "name": "entry_hash",
+          "ty": "String"
+        },
+        {
+          "name": "vote_epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "task",
+          "ty": "String"
+        },
+        {
+          "name": "challenger",
+          "ty": "AccountId"
+        },
+        {
+          "name": "bond",
+          "ty": "Hunits"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        },
+        {
+          "name": "signature",
+          "ty": "Option<String>"
+        }
+      ],
+      "signing_type": "DECIDE_CHALLENGE",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "entry_hash",
+        "vote_epoch",
+        "task",
+        "challenger",
+        "bond",
+        "epoch"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "DecideCommit": {
+      "name": "DecideCommit",
+      "summary": "A decide node's sealed votes for judgment entries committed at `epoch`: the Merkle",
+      "fields": [
+        {
+          "name": "node",
+          "ty": "AccountId"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "root",
+          "ty": "String"
+        },
+        {
+          "name": "n_votes",
+          "ty": "u64"
+        },
+        {
+          "name": "model_hash",
+          "ty": "String"
+        },
+        {
+          "name": "capacity_per_100",
+          "ty": "u32"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        },
+        {
+          "name": "signature",
+          "ty": "Option<String>"
+        }
+      ],
+      "signing_type": "DECIDE_COMMIT",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "node",
+        "epoch",
+        "root",
+        "n_votes",
+        "model_hash",
+        "capacity_per_100"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "DecideReveal": {
+      "name": "DecideReveal",
+      "summary": "A juror's (or spot-checked node's) opened vote with its salt and Merkle proof",
+      "fields": [
+        {
+          "name": "entry_hash",
+          "ty": "String"
+        },
+        {
+          "name": "vote_epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "juror",
+          "ty": "AccountId"
+        },
+        {
+          "name": "task",
+          "ty": "String"
+        },
+        {
+          "name": "option",
+          "ty": "String"
+        },
+        {
+          "name": "conf_q8",
+          "ty": "u8"
+        },
+        {
+          "name": "t95_q8",
+          "ty": "u8"
+        },
+        {
+          "name": "salt",
+          "ty": "String"
+        },
+        {
+          "name": "proof",
+          "ty": "Vec<DecideProofStep>"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        },
+        {
+          "name": "signature",
+          "ty": "Option<String>"
+        }
+      ],
+      "signing_type": "DECIDE_REVEAL",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "entry_hash",
+        "vote_epoch",
+        "juror",
+        "task",
+        "option",
+        "conf_q8",
+        "t95_q8",
+        "salt",
+        "proof",
+        "epoch"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
     "DelegationGrant": {
       "name": "DelegationGrant",
       "summary": "Grant a delegate key permission to act on behalf of the grantor",
@@ -1478,6 +1781,7 @@
         "hardware_hash",
         "signed_by"
       ],
+      "signed_by_bound_to": "owner",
       "system_only": false,
       "stability": "stable"
     },
@@ -4217,6 +4521,14 @@
           "ty": "Option<String>"
         }
       ],
+      "signing_type": "MEMORY_DELETE",
+      "signing_fields": [
+        "account",
+        "chain_id",
+        "key",
+        "nonce",
+        "type"
+      ],
       "system_only": false,
       "stability": "stable"
     },
@@ -4252,6 +4564,15 @@
           "name": "signature",
           "ty": "Option<String>"
         }
+      ],
+      "signing_type": "MEMORY_SET",
+      "signing_fields": [
+        "account",
+        "chain_id",
+        "key",
+        "nonce",
+        "type",
+        "value"
       ],
       "system_only": false,
       "stability": "stable"
@@ -5374,6 +5695,31 @@
       "system_only": false,
       "stability": "stable"
     },
+    "RevokeAgentKey": {
+      "name": "RevokeAgentKey",
+      "summary": "Remove the account's agent key. Signed by active, owner or the agent key itself.",
+      "fields": [
+        {
+          "name": "account",
+          "ty": "AccountId"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signed_by_bound_to": "account",
+      "system_only": false,
+      "stability": "stable"
+    },
     "RevokeExternalSigner": {
       "name": "RevokeExternalSigner",
       "summary": "Revoke a previously granted external signer. Only the account's `active`",
@@ -6027,6 +6373,180 @@
       "system_only": true,
       "stability": "stable"
     },
+    "SensorSeatRegister": {
+      "name": "SensorSeatRegister",
+      "summary": "Register a referral-backed sensor seat `owner@seat_pubkey` (owner active key).",
+      "fields": [
+        {
+          "name": "owner",
+          "ty": "AccountId"
+        },
+        {
+          "name": "seat_pubkey",
+          "ty": "String"
+        },
+        {
+          "name": "kind",
+          "ty": "String"
+        },
+        {
+          "name": "referrer",
+          "ty": "Option<AccountId>"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "SENSOR_SEAT_REGISTER",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "owner",
+        "seat_pubkey",
+        "kind",
+        "referrer",
+        "nonce"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "SensorSeatSet": {
+      "name": "SensorSeatSet",
+      "summary": "Seat owner settings: autostake share of sensor rewards (bps).",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "autostake_bps",
+          "ty": "u64"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "SENSOR_SEAT_SET",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "autostake_bps",
+        "nonce"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "SensorSeatTransfer": {
+      "name": "SensorSeatTransfer",
+      "summary": "Move a seat to `to_owner` (owner active key + seat-key countersignature over the",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "to_owner",
+          "ty": "AccountId"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        },
+        {
+          "name": "seat_sig",
+          "ty": "String"
+        }
+      ],
+      "signing_type": "SENSOR_SEAT_TRANSFER",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "to_owner",
+        "nonce"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "SensorSummary": {
+      "name": "SensorSummary",
+      "summary": "One public `(cell, window)` sensor summary, scored for usefulness (spec 2026-11-02",
+      "fields": [
+        {
+          "name": "sensor_id",
+          "ty": "String"
+        },
+        {
+          "name": "owner",
+          "ty": "AccountId"
+        },
+        {
+          "name": "batch_hash",
+          "ty": "String"
+        },
+        {
+          "name": "cell",
+          "ty": "String"
+        },
+        {
+          "name": "window",
+          "ty": "u64"
+        },
+        {
+          "name": "metrics",
+          "ty": "std::collections::BTreeMap<String, i64>"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "SENSOR_SUMMARY",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "sensor_id",
+        "owner",
+        "batch_hash",
+        "cell",
+        "window",
+        "metrics"
+      ],
+      "signed_by_bound_to": "owner",
+      "system_only": false,
+      "stability": "stable"
+    },
     "SensorVouch": {
       "name": "SensorVouch",
       "summary": "Owner vouches for a sensor's data quality. Signed by posting key.",
@@ -6214,6 +6734,39 @@
           "ty": "Option<String>"
         }
       ],
+      "system_only": false,
+      "stability": "stable"
+    },
+    "SetAgentKey": {
+      "name": "SetAgentKey",
+      "summary": "Set or rotate the account's agent key. Signed by the account's active or owner key.",
+      "fields": [
+        {
+          "name": "account",
+          "ty": "AccountId"
+        },
+        {
+          "name": "agent_pubkey",
+          "ty": "String"
+        },
+        {
+          "name": "cap",
+          "ty": "Hunits"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signed_by_bound_to": "account",
       "system_only": false,
       "stability": "stable"
     },
@@ -7725,7 +8278,6 @@
         "token",
         "nonce"
       ],
-      "signed_by_bound_to": "from",
       "system_only": false,
       "stability": "stable"
     },
@@ -7990,6 +8542,12 @@
       "handler": "get_account",
       "stability": "stable"
     },
+    "GET /api/account/:account/agent-key": {
+      "method": "GET",
+      "path": "/api/account/:account/agent-key",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
     "GET /api/account/:account/chain-link-challenge": {
       "method": "GET",
       "path": "/api/account/:account/chain-link-challenge",
@@ -8095,6 +8653,18 @@
       "summary": "GET endpoints",
       "stability": "stable"
     },
+    "GET /api/bird/:bird_id": {
+      "method": "GET",
+      "path": "/api/bird/:bird_id",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "GET /api/bird/card/:card": {
+      "method": "GET",
+      "path": "/api/bird/card/:card",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
     "GET /api/blob/bandwidth/:cid": {
       "method": "GET",
       "path": "/api/blob/bandwidth/:cid",
@@ -8146,6 +8716,12 @@
       "path": "/api/chain/fork/:epoch",
       "handler": "get_fork_evidence",
       "summary": "Consensus / fork choice (T1-7, T1-8)",
+      "stability": "stable"
+    },
+    "GET /api/chain/healer": {
+      "method": "GET",
+      "path": "/api/chain/healer",
+      "handler": "get_healer_status",
       "stability": "stable"
     },
     "GET /api/chain/min_node_version": {
@@ -8236,6 +8812,18 @@
       "summary": "Cross-chain finality",
       "stability": "stable"
     },
+    "GET /api/decide/due/:node": {
+      "method": "GET",
+      "path": "/api/decide/due/:node",
+      "handler": "get_decide_due",
+      "stability": "stable"
+    },
+    "GET /api/decide/work/:node": {
+      "method": "GET",
+      "path": "/api/decide/work/:node",
+      "handler": "get_decide_work",
+      "stability": "stable"
+    },
     "GET /api/ens/repos/:name": {
       "method": "GET",
       "path": "/api/ens/repos/:name",
@@ -8267,6 +8855,12 @@
       "method": "GET",
       "path": "/api/entry/:hash",
       "handler": "get_entry_by_hash",
+      "stability": "stable"
+    },
+    "GET /api/entry/:hash/status": {
+      "method": "GET",
+      "path": "/api/entry/:hash/status",
+      "handler": "get_entry_status",
       "stability": "stable"
     },
     "GET /api/epoch/:epoch": {
@@ -8450,6 +9044,13 @@
       "summary": "Phone mining",
       "stability": "stable"
     },
+    "GET /api/net/peers": {
+      "method": "GET",
+      "path": "/api/net/peers",
+      "handler": "get_net_peers",
+      "summary": "Node dashboard",
+      "stability": "stable"
+    },
     "GET /api/node/health/detailed": {
       "method": "GET",
       "path": "/api/node/health/detailed",
@@ -8495,7 +9096,6 @@
       "method": "GET",
       "path": "/api/node/models",
       "handler": "get_node_models",
-      "summary": "Node dashboard",
       "stability": "stable"
     },
     "GET /api/node/network/capabilities": {
@@ -8679,6 +9279,24 @@
       "handler": "get_sensor",
       "stability": "stable"
     },
+    "GET /api/sensor/heard/:entry": {
+      "method": "GET",
+      "path": "/api/sensor/heard/:entry",
+      "handler": "get_heard_at",
+      "stability": "stable"
+    },
+    "GET /api/sensor/seat/:seat": {
+      "method": "GET",
+      "path": "/api/sensor/seat/:seat",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "GET /api/sensor/usefulness/:owner": {
+      "method": "GET",
+      "path": "/api/sensor/usefulness/:owner",
+      "handler": "get_sensor_usefulness",
+      "stability": "stable"
+    },
     "GET /api/sensors": {
       "method": "GET",
       "path": "/api/sensors",
@@ -8722,6 +9340,12 @@
       "method": "GET",
       "path": "/api/sessions/listings",
       "handler": "get_session_listings",
+      "stability": "stable"
+    },
+    "GET /api/setcert/halt": {
+      "method": "GET",
+      "path": "/api/setcert/halt",
+      "handler": "get_setcert_halt",
       "stability": "stable"
     },
     "GET /api/slash/:id": {
@@ -8790,10 +9414,29 @@
       "summary": "Staking extras",
       "stability": "stable"
     },
+    "GET /api/supply": {
+      "method": "GET",
+      "path": "/api/supply",
+      "handler": "get_supply",
+      "summary": "State Proofs (Phase 7)",
+      "stability": "stable"
+    },
     "GET /api/sync/blocks": {
       "method": "GET",
       "path": "/api/sync/blocks",
       "handler": "get_sync_blocks",
+      "stability": "stable"
+    },
+    "GET /api/sync/checkpoint/:epoch/:cursor": {
+      "method": "GET",
+      "path": "/api/sync/checkpoint/:epoch/:cursor",
+      "handler": "get_sync_checkpoint",
+      "stability": "stable"
+    },
+    "GET /api/sync/epoch_entries": {
+      "method": "GET",
+      "path": "/api/sync/epoch_entries",
+      "handler": "get_sync_epoch_entries",
       "stability": "stable"
     },
     "GET /api/sync/snapshot": {
@@ -9008,6 +9651,18 @@
       "summary": "git.honemesh.net/owner/repo  (short form — whole subdomain is the forge)",
       "stability": "stable"
     },
+    "POST /api/account/agent-key/revoke": {
+      "method": "POST",
+      "path": "/api/account/agent-key/revoke",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/account/agent-key/set": {
+      "method": "POST",
+      "path": "/api/account/agent-key/set",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
     "POST /api/account/api-key": {
       "method": "POST",
       "path": "/api/account/api-key",
@@ -9198,6 +9853,48 @@
       "summary": "Name auctions",
       "stability": "stable"
     },
+    "POST /api/bird/card/claim": {
+      "method": "POST",
+      "path": "/api/bird/card/claim",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/card/send": {
+      "method": "POST",
+      "path": "/api/bird/card/send",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/merge": {
+      "method": "POST",
+      "path": "/api/bird/merge",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/merge/consent": {
+      "method": "POST",
+      "path": "/api/bird/merge/consent",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/name": {
+      "method": "POST",
+      "path": "/api/bird/name",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/observe": {
+      "method": "POST",
+      "path": "/api/bird/observe",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/bird/split": {
+      "method": "POST",
+      "path": "/api/bird/split",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
     "POST /api/blob/serve-proof": {
       "method": "POST",
       "path": "/api/blob/serve-proof",
@@ -9326,6 +10023,18 @@
       "method": "POST",
       "path": "/api/coverage/report",
       "handler": "post_coverage_report",
+      "stability": "stable"
+    },
+    "POST /api/decide/commit": {
+      "method": "POST",
+      "path": "/api/decide/commit",
+      "handler": "post_decide_commit",
+      "stability": "stable"
+    },
+    "POST /api/decide/reveal": {
+      "method": "POST",
+      "path": "/api/decide/reveal",
+      "handler": "post_decide_reveal",
       "stability": "stable"
     },
     "POST /api/ensemble/post": {
@@ -9523,6 +10232,12 @@
       "method": "POST",
       "path": "/api/node/role/opt-out",
       "handler": "post_node_role_opt_out",
+      "stability": "stable"
+    },
+    "POST /api/node/role/self-stake": {
+      "method": "POST",
+      "path": "/api/node/role/self-stake",
+      "handler": "post_node_role_self_stake",
       "stability": "stable"
     },
     "POST /api/node/role/stake": {
@@ -9736,6 +10451,12 @@
       "method": "POST",
       "path": "/api/sensor/commit",
       "handler": "post_sensor_commit",
+      "stability": "stable"
+    },
+    "POST /api/sensor/key-register": {
+      "method": "POST",
+      "path": "/api/sensor/key-register",
+      "handler": "post_sensor_key_register",
       "summary": "Verasens: Sensors / IoT",
       "stability": "stable"
     },
@@ -9744,6 +10465,30 @@
       "path": "/api/sensor/register",
       "handler": "post_sensor_register",
       "summary": "Verasens: Sensors / IoT",
+      "stability": "stable"
+    },
+    "POST /api/sensor/seat/register": {
+      "method": "POST",
+      "path": "/api/sensor/seat/register",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/sensor/seat/set": {
+      "method": "POST",
+      "path": "/api/sensor/seat/set",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/sensor/seat/transfer": {
+      "method": "POST",
+      "path": "/api/sensor/seat/transfer",
+      "handler": "|State(s",
+      "stability": "stable"
+    },
+    "POST /api/sensor/summary": {
+      "method": "POST",
+      "path": "/api/sensor/summary",
+      "handler": "post_sensor_summary",
       "stability": "stable"
     },
     "POST /api/sensor/vouch": {
@@ -9778,6 +10523,12 @@
       "path": "/api/sessions/list",
       "handler": "post_session_list",
       "summary": "Session marketplace",
+      "stability": "stable"
+    },
+    "POST /api/setcert/unavailable": {
+      "method": "POST",
+      "path": "/api/setcert/unavailable",
+      "handler": "post_setcert_unavailable",
       "stability": "stable"
     },
     "POST /api/slash/appeal": {
