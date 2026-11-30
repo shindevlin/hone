@@ -52,7 +52,7 @@ object FlipperEnroll {
         "{\"chain_id\":\"hone\",\"type\":\"SENSOR_REGISTER\",\"sensor_id\":\"$sensorId\",\"owner\":\"$owner\"," +
             "\"sensor_type\":\"$type\",\"location\":null,\"signed_by\":\"$owner\"}"
 
-    private fun signer(seed: ByteArray) = SensorSigner { msg ->
+    internal fun signer(seed: ByteArray) = SensorSigner { msg ->
         Ed25519Signer().run { init(true, Ed25519PrivateKeyParameters(seed, 0)); update(msg, 0, msg.size); generateSignature() }
     }
 
@@ -80,5 +80,25 @@ object FlipperEnroll {
             out.add(if (r != null && r.accepted) "$sid: enrolled (lands at the next seal)" else "$sid: key refused ${r?.status ?: "offline"} ${r?.body?.take(120) ?: ""}")
         }
         return out
+    }
+
+    /**
+     * Best effort, once per id: a raw phone sensor id this owner has not enrolled yet (404) is registered and its
+     * device key enrolled, signed with the owner's posting key. An id that exists (any owner) is left alone:
+     * another owner's key is never touched. Returns true when something was submitted.
+     */
+    fun enrollRawIfMissing(ctx: Context, sid: String, owner: String, type: String, devicePubkeyHex: String): Boolean {
+        val (code, _) = ChainHttp.getWithCode("/api/sensor/$sid") ?: return false
+        if (code != 404) return false
+        val seed = RoleKeys.get(ctx, "posting") ?: return false
+        if (network.hone.app.telemetry.Telemetry.postingState(ctx, owner) == "mismatch") return false
+        val transport = NodeSensorTransport(ChainHttp.PUBLIC_BASE)
+        val sign = signer(seed)
+        val sig = sign.sign(registerMessage(sid, owner, type).toByteArray()).joinToString("") { "%02x".format(it) }
+        val body = JSONObject().put("sensor_id", sid).put("owner", owner).put("sensor_type", type)
+            .put("location", JSONObject.NULL).put("metadata", JSONObject().put("device", "phone")).put("signature", sig)
+        val r = runCatching { transport.post("/api/sensor/register", body.toString()) }.getOrNull()
+        if (r == null || !r.accepted) return false
+        return runCatching { SensorCommitClient("hone", transport).enrollDevice(sid, owner, devicePubkeyHex, sign) }.getOrNull()?.accepted == true
     }
 }

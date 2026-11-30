@@ -198,6 +198,27 @@ class NodeService : Service() {
         var accepted = 0L
         var rejected = 0L
         var lastError = ""
+        val blocked = HashMap<String, String>()    // sensor id -> the other owner it is enrolled to (never retried)
+        val enrollTried = HashSet<String>()
+
+        /** Counts one commit result; an "enrolled to <other>" refusal blocks the id and is not a new rejection. */
+        fun record(sensorId: String, resp: network.hone.app.data.SensorHttpResponse) {
+            if (resp.accepted) { accepted++; return }
+            val other = if (resp.status in 400..499) SensorNodeSettings.enrolledToOther(resp.body) else null
+            if (other != null) {
+                blocked[sensorId] = other
+                lastError = "these sensors belong to $other on chain; re-enrolling as ${sub?.settings?.owner}"
+                Log.w(TAG, "$sensorId is enrolled to $other: not retrying")
+                return
+            }
+            rejected++
+            lastError = resp.body.take(160)
+            Log.w(TAG, "commit $sensorId rejected (${resp.status}): $lastError")
+        }
+        fun enrolOnce(sensorId: String, identity: DeviceSensorIdentity, type: String) {
+            if (sub == null || !enrollTried.add(sensorId)) return
+            runCatching { network.hone.app.data.FlipperEnroll.enrollRawIfMissing(applicationContext, sensorId, sub.settings.owner, type, identity.publicKeyHex) }
+        }
 
         while (scope.isActive) {
             delay(COMMIT_INTERVAL_MS)
@@ -217,12 +238,14 @@ class NodeService : Service() {
                 if (prev != null && nowMs - prev.second < 15 * 60_000L && !changed(ch.id, prev.first, ch.value)) continue
                 lastSent[ch.id] = ch.value to nowMs
                 val sensorId = sub.settings.sensorId(ch.id)
+                if (sensorId in blocked) continue
                 val identity = identities[sensorId]
                     ?: runCatching { keystore.getOrCreate(sensorId) }
                         .onFailure { Log.e(TAG, "device key for $sensorId failed", it) }
                         .getOrNull()
                         ?.also { identities[sensorId] = it }
                     ?: continue
+                enrolOnce(sensorId, identity, sub.sensorType)
                 val batchHash = sha256Hex("$sensorId|$n|${ch.value}|${System.currentTimeMillis()}")
                 val batch = SensorReadingBatch(
                     sensorId = sensorId,
@@ -233,17 +256,14 @@ class NodeService : Service() {
                 )
                 val resp = runCatching { coordinator.submitWithEnrolledDevice(batch, identity) }
                     .getOrElse { e -> network.hone.app.data.SensorHttpResponse(0, e.message ?: "error") }
-                if (resp.accepted) accepted++ else {
-                    rejected++
-                    lastError = resp.body.take(160)
-                    Log.w(TAG, "commit $sensorId rejected (${resp.status}): $lastError")
-                }
+                record(sensorId, resp)
             }
             if ("sound" in sub.channels) {
                 val sensorId = sub.settings.sensorId("sound")
                 val identity = identities[sensorId]
                     ?: runCatching { keystore.getOrCreate(sensorId) }.getOrNull()?.also { identities[sensorId] = it }
-                if (identity != null) for (r in network.hone.app.sound.SoundSensing.drainReports()) {
+                if (identity != null && sensorId !in blocked) enrolOnce(sensorId, identity, "acoustic")
+                if (identity != null && sensorId !in blocked) for (r in network.hone.app.sound.SoundSensing.drainReports()) {
                     // Report stays on the phone (files/hone-node/sound); the chain gets its hash.
                     val batch = SensorReadingBatch(
                         sensorId = sensorId,
@@ -254,7 +274,7 @@ class NodeService : Service() {
                     )
                     val resp = runCatching { coordinator.submitWithEnrolledDevice(batch, identity) }
                         .getOrElse { e -> network.hone.app.data.SensorHttpResponse(0, e.message ?: "error") }
-                    if (resp.accepted) accepted++ else { rejected++; lastError = resp.body.take(160) }
+                    record(sensorId, resp)
                 }
             }
             writePubkeys(identities)

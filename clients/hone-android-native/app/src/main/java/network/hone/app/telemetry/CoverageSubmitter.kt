@@ -205,16 +205,28 @@ object CoverageSubmitter {
         val seed = Telemetry.seatSeedForChain(ctx)
         val sensorId = "coverage-${Telemetry.deviceId(ctx)}"
         var sent = 0
-        for ((k, row) in eligible) {
+        // ONE summary per (chain cell, window): several raw rows land on the same chain cell (moving between
+        // res-9 cells, at_home coarsening, unlocated rows at area_cell) and would otherwise be sent under the same
+        // sensorId with different values, which trust v2 treats as equivocation. See [mergeMetrics].
+        val groups = eligible.groupBy({ it.first }, { it.second })
+        for ((k, raws) in groups) {
             if (sent >= PER_ROUND) break
             val (c9, w) = k
-            val met = LinkedHashMap(metrics(row.third).filterKeys { SensorSummaryWire.METRIC.matches(it) && it !in MAP_ONLY_METRICS }.entries.take(SensorSummaryWire.MAX_METRICS - 4)
-                .associate { it.key to it.value })
-            if (row.third.optBoolean("loc_inferred") && c9.isNotEmpty()) {     // an empty cell is never also inferred
-                met["loc.inferred"] = 1L
-                met["loc.src"] = locSrcCode(row.third.optString("loc_src"))
-                if (row.third.has("loc_age_s")) met["loc.inferred_age_s"] = row.third.optLong("loc_age_s")
+            if (alreadyAccepted(ctx, c9, w)) {                      // this (cell, window) was accepted before: never a second one
+                raws.forEach { store.markSummary(it.first, it.second, MAP_ONLY) }
+                continue
             }
+            val perRow = raws.map { raw ->
+                val m = LinkedHashMap(metrics(raw.third).filterKeys { SensorSummaryWire.METRIC.matches(it) && it !in MAP_ONLY_METRICS }.entries.take(SensorSummaryWire.MAX_METRICS - 4)
+                    .associate { it.key to it.value })
+                if (raw.third.optBoolean("loc_inferred") && c9.isNotEmpty()) {     // an empty cell is never also inferred
+                    m["loc.inferred"] = 1L
+                    m["loc.src"] = locSrcCode(raw.third.optString("loc_src"))
+                    if (raw.third.has("loc_age_s")) m["loc.inferred_age_s"] = raw.third.optLong("loc_age_s")
+                }
+                m as Map<String, Long>
+            }
+            val met = LinkedHashMap(mergeMetrics(perRow).entries.take(SensorSummaryWire.MAX_METRICS).associate { it.key to it.value })
             if (met.isEmpty()) met["obs.none"] = 1L                       // nothing observed is a reading too
             val bh = runCatching { network.hone.app.raw.RawRecorder.shaFor(ctx, w) }.getOrDefault("")
             // Sync before submit: seq / prev_head on the chain's head once its gate is on (DeviceSync.kt).
@@ -236,13 +248,14 @@ object CoverageSubmitter {
                 else -> {
                     val j = runCatching { JSONObject(r.body) }.getOrNull()
                     if (r.code in 200..299 && j?.optBoolean("accepted") == true) {
-                        store.markSummary(row.first, row.second, System.currentTimeMillis())
+                        raws.forEach { store.markSummary(it.first, it.second, System.currentTimeMillis()) }   // every merged raw row
+                        rememberAccepted(ctx, c9, w)
                         Telemetry.upload(ctx, "summary", true)
                     } else {
                         val err = j?.optString("error")?.ifEmpty { null } ?: "HTTP ${r.code} ${r.body.take(100)}"
                         Telemetry.upload(ctx, "summary", false, err)
                         if (err.contains("not active")) return               // chain side not live: keep rows queued
-                        store.markSummary(row.first, row.second, REFUSED)
+                        raws.forEach { store.markSummary(it.first, it.second, REFUSED) }
                     }
                 }
             }
@@ -250,6 +263,39 @@ object CoverageSubmitter {
             Thread.sleep(PACE_MS)
         }
         Log.i(TAG, "summary round: $sent sent")
+    }
+
+    /**
+     * Merge rule for the raw rows of one (chain cell, window), per metric:
+     *  - counts and maxima (wifi.ap_count, ble.crowd, hone.devices, wifi.rssi_max, wifi.band.*, mobile_ap, flipper.*): max;
+     *  - scan / sample counts (wifi.scans, ble.scan_s, loc.samples): sum;
+     *  - wifi.fp:* tokens: union, then the caller's cap as before;
+     *  - everything else (medians rssi_p50 / acc_m_p50, env.*, histograms, loc.src ...): the row with the most
+     *    samples (wifi.scans + loc.samples) that has that metric; the earlier row wins a tie.
+     */
+    fun mergeMetrics(rows: List<Map<String, Long>>): Map<String, Long> {
+        if (rows.size == 1) return rows[0]
+        fun samples(m: Map<String, Long>) = (m["wifi.scans"] ?: 0L) + (m["loc.samples"] ?: 0L)
+        val best = rows.sortedByDescending { samples(it) }          // stable: ties keep row order
+        val out = LinkedHashMap<String, Long>()
+        for (k in rows.flatMap { it.keys }.distinct()) {
+            val v = rows.mapNotNull { it[k] }
+            out[k] = when {
+                k in SUM_METRICS -> v.sum()
+                k in MAX_METRICS_SET || k.startsWith("wifi.band.") || k.startsWith("flipper.") || k.startsWith("wifi.fp:") -> v.max()
+                else -> best.firstNotNullOf { it[k] }
+            }
+        }
+        return out
+    }
+    private val SUM_METRICS = setOf("wifi.scans", "ble.scan_s", "loc.samples")
+    private val MAX_METRICS_SET = setOf("wifi.ap_count", "ble.crowd", "hone.devices", "wifi.rssi_max", "mobile_ap")
+
+    /** (chain cell, window) pairs the chain already accepted, newest last, kept in prefs (last 4000). */
+    private fun acceptedList(ctx: Context) = prefs(ctx).getString("accepted_cw", "")!!.split(',').filter { it.isNotEmpty() }
+    private fun alreadyAccepted(ctx: Context, c: String, w: Long) = "$c|$w" in acceptedList(ctx)
+    private fun rememberAccepted(ctx: Context, c: String, w: Long) {
+        prefs(ctx).edit().putString("accepted_cw", (acceptedList(ctx) + "$c|$w").takeLast(4000).joinToString(",")).apply()
     }
 
     /** loc.src metric: 1 gps/fused, 2 network, 3 wifi_fp, 4 last verified, 5 ip, 6 home Wi-Fi, 0 none. */

@@ -29,6 +29,21 @@ data class SensorNodeSettings(
 
     fun sensorId(channelId: String): String {
         require(channelId.isNotBlank()) { "channelId must not be blank" }
-        return "$sensorIdPrefix-$channelId"
+        return "$sensorIdPrefix-${ownerTag(owner)}-$channelId"
+    }
+
+    companion object {
+        /** Owner part of a raw sensor id: the account name when it is plain, else 8 hex of its sha256.
+         *  A phone whose account changes then enrols fresh ids instead of colliding with the old owner's. */
+        fun ownerTag(owner: String): String {
+            val o = owner.trim().lowercase()
+            if (Regex("[a-z0-9_-]{1,24}").matches(o)) return o
+            return java.security.MessageDigest.getInstance("SHA-256").digest(o.toByteArray()).take(4)
+                .joinToString("") { "%02x".format(it) }
+        }
+
+        /** The other owner named by the node's "sensor 'x' is enrolled to 'a', not 'b'" refusal, else null. */
+        fun enrolledToOther(body: String): String? =
+            Regex("enrolled to '([^']+)'").find(body)?.groupValues?.get(1)
     }
 }
