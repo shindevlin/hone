@@ -16,6 +16,7 @@ API (JSON):
                               HONE_REFERRAL_CLUB_SHARE, 50/50); neither may be this account or share its signing
                               key or a seat with it.
   POST /api/accounts/login    {email,password,seat}
+  POST /api/accounts/google   {id_token,seat,ref?,consent?,consent_text?,kind?,business?,chain?} -> {token,user,new}
   (website sign-up, no phone: POST /api/v1/console/signup, hone_console.py)
   POST /api/accounts/verify   {code}                      (Bearer)
   POST /api/accounts/resend   {}                          (Bearer)
@@ -51,8 +52,19 @@ yet). A business has a public name and the kinds of place it is (restaurant, eco
 plan says what it pays; "free_partner" is a business that never pays (test partners).
 The seat envelope: {"payload": canonical {"kind":"seat_link","seat_pub","email_sha","label","ts"},
 "key":"seat","pub","sig"} signed by the phone's device key; it links that device to the account.
+
+Google sign-in (25 Nov): the app sends the ID token Android Credential Manager obtained. It is checked against
+Google's published certificates (cached only as long as their Cache-Control says), the audience list in
+HONE_GOOGLE_CLIENT_IDS, Google's issuer, exp, and email_verified, and it is accepted once (a replayed token is
+refused). Accounts are matched by Google's subject (sub), then by the verified email. Linking an email+password
+account keeps the password and the same handle (never a duplicate). Google guarantees gmail.com and Workspace
+(hd) addresses are current, so those are authoritative; for any other address Google may report an email it no
+longer hosts, so an existing account is only linked when it already proved that address (Hone's own code) or no
+account exists yet. New accounts follow signup's rules (consent, ref checked by ref_ok, handle u-...), are marked
+verified only when Google is authoritative, and otherwise get the usual 6-digit code. Nothing about the token,
+the email or the subject is logged.
 """
-import hashlib, hmac, json, os, re, secrets, threading, time, urllib.error, urllib.parse, urllib.request
+import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
@@ -126,6 +138,9 @@ def init(db, lock, bind, posting_key=None):
                  ("chain_proof", "TEXT DEFAULT ''"), ("ref_club", "TEXT DEFAULT 'none'")):
         if c not in cols:
             db.execute(f"ALTER TABLE users ADD COLUMN {c} {d}")
+    if "google_sub" not in cols:
+        db.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub)")
     db.commit()
     if _agentmail_key():
         threading.Thread(target=_mail_loop, daemon=True, name="agentmail").start()
@@ -578,7 +593,7 @@ def login(b):
     with _lock:
         r = _db.execute("SELECT handle, pw FROM users WHERE email=?", (email,)).fetchone()
     ok = False
-    if r:
+    if r and r[1]:
         try:
             ok = ph.verify(r[1], str(b.get("password", "")))
         except (VerifyMismatchError, InvalidHashError):
@@ -595,6 +610,137 @@ def login(b):
     handle = _claim(r[0], email, ch) if ch else r[0]
     _link(handle, pub, label)
     return {"token": _session(handle), "user": _public(_user(handle))}
+
+
+# Google's X.509 signing certificates are public; keep them only for the lifetime
+# indicated by the response. Validation fails closed if keys cannot be obtained.
+_google_certs = None
+_google_certs_until = 0
+_google_cert_lock = threading.Lock()
+_google_used = {}          # sha256("purpose\0token") -> when that single use lapses
+GOOGLE_TOKEN_MAX = 16384   # an ID token larger than this is not a Google token
+GOOGLE_USE_S = 3600        # Google ID tokens last an hour; remember a spent one for at least that long
+GOOGLE_HOME_DOMAINS = ("gmail.com", "googlemail.com")   # addresses Google itself hosts and keeps current
+
+
+def _google_identity(token, fresh=False):
+    """Verify a Google ID token. Returns (sub, email, name, authoritative): authoritative means Google hosts the
+    address (gmail.com or a Workspace domain it names in `hd`), so the address is safe to trust for linking."""
+    import jwt  # PyJWT with cryptography support
+    global _google_certs, _google_certs_until
+    clients = {x.strip() for x in os.environ.get("HONE_GOOGLE_CLIENT_IDS", "").split(",") if x.strip()}
+    if not clients or not isinstance(token, str) or len(token) > GOOGLE_TOKEN_MAX:
+        raise Refused("Google sign-in is unavailable. Please try again later.")
+    try:
+        with _google_cert_lock:
+            if _google_certs is None or time.time() >= _google_certs_until:
+                with urllib.request.urlopen("https://www.googleapis.com/oauth2/v1/certs", timeout=5) as response:
+                    certs = json.loads(response.read(128 * 1024))
+                    cache = response.headers.get("Cache-Control", "")
+                    max_age = re.search(r"(?:^|,)\s*max-age=(\d+)", cache, re.I)
+                    age = int(response.headers.get("Age", "0"))
+                    _google_certs = certs
+                    _google_certs_until = (time.time() + max(0, int(max_age.group(1)) - age)) if max_age else time.time()
+            cert = _google_certs.get(jwt.get_unverified_header(token).get("kid"))
+        if not cert:
+            raise ValueError("unknown key")
+        from cryptography import x509
+        key = x509.load_pem_x509_certificate(cert.encode()).public_key()
+        claims = jwt.decode(token, key, algorithms=["RS256"], audience=list(clients),
+                            issuer=["accounts.google.com", "https://accounts.google.com"],
+                            options={"require": ["exp", "iss", "aud", "sub", "email", "email_verified"]})
+        aud = claims.get("aud")
+        if isinstance(aud, list) and len(aud) > 1 and str(claims.get("azp") or "") not in clients:
+            raise ValueError("ambiguous audience")   # Google: with several audiences, azp must be ours
+        if fresh and (not isinstance(claims.get("iat"), int) or not 0 <= time.time() - claims["iat"] <= 300):
+            raise ValueError("stale token")
+        sub = claims.get("sub")
+        if claims.get("email_verified") is not True or not isinstance(sub, str) or not sub or len(sub) > 255:
+            raise ValueError("invalid identity")
+        email = _norm_email(claims.get("email"))
+        domain = email.rsplit("@", 1)[-1]
+        hd = str(claims.get("hd") or "").strip().lower()
+        authoritative = domain == hd if hd else domain in GOOGLE_HOME_DOMAINS
+        return sub, email, str(claims.get("name", ""))[:40], authoritative
+    except Exception:
+        raise Refused("Couldn't verify Google sign-in. Please try again.") from None
+
+
+def _google_consume(token, purpose):
+    """A verified ID token works once (Google's replay guidance); a captured token cannot sign in again.
+    Only a hash of the token is kept, and only until its hour is up."""
+    now = time.time()
+    key = hashlib.sha256((purpose + "\x00" + str(token)).encode()).hexdigest()
+    with _google_cert_lock:
+        if len(_google_used) > 20000:
+            for k in [k for k, until in _google_used.items() if until <= now] or list(_google_used)[:10000]:
+                _google_used.pop(k, None)
+        if _google_used.get(key, 0) > now:
+            return False
+        _google_used[key] = now + GOOGLE_USE_S
+    return True
+
+
+def google(b):
+    """Sign in (or sign up) with a Google ID token. The seat envelope links the phone exactly as signup/login
+    do, and a chain claim works as in login. Same limits as login: per email and per IP."""
+    token = b.get("id_token")
+    sub, email, name, authoritative = _google_identity(token)
+    if not _google_consume(token, "signin"):
+        raise Refused("That Google sign-in was already used. Tap Continue with Google again.")
+    now = time.time()
+    w = _login_rate.get(email)
+    if w and now - w[0] < 3600 and w[1] >= 10:
+        raise Refused("Too many tries. Please wait an hour and try again.")
+    # Count the attempt now; only a fully successful sign-in clears it, as a wrong password would not.
+    _login_rate[email] = [w[0], w[1] + 1] if w and now - w[0] < 3600 else [now, 1]
+    pub, label = _seat(b.get("seat"), email)
+    with _lock:
+        row = _db.execute("SELECT handle,email,google_sub,verified FROM users WHERE google_sub=?", (sub,)).fetchone()
+        if row and row[1] != email:
+            raise Refused("This Google account's email changed. Sign in with the email on your Hone account.")
+        if not row:
+            row = _db.execute("SELECT handle,email,google_sub,verified FROM users WHERE email=?", (email,)).fetchone()
+            if row and row[2] and row[2] != sub:
+                raise Refused("This account is already linked to a different Google account.")
+            if row and not authoritative and not row[3]:
+                # Google can report an address it no longer hosts; without Google as its authority an account is
+                # only linked once it has proved the address itself (Hone's code, signup or a password reset).
+                raise Refused("This email already has a Hone account. Sign in with your password, or reset it, "
+                              "then use Google.")
+    new = row is None
+    if new:
+        if b.get("consent") is not True:
+            raise Refused("Please tick the box to continue.")
+        kind, biz = _kind(b)
+        name = re.sub(r"[\x00-\x1f<>]", "", str(b.get("name") or name)).strip()[:40]
+    ch = _chain(b.get("chain"), email, pub)
+    if new:
+        ref, ref_club = _referrers(b, ch[0] if ch else None, pub)
+        handle = _claim(None, email, ch) if ch else "u-" + secrets.token_hex(5)
+        with _lock:
+            try:
+                _db.execute("INSERT INTO users(handle,email,pw,name,ref,ref_club,verified,consent_text,consent_ms,created,kind,"
+                            "business,chain_proof,google_sub) VALUES(?,?,NULL,?,?,?,?,?,?,?,?,?,?,?)",
+                            (handle, email, name, ref, ref_club, int(authoritative), str(b.get("consent_text", ""))[:300],
+                             int(now * 1000), int(now), kind, biz, ch[1] if ch else "", sub))
+                _db.commit()
+            except sqlite3.IntegrityError:
+                _db.rollback()
+                raise Refused("That email already has an account. Tap \"I already have an account\" to sign in.") from None
+        _apply_grant(handle, email)
+        if not authoritative:      # not Google's to vouch for: prove the address with the usual code
+            _queue_code(handle, email, name)
+    else:
+        handle = _claim(row[0], email, ch) if ch else row[0]
+        with _lock:
+            # Keep an account verified once it is; a non-authoritative email only proves itself through Hone.
+            _db.execute("UPDATE users SET google_sub=?, verified=? WHERE handle=?",
+                        (sub, 1 if (row[3] or authoritative) else 0, handle))
+            _db.commit()
+    _link(handle, pub, label)
+    _login_rate.pop(email, None)
+    return {"token": _session(handle), "user": _public(_user(handle)), "new": new}
 
 
 def verify(handle, b):
@@ -853,12 +999,20 @@ def _delete(handle):
 
 def delete_me(handle, b):
     with _lock:
-        r = _db.execute("SELECT pw, email FROM users WHERE handle=?", (handle,)).fetchone()
-    if r and not r[0]:   # no password: a fresh emailed code (/code/start, then /delete {code})
-        _code_use(r[1], _code_ok(r[1], b.get("code")))
+        r = _db.execute("SELECT pw, google_sub, email FROM users WHERE handle=?", (handle,)).fetchone()
+    if r and not r[0] and r[1]:
+        token = b.get("id_token")
+        sub, _, _, _ = _google_identity(token, fresh=True)
+        if not _google_consume(token, "delete"):
+            raise Refused("That confirmation was already used. Tap delete again.")
+        if not hmac.compare_digest(sub, r[1]):
+            raise Refused("Could not confirm this Google account.")
+        return _delete(handle)
+    if r and not r[0]:
+        _code_use(r[2], _code_ok(r[2], b.get("code")))
         return _delete(handle)
     try:
-        ok = bool(r) and ph.verify(r[0], str(b.get("password", "")))
+        ok = bool(r and r[0]) and ph.verify(r[0], str(b.get("password", "")))
     except (VerifyMismatchError, InvalidHashError):
         ok = False
     if not ok:

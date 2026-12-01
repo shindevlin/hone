@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.hone.app.R
 import network.hone.app.account.AccountStore
+import network.hone.app.account.GoogleSignIn
 import network.hone.app.station.*
 import network.hone.app.ui.theme.HoneGreen
 import network.hone.app.ui.theme.HoneTextDim
@@ -120,6 +121,19 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
                 r.onSuccess { pw = ""; if (mode == "signup") verify = true else onSignedIn() }.onFailure { err = it.message }
             }
         }
+        OutlinedButton(enabled = !busy, onClick = {
+            busy = true; err = null
+            scope.launch {
+                try {
+                    val credential = GoogleSignIn.get(ctx)
+                    val needsVerify = withContext(Dispatchers.IO) {
+                        AccountStore.google(ctx, credential.idToken, credential.id, mode == "signup" && tick, consent, ref)
+                    }
+                    if (needsVerify) { verify = true; busy = false } else onSignedIn()
+                } catch (e: Exception) { err = e.message ?: "Couldn't sign in with Google." }
+                busy = false
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         TextButton({ mode = if (mode == "signup") "code" else "signup"; err = null }) {
             Text(stringResource(if (mode == "signup") R.string.ob_have_account else R.string.ob_new_account))

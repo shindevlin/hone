@@ -49,7 +49,7 @@ def login(b):
     with _lock:
         r = _db.execute("SELECT handle, pw FROM users WHERE email=?", (email,)).fetchone()
     ok = False
-    if r:
+    if r and r[1]:
         try:
             ok = accounts.ph.verify(r[1], str(b.get("password", "")))
         except (VerifyMismatchError, InvalidHashError):

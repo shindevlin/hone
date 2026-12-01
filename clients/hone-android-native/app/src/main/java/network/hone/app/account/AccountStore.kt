@@ -147,6 +147,15 @@ object AccountStore {
         saveSession(ctx, r)
     }
 
+    /** Returns true when the account still needs Hone's 6-digit code (Google doesn't host the address). */
+    fun google(ctx: Context, token: String, email: String, consent: Boolean, consentText: String, ref: String?): Boolean {
+        val body = JSONObject().put("id_token", token).put("seat", seatProof(ctx, email))
+            .put("consent", consent).put("consent_text", consentText).put("ref", ref ?: "none")
+        val j = withChain(ctx, email, body, "/google")
+        saveSession(ctx, j)
+        return !(j.optJSONObject("user") ?: j).optBoolean("verified", true)
+    }
+
     /** Settings › Account: tie the signed-in email account to this phone's chain account (posting key). */
     fun tieChain(ctx: Context) {
         val email = email(ctx) ?: throw Failure("Please sign in first.")
