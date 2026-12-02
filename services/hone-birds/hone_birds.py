@@ -202,6 +202,13 @@ def same_owner(a, b):
 ledger.init(db, lock, same_owner)
 
 
+def _ledger_sync():
+    try:
+        ledger.sync()
+    except Exception as e:
+        sys.stderr.write("ledger sync: %s\n" % str(e)[:120])
+
+
 def recheck_confirms():
     """24 Nov: own photos no longer confirm or release, and a rare report needs another person. Re-check what
     the old rules let through: photo releases go back to review (5); rare confirmations (4) with no report
@@ -370,11 +377,11 @@ def verify(body):
     return payload, pub, 1 if known else 0
 
 
-devices.init(db, lock, posting_key, on_write=lambda: ledger.sync())
+devices.init(db, lock, posting_key, on_write=_ledger_sync)
 def _bind_seat(account, pub, source):   # a phone linked to an account: its held recordings get checked too
     n = devices.bind(account, pub, source)
     recordings.relink(lambda a, p: a == account and str(p or "").lower() == pub.lower())
-    ledger.sync()   # the seat's held rows became public: the ledger records the new verdicts
+    _ledger_sync()   # the seat's held rows became public: the ledger records the new verdicts
     return n
 
 
@@ -647,7 +654,7 @@ def add_sighting(body):
             db.executemany("UPDATE sightings SET verified=?, hold='broadcast' WHERE sid=? AND verified IN (1,3,4)",
                            [(hard.HELD_REVIEW, x) for x in held])
         db.commit()
-    ledger.sync()   # bookkeeping: the new rows and their verdicts land in the observation ledger now
+    _ledger_sync()   # bookkeeping: the new rows and their verdicts land in the observation ledger now
     return {"ok": True, "stored": len(rows), "first_in_area": first, "held": len(held),
             "rows": game.ids_and_status([r[0] for r in rows])}
 
@@ -1052,7 +1059,7 @@ class H(BaseHTTPRequestHandler):
                     n = db.execute("UPDATE sightings SET verified=1, hold='released' WHERE sid=? AND verified=?",
                                    (str(body.get("sid", ""))[:96], hard.HELD_REVIEW)).rowcount
                     db.commit()
-                ledger.sync()   # the ledger records the new verdict and decided-at
+                _ledger_sync()   # the ledger records the new verdict and decided-at
                 return self._send(200, {"ok": True, "released": n})
             if path == "/api/birds/admin/ledger/sync":
                 if not devices.admin(self.headers):
@@ -1090,7 +1097,7 @@ class H(BaseHTTPRequestHandler):
                         db.execute("UPDATE photos SET verified=1 WHERE verified=0 AND account=? AND lower(pub)=?", (acct, pub))
                     db.commit()
                 recordings.relink(lambda a, p: keys.get(a) == str(p or "").lower())
-                ledger.sync()   # rows that were held for an unknown account are public now
+                _ledger_sync()   # rows that were held for an unknown account are public now
                 return self._send(200, {"ok": True, "accounts": len(keys)})
             return self._send(404, {"error": "not found"})
         except accounts.AuthError as e:

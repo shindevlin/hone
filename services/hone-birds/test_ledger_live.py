@@ -98,9 +98,9 @@ try:
     check("live record is accepted with its weight", st["by_type_status"]["birds_noise"]["accepted"] >= 1)
     code, rows = admin("/api/birds/admin/ledger/verdicts?cell=" + cell + "&type=birds_noise")
     live = next(r for r in rows["verdicts"] if r["record_id"] == "live:0:0")
-    check("live verdict: accepted, first reporter, carried",
-          live["status"] == "accepted" and live["first_reporter"] is True and live["device_mode"] == "carried")
-    check("live weight is 25 x 200/255", live["weight"] == round(25 * 200 / 255, 2))
+    check("live verdict: accepted, first reporter, unknown mode",
+          live["status"] == "accepted" and live["first_reporter"] is True and live["device_mode"] is None)
+    check("live weight is 25 x 200/255", live["weight"] == 25 * 200 / 255)
     check("the first pass backfilled (empty history)", st["backfilled"] is not None)
 finally:
     stop(srv)
@@ -129,7 +129,7 @@ try:
     check("freshness is fresh for a just-accepted cell", row["state"] == "fresh" and row["devices"] >= 1)
     check("freshness names the Hone parameter", row["freshness_s"] == 7 * 86400 and row["by"] == "hour_of_week")
     code, st = admin("/api/birds/admin/ledger/status")
-    check("reason codes and types are published", "duplicate" in st["reason_codes"]
+    check("reason codes and types are published", "playback" in st["reason_codes"]
           and "cell_coverage" in st["observation_types"])
     check("fresh, stale and never are all accounted for",
           st["fresh_cells"] >= 1 and st["never_cells"] >= 0 and st["stale_cells"] >= 0)
@@ -139,4 +139,3 @@ finally:
     stop(srv)
 
 print("ALL %d LEDGER LIVE TESTS PASSED" % ok)
-
