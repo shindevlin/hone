@@ -123,6 +123,7 @@ impl ChainRecorder {
 
         let Some(key) = self.key.as_ref() else { return; };
         let owner = self.config.miner.clone();
+        let sensor_type = self.config.sensor_type.clone();
         let msg = serde_json::json!({
             "chain_id": self.config.chain_id,
             "type": "SENSOR_DATA_COMMIT",
@@ -130,7 +131,7 @@ impl ChainRecorder {
             "owner": owner,
             "batch_hash": batch_hash,
             "reading_count": frames,
-            "sensor_type": "gps",
+            "sensor_type": sensor_type,
             "signed_by": owner,
         });
         let signature = sign_canonical(key, &msg);
@@ -139,7 +140,7 @@ impl ChainRecorder {
             "owner": owner,
             "batch_hash": batch_hash,
             "reading_count": frames,
-            "sensor_type": "gps",
+            "sensor_type": sensor_type,
             "signature": signature,
         });
         let url = format!("http://127.0.0.1:{}/api/sensor/commit", self.config.api_port);
@@ -205,11 +206,11 @@ pub async fn enroll(config: &Config, owner_key_file: &str) -> Result<()> {
     } else {
         let msg = serde_json::json!({
             "chain_id": config.chain_id, "type": "SENSOR_REGISTER",
-            "sensor_id": sensor_id, "owner": owner, "sensor_type": "gps",
+            "sensor_id": sensor_id, "owner": owner, "sensor_type": config.sensor_type,
             "location": serde_json::Value::Null, "signed_by": owner,
         });
         let body = serde_json::json!({
-            "sensor_id": sensor_id, "owner": owner, "sensor_type": "gps",
+            "sensor_id": sensor_id, "owner": owner, "sensor_type": config.sensor_type,
             "location": serde_json::Value::Null,
             "metadata": {"protocol": "rtcm3", "hardware": "hyfix-mobilecm"},
             "signature": sign_canonical(&owner_key, &msg),

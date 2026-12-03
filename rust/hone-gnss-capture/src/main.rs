@@ -45,8 +45,8 @@ async fn main() -> Result<()> {
 
     info!("HONE GNSS Capture v0.1.0");
     info!("device: {}  geodnet: {}:{}", config.device_ip, config.geodnet_ip, config.geodnet_port);
-    info!("listen port: {}  miner: {}  signed chain commit every {} s",
-        config.listen_port, config.miner, config.commit_secs);
+    info!("listen {}:{}  miner: {}  signed chain commit every {} s",
+        config.listen_addr, config.listen_port, config.miner, config.commit_secs);
     if config.forward { info!("caster forwarding: enabled"); }
 
     let arp_procs: Arc<Mutex<Vec<tokio::process::Child>>> = Arc::new(Mutex::new(Vec::new()));
@@ -72,8 +72,9 @@ async fn main() -> Result<()> {
     let tee_bind = std::env::var("HONE_GNSS_TEE_BIND").unwrap_or_else(|_| "100.90.146.17:2948".to_string());
     let tee = tee::spawn(tee_bind);
 
-    let listener = TcpListener::bind(("0.0.0.0", config.listen_port)).await?;
-    info!("Fake GEODNET server listening on :{}", config.listen_port);
+    let listen = format!("{}:{}", config.listen_addr, config.listen_port);
+    let listener = TcpListener::bind(&listen).await?;
+    info!("Fake GEODNET server listening on {listen}");
 
     // Clone config for cleanup task
     let cleanup_config = config.clone();

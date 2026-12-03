@@ -22,6 +22,9 @@ pub struct Config {
     pub arp_spoof:      bool,
     pub gateway_ip:     String,
     pub miner:          String,
+    /// Sensor type on chain (HONE_GNSS_SENSOR_TYPE). The installed reader
+    /// defaults to "event"; keep that default so a deploy signs the same bytes.
+    pub sensor_type:    String,
     pub api_port:       u16,
     pub auth_token:     String,
     pub forward:        bool,
@@ -33,6 +36,8 @@ pub struct Config {
     pub chain_id:       String,
     /// Device key file (hex ed25519 seed) used to sign sensor commits.
     pub key_file:       String,
+    /// Address the NTRIP listener binds. Production leaves the default.
+    pub listen_addr:    String,
 }
 
 impl Config {
@@ -66,6 +71,9 @@ impl Config {
             .or_else(|_| env::var("HONE_MINER"))
             .unwrap_or_else(|_| "shindevlin".to_string());
 
+        let sensor_type = env::var("HONE_GNSS_SENSOR_TYPE")
+            .unwrap_or_else(|_| "event".to_string());
+
         let api_port: u16 = env::var("HONE_API_PORT")
             .ok().and_then(|s| s.parse().ok()).unwrap_or(4242);
 
@@ -82,6 +90,10 @@ impl Config {
         let chain_id = env::var("HONE_CHAIN_ID").unwrap_or_else(|_| "hone".to_string());
         let key_file = env::var("HONE_GNSS_KEY_FILE")
             .unwrap_or_else(|_| "/var/lib/hone-gnss-capture/device.key".to_string());
+        // Loopback-only bind is for test runs beside the live capture; the
+        // production unit leaves this unset and keeps 0.0.0.0 (DNAT needs it).
+        let listen_addr = env::var("HONE_GNSS_LISTEN_ADDR")
+            .unwrap_or_else(|_| "0.0.0.0".to_string());
 
         let casters = vec![
             Caster {
@@ -107,7 +119,8 @@ impl Config {
         Self {
             device_ip, device_sn, geodnet_ip, geodnet_port, listen_port,
             iface, arp_spoof, gateway_ip, miner, api_port, auth_token,
-            forward, chain_interval, casters, commit_secs, chain_id, key_file,
+            forward, chain_interval, casters, commit_secs, chain_id, key_file, listen_addr,
+            sensor_type,
         }
     }
 }
