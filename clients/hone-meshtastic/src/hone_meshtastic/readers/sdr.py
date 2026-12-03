@@ -45,6 +45,9 @@ def add_args(group) -> None:
     group.add_argument("--sdr-port", type=int, default=1234, help="rtl_tcp port")
     group.add_argument("--sdr-sensor", default="grouchly-sdr",
                        help="sensor name (id becomes <owner>/<name>)")
+    group.add_argument("--sdr-source", action="append", default=None, metavar="NAME=HOST:PORT",
+                       help="an rtl_tcp to record, repeat for more dongles; replaces "
+                            "--sdr-sensor/--sdr-host/--sdr-port when given")
     group.add_argument("--sdr-cycle", type=float, default=600.0,
                        help="seconds per cycle (one full scan, then rtl_433 for the rest)")
     group.add_argument("--sdr-start-mhz", type=float, default=24.0)
@@ -64,6 +67,21 @@ def add_args(group) -> None:
 def sensor_id(core: Any, args: Any) -> str:
     name = getattr(args, "sdr_sensor", None) or "grouchly-sdr"
     return name if "/" in name else core.sensor_id(name)
+
+
+def sources(core: Any, args: Any) -> List[Tuple[str, str, int]]:
+    """(sensor id, host, port) for every rtl_tcp to record."""
+    specs = getattr(args, "sdr_source", None)
+    if not specs:
+        return [(sensor_id(core, args), args.sdr_host, int(args.sdr_port))]
+    out = []
+    for spec in specs:
+        name, _, addr = spec.partition("=")
+        host, _, port = addr.rpartition(":")
+        if not name or not host or not port.isdigit():
+            raise ValueError(f"--sdr-source wants NAME=HOST:PORT, got {spec!r}")
+        out.append((name if "/" in name else core.sensor_id(name), host, int(port)))
+    return out
 
 
 # ── rtl_tcp client ───────────────────────────────────────────────────────
@@ -229,12 +247,14 @@ def decode_reading(line: str) -> Optional[Dict[str, Any]]:
     return r
 
 
-def run_rtl433(core: Any, sid: str, args: Any, seconds: float, stop: threading.Event) -> int:
+def run_rtl433(core: Any, sid: str, args: Any, seconds: float, stop: threading.Event,
+               host: Optional[str] = None, port: Optional[int] = None) -> int:
     freqs = [f for f in (args.sdr_decode_freqs or "").split(",") if f.strip()]
     exe = shutil.which(args.sdr_rtl433)
     if not freqs or not exe or seconds < 10:
         return 0
-    cmd = [exe, "-d", f"rtl_tcp:{args.sdr_host}:{args.sdr_port}", "-F", "json",
+    host, port = host or args.sdr_host, port or args.sdr_port
+    cmd = [exe, "-d", f"rtl_tcp:{host}:{port}", "-F", "json",
            "-M", "time:unix", "-M", "level", "-M", "protocol", "-T", str(int(seconds))]
     for f in freqs:
         cmd += ["-f", f.strip()]
@@ -263,15 +283,26 @@ def run_rtl433(core: Any, sid: str, args: Any, seconds: float, stop: threading.E
 # ── main loop ────────────────────────────────────────────────────────────
 
 def run(core: Any, stop: threading.Event, args: Any) -> None:
-    sid = sensor_id(core, args)
-    core.declare(sid, KIND, REGISTER_TYPE, always=True)
+    """One thread per dongle; returns when stop is set and they have finished."""
+    srcs = sources(core, args)
+    for sid, _, _ in srcs:
+        core.declare(sid, KIND, REGISTER_TYPE, always=True)
     if not shutil.which(args.sdr_rtl433):
         log.info("sdr: %s not installed; recording power scans only", args.sdr_rtl433)
+    threads = [threading.Thread(target=_follow, args=(core, stop, args, sid, h, p),
+                                name=f"sdr:{sid}", daemon=True) for sid, h, p in srcs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
+def _follow(core: Any, stop: threading.Event, args: Any, sid: str, host: str, port: int) -> None:
     backoff = 5.0
     while not stop.is_set():
         start = time.time()
         try:
-            rtl = RtlTcp(args.sdr_host, args.sdr_port)
+            rtl = RtlTcp(host, port)
             try:
                 r = scan(rtl, args, stop)
             finally:
@@ -279,15 +310,15 @@ def run(core: Any, stop: threading.Event, args: Any) -> None:
             if r is None:
                 break
             core.record(sid, r, value=scan_value(r))
-            log.info("sdr: scan %d steps in %.0fs, floor %s dBFS, %d hits",
-                     len(r["floor_db"]), r["secs"], scan_value(r), len(r["hits"]))
+            log.info("sdr %s: scan %d steps in %.0fs, floor %s dBFS, %d hits",
+                     sid, len(r["floor_db"]), r["secs"], scan_value(r), len(r["hits"]))
             backoff = 5.0
             left = args.sdr_cycle - (time.time() - start) - 5
             if left > 0:
                 time.sleep(1.0)  # let rtl_tcp notice the scan client left
-                run_rtl433(core, sid, args, left, stop)
+                run_rtl433(core, sid, args, left, stop, host, port)
         except (OSError, ConnectionError, ValueError) as e:
-            log.warning("sdr: %s; retrying in %.0fs", e, backoff)
+            log.warning("sdr %s: %s; retrying in %.0fs", sid, e, backoff)
             core.record(sid, {"k": "down", "error": str(e)[:200]}, value=None)
             stop.wait(backoff)
             backoff = min(backoff * 2, 300.0)
