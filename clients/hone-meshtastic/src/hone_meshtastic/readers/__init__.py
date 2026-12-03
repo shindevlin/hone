@@ -6,7 +6,7 @@ is set, and should reconnect by itself when its device or endpoint drops.
 
 import importlib
 
-AVAILABLE = ("mesh", "gps", "sdr", "hyfix", "lora")
+AVAILABLE = ("mesh", "gps", "sdr", "hyfix", "lora", "hooks")
 
 
 def load(name: str):

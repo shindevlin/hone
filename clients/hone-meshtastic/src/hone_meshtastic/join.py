@@ -44,6 +44,9 @@ ROLES = ("owner", "active", "posting", "memo")
 ACCOUNT_RE = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HEX128 = re.compile(r"^[0-9a-f]{128}$")
+# Sensors from hooks (gpsd, rnsd, ...): <owner>/hook-<adapter>-<6 hex>
+HOOK_SENSOR_RE = re.compile(r"^([a-z][a-z0-9-]{2,31})/hook-([a-z][a-z0-9]{1,23})-([0-9a-f]{6})$")
+SENSOR_TYPE_RE = re.compile(r"^[a-z][a-z_]{1,23}$")
 
 
 class JoinError(Exception):
@@ -139,7 +142,7 @@ def build_request(*, chain_id: str, owner: str, node_url: str, bridge_pubkey: st
         raise JoinError(f"account {owner} exists but has no posting key on chain; set one "
                         "in the Hone app first")
     if not sensors:
-        raise JoinError("no sensors to enroll: no radio was found")
+        raise JoinError("no sensors to enroll: no radio or source was found")
     return {"v": VERSION, "chain_id": chain_id, "owner": owner, "node_url": node_url,
             "bridge_pubkey": bridge_pubkey,
             "account": {"exists": bool(account_exists),
@@ -311,7 +314,11 @@ def submit(client: NodeClient, req: Dict[str, Any], plan: Dict[str, Any], data_d
         say(f"Enrolling {sid}...")
         status, existing = client.get("/api/sensor/" + urllib.parse.quote(sid, safe=""))
         if not (status == 200 and isinstance(existing, dict) and existing.get("owner") == owner):
-            meta = {"source": "hone-meshtastic join", "kind": s["kind"], "mesh_node": s["node"]}
+            meta = {"source": "hone-meshtastic join", "kind": s["kind"]}
+            if s.get("node"):
+                meta["mesh_node"] = s["node"]
+            if s.get("hook"):
+                meta["hook"] = s["hook"]
             try:
                 h = _post(client, "/api/sensor/register",
                           wire.register_body(sid, owner, s["sensor_type"], s["register_sig"],
@@ -341,9 +348,23 @@ def request_path(data_dir: Path) -> Path:
     return Path(data_dir) / "to-sign" / "join-request.txt"
 
 
+def hook_sensors(owner: str, extra: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Sensors for sources the owner turned on with `hooks on` (gpsd, rnsd, ...)."""
+    out = []
+    for s in extra or []:
+        sid = str(s.get("sensor_id", ""))
+        m = HOOK_SENSOR_RE.match(sid)
+        if not m or m.group(1) != owner or not SENSOR_TYPE_RE.match(str(s.get("sensor_type", ""))):
+            raise JoinError(f"unexpected hook sensor {sid!r}")
+        out.append({"sensor_id": sid, "sensor_type": s["sensor_type"], "kind": s.get("kind"),
+                    "hook": s.get("hook") or m.group(2), "label": s.get("label") or m.group(2)})
+    return out
+
+
 def cmd_request(args: Any, signer: Any, client: NodeClient, chain_id: str,
                 targets: List[Tuple[str, Optional[str], int]],
-                say: Callable[[str], None] = print) -> int:
+                say: Callable[[str], None] = print,
+                extra_sensors: Optional[List[Dict[str, Any]]] = None) -> int:
     owner = (args.owner or "").strip().lower()
     if not owner:
         sys.exit("give the Hone account these radios belong to: --owner <name> "
@@ -351,7 +372,8 @@ def cmd_request(args: Any, signer: Any, client: NodeClient, chain_id: str,
     check_account_name(owner)
     say("Looking for radios:")
     boards = probe_boards(targets, say)
-    if not boards and not args.also:
+    hooks = hook_sensors(owner, extra_sensors or [])
+    if not boards and not args.also and not hooks:
         say("No radio answered. Check the USB cable (it must carry data) or the radio's "
             "WiFi address, then run this again.")
         return 1
@@ -359,6 +381,8 @@ def cmd_request(args: Any, signer: Any, client: NodeClient, chain_id: str,
     say(f"Account {owner}: " + ("found on chain" if exists else
                                 "not on chain yet (the join page will create it)"))
     sensors = mesh_sensors(owner, boards, parse_extra(args.also))
+    have = {s["sensor_id"] for s in sensors}
+    sensors += [h for h in hooks if h["sensor_id"] not in have]
     req = build_request(chain_id=chain_id, owner=owner, node_url=client.base_url,
                         bridge_pubkey=signer.public_key_hex, account_exists=exists,
                         posting_pub=posting, sensors=sensors)

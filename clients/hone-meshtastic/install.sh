@@ -8,10 +8,15 @@
 # What it does, all in your user's home except the service file:
 #   1. installs Python's venv (apt), and the recorder into ~/.hone-meshtastic/venv
 #   2. makes this Pi's bridge key (~/.hone-meshtastic/bridge.key; it never leaves the Pi)
-#   3. finds your radios and prints a request code for the Hone join page
-#   4. starts the recorder as a system service (hone-meshtastic), so it runs after reboots
-# It records from the first minute. Until you enroll, readings wait on the Pi and go to
-# the chain once you finish joining. It never changes your radios' settings.
+#   3. looks for programs it can record (Meshtastic radios, gpsd, rnsd, rtl_tcp, ADS-B
+#      feeders, Home Assistant) and asks you, one by one, which to record
+#   4. finds your radios and prints a request code for the Hone join page
+#   5. starts the recorder as a system service (hone-meshtastic), so it runs after reboots
+# Nothing is recorded unless you said yes to it. Chat programs give counts and signal
+# data only, never the words, unless you allow it. Turn anything off at once with
+#   hone-hooks off <id>      (hone-hooks list shows what is recorded)
+# Until you enroll, readings wait on the Pi and go to the chain once you finish joining.
+# It never changes your radios' or programs' settings.
 #
 # Options:
 #   --owner NAME       your Hone account (new names are fine: the join page creates it)
@@ -20,6 +25,7 @@
 #   --port DEVICE      one USB radio at this path (default: every radio on USB)
 #   --node-url URL     Hone node to submit to (default https://honemesh.net/chain)
 #   --src SPEC         where pip gets the recorder (default: this checkout, else GitHub)
+#   --no-scan          don't look for programs (record only radios named with --tcp/--port/--ble)
 #   --no-service       install only; don't start the service
 set -euo pipefail
 
@@ -31,6 +37,7 @@ SRC="${HONE_SRC:-}"
 TARGETS=()
 PORT=""
 SERVICE=1
+SCAN=1
 BIN_DIR="${HONE_BIN_DIR:-/usr/local/bin}"
 UNIT_DIR="${HONE_UNIT_DIR:-/etc/systemd/system}"
 
@@ -47,7 +54,8 @@ while [ $# -gt 0 ]; do
     --chain-id) CHAIN_ID="${2:?}"; shift 2 ;;
     --src) SRC="${2:?}"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
-    -h|--help) sed -n '2,25p' "$0" 2>/dev/null || true; exit 0 ;;
+    --no-scan) SCAN=0; shift ;;
+    -h|--help) sed -n '2,32p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option $1 (try --help)" ;;
   esac
 done
@@ -93,14 +101,10 @@ chmod 700 "$DATA"
 # Serial access for this user (takes effect for the service at once, for your shell at next login).
 if ! id -nG | tr ' ' '\n' | grep -qx dialout; then sudo usermod -aG dialout "$USER"; fi
 
-MESH_HOST=""
-if [ ${#TARGETS[@]} -gt 0 ]; then
-  MESH_HOST="$(IFS=,; echo "${TARGETS[*]}")"
-elif [ -n "$PORT" ]; then
-  MESH_HOST="serial:$PORT"
-else
-  MESH_HOST="serial:all"
-fi
+# Radios you named are yours to record: they are added as sources, turned on.
+NAMED=()
+for t in "${TARGETS[@]:-}"; do [ -n "$t" ] && NAMED+=("$t"); done
+[ -n "$PORT" ] && NAMED+=("serial:$PORT")
 
 say "Writing settings to $DATA/env"
 if [ -f "$DATA/env" ]; then cp "$DATA/env" "$DATA/env.bak"; fi
@@ -109,11 +113,40 @@ cat > "$DATA/env" <<EOF
 HONE_MESH_OWNER=$OWNER
 HONE_NODE_URL=$NODE_URL
 HONE_CHAIN_ID=$CHAIN_ID
-HONE_READERS=mesh
-HONE_MESH_HOST=$MESH_HOST
+HONE_READERS=hooks
 HONE_MESH_INTERVAL=300
 EOF
 chmod 600 "$DATA/env"
+
+HK() { HONE_MESH_OWNER="$OWNER" HONE_MESH_DATA="$DATA" "$HM" hooks "$@"; }
+for t in "${NAMED[@]:-}"; do
+  [ -n "$t" ] || continue
+  case "$t" in
+    serial:*|ble:*|*:[0-9]*) ;;
+    /*) t="serial:$t" ;;
+    *) t="$t:4403" ;;
+  esac
+  HK add meshtastic "$t" --on
+done
+if [ "$SCAN" = 1 ]; then
+  say "Looking for programs Hone can record (you choose each one)"
+  sudo systemctl stop hone-meshtastic 2>/dev/null || true
+  if [ -r /dev/tty ]; then HK scan --ask; else HK scan; fi
+fi
+# Reticulum support only where rnsd is in use.
+if HK list --adapters-on 2>/dev/null | grep -qx reticulum; then
+  say "Adding Reticulum support (rns)"
+  "$VENV/bin/pip" install -q --upgrade "rns>=0.9"
+fi
+
+# hone-hooks: see and change what is recorded (list, on, off, scan).
+sudo tee "$BIN_DIR/hone-hooks" >/dev/null <<EOF
+#!/bin/sh
+# hone-hooks list | on <id> | off <id|all> | scan --ask    (see: $HM hooks --help)
+set -a; . "$DATA/env"; set +a
+exec "$HM" hooks "\$@"
+EOF
+sudo chmod 755 "$BIN_DIR/hone-hooks"
 
 # hone-join: stops the recorder while joining (one program per radio at a time, and the
 # recorder must reload its enrolled sensors), then starts it again.
@@ -171,7 +204,10 @@ then run  hone-join finish  here and paste what the page gives you." \
 then run  hone-join request" )
 
 Useful:
-  hone-join request          make a new request code (after adding a radio)
+  hone-hooks list            what is recorded, and what it last saw
+  hone-hooks off <id>        stop recording something, at once (or: hone-hooks off all)
+  hone-hooks scan --ask      look again (after installing gpsd, rnsd, a feeder ...)
+  hone-join request          make a new request code (after adding a radio or a source)
   hone-join finish           enroll, with the code from the join page
   $HM status
   journalctl -u hone-meshtastic -f      watch it work

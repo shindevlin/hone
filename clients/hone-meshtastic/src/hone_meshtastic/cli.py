@@ -1,4 +1,4 @@
-"""hone-meshtastic command line: detect, keygen, setup, enroll, status, run, test."""
+"""hone-meshtastic command line: detect, keygen, setup, enroll, status, run, test, join, hooks."""
 
 from __future__ import annotations
 
@@ -348,12 +348,29 @@ def cmd_join(args: argparse.Namespace) -> int:
             p = key_path(args)
             signer = Signer.from_file(p) if p.exists() else Signer.generate(p)
             chain_id = resolve_chain_id(args, client)
-            targets = mesh.expand_targets(args.mesh_host or "serial:all", args.port)
-            return join.cmd_request(args, signer, client, chain_id, targets)
+            from .hooks.cli import join_extras, join_radio_targets
+            data_dir = Path(args.data_dir)
+            radios = ",".join(join_radio_targets(data_dir))
+            if args.mesh_host or radios:
+                targets = mesh.expand_targets(args.mesh_host or radios, args.port)
+            elif (data_dir / "sources.json").exists():
+                targets = []  # the owner chose sources with hooks and turned no radio on
+            else:
+                targets = mesh.expand_targets("serial:all", args.port)
+            owner = (args.owner or "").strip().lower()
+            extras = join_extras(data_dir, owner) if owner else []
+            return join.cmd_request(args, signer, client, chain_id, targets,
+                                    extra_sensors=extras)
         return join.cmd_finish(args, client)
     except join.JoinError as e:
         print("Stopped:", e)
         return 1
+
+
+def cmd_hooks(args: argparse.Namespace) -> int:
+    """Local programs Hone can record (see hooks/): scan, list, on, off, add."""
+    from .hooks.cli import cmd_hooks as run_hooks
+    return run_hooks(args)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -406,6 +423,8 @@ def build_parser() -> argparse.ArgumentParser:
     jf = jsub.add_parser("finish", help="check the signatures code and enroll")
     jf.add_argument("code", nargs="*",
                     help="the HONE-JOIN-SIGS code (leave it out to be asked for it)")
+    from .hooks.cli import add_parser as add_hooks_parser
+    add_hooks_parser(sub)
     t = sub.add_parser("test", help="mesh test: message with delivery receipt, then traceroute")
     mesh.add_args(t.add_argument_group("mesh"))
     t.add_argument("--to", required=True, help="destination node id, like !ba0a157b")
@@ -421,7 +440,7 @@ def main(argv=None) -> int:
                         format="%(asctime)s [hone-meshtastic] %(levelname)s %(threadName)s %(message)s")
     return {"detect": cmd_detect, "keygen": cmd_keygen, "setup": cmd_setup,
             "enroll": cmd_enroll, "status": cmd_status, "run": cmd_run,
-            "test": cmd_test, "join": cmd_join}[args.cmd](args)
+            "test": cmd_test, "join": cmd_join, "hooks": cmd_hooks}[args.cmd](args)
 
 
 if __name__ == "__main__":

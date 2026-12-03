@@ -113,3 +113,11 @@ The recorder never changes your radios' settings and never transmits.
   `~/.hone-meshtastic` (keep a copy of `bridge.key` if you might come back).
 
 Questions: hello@honemesh.net
+
+## Recording other programs on the Pi (hooks)
+
+The installer also looks for programs it can record, like gpsd, rnsd (Reticulum), an
+RTL-SDR on rtl_tcp, an ADS-B feeder or Home Assistant, and asks you about each one.
+Say yes and it becomes its own sensor on your account (`hone-join request` adds it).
+`hone-hooks list` shows what is recorded and `hone-hooks off <id>` stops it at once.
+Chat programs give counts and signal data only, never the words, unless you allow it.

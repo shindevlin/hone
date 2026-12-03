@@ -23,6 +23,26 @@ same core (`readers/__init__.py` says how):
 
 Run them together: `hone-meshtastic run --readers mesh,gps,sdr,hyfix`.
 
+## Hooks: record the programs already running here
+
+`--readers hooks` records whatever the owner chose from the programs found on this
+machine: Meshtastic radios, gpsd, rnsd (Reticulum), rtl_tcp, ADS-B feeders and Home
+Assistant, one adapter each, each source its own sensor. Nothing is recorded until
+the owner says yes, `hone-hooks list` shows what is recorded, `hone-hooks off <id>`
+stops it within seconds, and chat contents stay out unless allowed per source. The
+Pi installer uses it. Community adapters plug in through the `hone.adapters` entry
+point: see [ADAPTERS.md](ADAPTERS.md).
+
+```sh
+hone-meshtastic hooks scan --ask        # find programs, say yes or no to each
+hone-meshtastic hooks list              # what is on, readings, last seen
+hone-meshtastic hooks off gpsd          # stop one (or: hooks off all)
+hone-meshtastic run --readers hooks     # the recorder (follows the list as it changes)
+```
+
+The `mesh` reader used directly (as on nebra) is unchanged: it keeps whole packets,
+text included, per Josh's record-everything order for Hone's own boards.
+
 Bridges stock Meshtastic radios (Heltec V3/V4, SenseCAP T1000-E, T-Beam, RAK and
 others) to the HONE chain. It replaces the archived Node.js bridge
 (`_archived/bin/hone-meshtastic`, `_archived/scripts/meshtastic-setup.sh`).

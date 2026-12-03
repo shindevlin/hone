@@ -1,6 +1,6 @@
 [project]
 name = "hone-meshtastic"
-version = "0.1.0"
+version = "0.2.0"
 description = "Bridge stock Meshtastic radios to the HONE chain: auto-detect the radio, keep a shared hone channel, sign and relay sensor readings."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -12,6 +12,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+reticulum = ["rns>=0.9"]
 
 [project.scripts]
 hone-meshtastic = "hone_meshtastic.cli:main"

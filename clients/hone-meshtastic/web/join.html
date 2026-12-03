@@ -73,6 +73,9 @@ ul.sensors{padding-left:1.2em;margin:.3em 0}ul.sensors li{font:13px ui-monospace
 // Message building and checks. Kept separate so tests can run it in Node.
 const HoneJoin = (() => {
   const KINDS = {env:"environment", air:"air_quality", power:"power", device:"device_health", position:"gps", heard:"mesh_radio"};
+  // Built-in hook adapters and the sensor type each registers (community adapters: any valid type).
+  const HOOK_TYPES = {meshtastic:"mesh_radio", gpsd:"gps", rtltcp:"sdr", reticulum:"mesh_network", adsb:"adsb", homeassistant:"home_sensors"};
+  const TYPE_RE = /^[a-z][a-z_]{1,23}$/;
   const ROLES = ["owner","active","posting","memo"];
   const ACCOUNT_RE = /^[a-z][a-z0-9-]{2,31}$/, HEX64 = /^[0-9a-f]{64}$/, CHAIN_RE = /^[a-z0-9-]{1,32}$/;
   const enc = new TextEncoder();
@@ -105,8 +108,12 @@ const HoneJoin = (() => {
     if (!Array.isArray(r.sensors) || !r.sensors.length || r.sensors.length > 32) throw new Error("No sensors in the request.");
     for (const s of r.sensors) {
       const m = /^([a-z0-9-]+)\/mesh-([0-9a-f]{8})-([a-z]+)$/.exec(s.sensor_id || "");
-      if (!m || m[1] !== r.owner || !(m[3] in KINDS) || KINDS[m[3]] !== s.sensor_type)
-        throw new Error("Unexpected sensor " + JSON.stringify(s.sensor_id));
+      // Sources the owner turned on with `hooks on` (gpsd, rnsd, ...): <owner>/hook-<adapter>-<6 hex>
+      const h = /^([a-z0-9-]+)\/hook-([a-z][a-z0-9]{1,23})-([0-9a-f]{6})$/.exec(s.sensor_id || "");
+      const meshOk = m && m[1] === r.owner && (m[3] in KINDS) && KINDS[m[3]] === s.sensor_type;
+      const hookOk = h && h[1] === r.owner && TYPE_RE.test(s.sensor_type || "")
+        && (!(h[2] in HOOK_TYPES) || HOOK_TYPES[h[2]] === s.sensor_type);
+      if (!meshOk && !hookOk) throw new Error("Unexpected sensor " + JSON.stringify(s.sensor_id));
     }
     return r;
   }

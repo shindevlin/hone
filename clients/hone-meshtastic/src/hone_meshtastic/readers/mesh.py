@@ -34,6 +34,30 @@ KINDS = tuple(TELEMETRY_KINDS) + ("position", "heard")
 REGISTER_TYPES = {"env": "environment", "air": "air_quality", "power": "power",
                   "device": "device_health", "position": "gps", "heard": "mesh_radio"}
 
+# Ports that carry what people write to each other. With contents off, a packet on
+# one of these (or one we could not decrypt) is recorded with its sizes, not its words.
+MESSAGE_PORTS = {"TEXT_MESSAGE_APP", "TEXT_MESSAGE_COMPRESSED_APP", "ALERT_APP",
+                 "STORE_FORWARD_APP", "RANGE_TEST_APP", "SIMULATOR_APP"}
+
+
+def without_contents(packet: Dict[str, Any]) -> Dict[str, Any]:
+    """A copy of the packet with message words and ciphertext replaced by their sizes.
+    Everything else (who, when, signal, hops, channel, port) is kept."""
+    p = dict(packet)
+    if "encrypted" in p:
+        enc = p.pop("encrypted")
+        p["encrypted_len"] = len(enc) if isinstance(enc, (str, bytes, bytearray)) else None
+    d = p.get("decoded")
+    if isinstance(d, dict) and d.get("portnum") in MESSAGE_PORTS:
+        d = dict(d)
+        for k in ("text", "payload", "storeAndForward"):
+            if k in d:
+                v = d.pop(k)
+                d[k + "_len"] = len(v) if isinstance(v, (str, bytes, bytearray)) else None
+        p["decoded"] = d
+    p["contents"] = "withheld"
+    return p
+
 
 def node_hex(node_id: str) -> str:
     return node_id.lstrip("!").lower()
@@ -64,8 +88,9 @@ class MeshHandler:
     """Packet logic for one board. No radio, no network: tested directly."""
 
     def __init__(self, core: Any, board_id: str, channel_index: Optional[int] = None,
-                 now=time.time):
+                 now=time.time, contents: bool = True):
         self.core = core
+        self.contents = contents  # False: record message sizes, not words (hooks default)
         self.board_id = "!" + node_hex(board_id)
         self.channel_index = channel_index
         self.now = now
@@ -90,7 +115,8 @@ class MeshHandler:
         if self._duplicate(packet):
             return
         self.stats["packets"] += 1
-        self.core.record(self.heard_sensor, {"packet": packet,
+        kept = packet if self.contents else without_contents(packet)
+        self.core.record(self.heard_sensor, {"packet": kept,
                                              "t": packet.get("rxTime") or int(self.now())})
         decoded = packet.get("decoded") or {}
         port = decoded.get("portnum")
@@ -256,7 +282,8 @@ def board_loop(core: Any, stop: threading.Event, target: Tuple[str, Optional[str
             except Exception as e:  # noqa: BLE001
                 log.warning("mesh %s: channel check failed: %s", label, e)
             if handler is None or handler.board_id != board:
-                handler = MeshHandler(core, board, idx)
+                handler = MeshHandler(core, board, idx,
+                                      contents=getattr(args, "mesh_contents", True))
             handler.channel_index = idx
 
             def on_receive(packet, interface, _h=handler, _i=iface):
