@@ -256,6 +256,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ens/repos/:name", get(get_ens_repos))
         // ── Verasens: Sensors / IoT ───────────────────────────────────────
         .route("/api/sensors", get(get_all_sensors))
+        .route("/api/sensor-commits", get(get_sensor_commits))
+        .route("/api/sensor-batch/:hash", get(get_sensor_batch))
         .route("/api/sensor/register", post(post_sensor_register))
         .route("/api/sensor/key-register", post(post_sensor_key_register))
         .route("/api/sensor/commit", post(post_sensor_commit))
@@ -3831,6 +3833,109 @@ async fn get_all_sensors(State(s): State<AppState>) -> Json<serde_json::Value> {
         .filter_map(|(_, v)| serde_json::from_slice::<serde_json::Value>(&v).ok())
         .collect();
     Json(serde_json::json!({ "count": sensors.len(), "sensors": sensors }))
+}
+
+#[derive(Debug, Deserialize)]
+struct SensorCommitsQuery {
+    id: String,
+    #[serde(default)]
+    limit: Option<usize>,
+    /// Only batches committed before this epoch (for paging back in time).
+    #[serde(default)]
+    before: Option<u64>,
+}
+
+/// GET /api/sensor-commits?id=<sensor_id>&limit=<n>&before=<epoch>
+/// Every data batch a sensor committed, newest first: epoch, batch hash, the
+/// epoch's reading count and the representative value. Read-only. The explorer's
+/// device pages draw their timeline from this; quiet batches are listed too.
+/// The batch bodies stay off-chain (GET /api/sensor-batch/:hash when kept here).
+async fn get_sensor_commits(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<SensorCommitsQuery>,
+) -> Json<serde_json::Value> {
+    Json(sensor_commits_json(&s.chain, &q))
+}
+
+fn sensor_commits_json(chain: &Chain, q: &SensorCommitsQuery) -> serde_json::Value {
+    let limit = q.limit.unwrap_or(500).clamp(1, 5000);
+    let prefix = format!("sensor_batch:{}:", q.id);
+    let mut batches: Vec<(u64, String)> = chain.store.state_scan_prefix(&prefix)
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let hash = k.strip_prefix(&prefix)?;
+            // A longer sensor id that starts with this one ("a/b:c") is not ours.
+            if hash.contains(':') { return None; }
+            let epoch = u64::from_le_bytes(v.get(..8)?.try_into().ok()?);
+            Some((epoch, hash.to_owned()))
+        })
+        .filter(|(e, _)| q.before.map_or(true, |b| *e < b))
+        .collect();
+    batches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let total = batches.len();
+    batches.truncate(limit);
+    let owner = chain.store.get_meta(&format!("sensor:{}", q.id))
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["owner"].as_str().map(str::to_owned));
+    let commits: Vec<serde_json::Value> = batches.into_iter().map(|(epoch, hash)| {
+        let rec = chain.store.state_get(&format!("sensor_commit:{}:{}", epoch, q.id))
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .unwrap_or(serde_json::Value::Null);
+        // The value travels outside the ledger entry; it is known only when this
+        // node took the commit itself and it was the owner's last one that epoch.
+        let value = owner.as_ref()
+            .and_then(|o| chain.store.state_get(&format!("sensor_readings:{}:{}:{}", epoch, q.id, o)))
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .filter(|r| r["batch_hash"].as_str() == Some(hash.as_str()))
+            .map(|r| r["value"].clone())
+            .unwrap_or(serde_json::Value::Null);
+        serde_json::json!({
+            "epoch": epoch,
+            "batch_hash": hash,
+            "epoch_reading_count": rec["reading_count"],
+            "sensor_type": rec["sensor_type"],
+            "gateway_account": rec["gateway_account"],
+            "value": value,
+        })
+    }).collect();
+    serde_json::json!({
+        "sensor_id": q.id,
+        "owner": owner,
+        "now_epoch": chain.current_epoch(),
+        "epoch_ms": EPOCH_MS,
+        "total": total,
+        "commits": commits,
+    })
+}
+
+/// GET /api/sensor-batch/:hash
+/// The off-chain body of a committed batch, when this node keeps a copy in
+/// HONE_SENSOR_BATCH_DIR (files named <hash>.json, as the hone-meshtastic
+/// recorder writes them). Served only if its SHA-256 matches the name, so what
+/// comes back is exactly what the chain committed to. 404 otherwise.
+async fn get_sensor_batch(Path(hash): Path<String>) -> axum::response::Response {
+    use sha2::Digest;
+    let hash = hash.to_ascii_lowercase();
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Ok(dir) = std::env::var("HONE_SENSOR_BATCH_DIR") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = std::path::Path::new(&dir).join(format!("{}.json", hash));
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if hex::encode(sha2::Sha256::digest(&bytes)) != hash {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json"),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    ).into_response()
 }
 
 /// GET /api/linkgit/repo/:owner/:repo
@@ -11588,6 +11693,38 @@ mod partition_tests {
         assert!(h.state.chain.store.state_get("sensor_net:phone-gnss:0").is_none());
         assert!(h.state.chain.store.state_get("sensor_readings:0:phone-gnss:josh").is_none());
         assert!(h.state.chain.store.state_get("sensor_strikes:phone-gnss").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_sensor_commits_lists_batches_newest_first() {
+        let h = build_harness("sensor-commits");
+        let st = &h.state.chain.store;
+        st.set_meta("sensor:josh/nebra-gps", br#"{"sensor_id":"josh/nebra-gps","owner":"josh","sensor_type":"gps"}"#).unwrap();
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:{}", a), &5u64.to_le_bytes()).unwrap();
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:{}", b), &9u64.to_le_bytes()).unwrap();
+        // A different sensor whose id starts with this one must not leak in.
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:x:{}", a), &7u64.to_le_bytes()).unwrap();
+        st.state_set("sensor_commit:9:josh/nebra-gps", br#"{"reading_count":3,"sensor_type":"sampled"}"#).unwrap();
+        st.state_set("sensor_readings:9:josh/nebra-gps:josh",
+            format!(r#"{{"value":3.0,"batch_hash":"{}"}}"#, b).as_bytes()).unwrap();
+
+        let q = SensorCommitsQuery { id: "josh/nebra-gps".into(), limit: None, before: None };
+        let v = sensor_commits_json(&h.state.chain, &q);
+        assert_eq!(v["total"], 2);
+        assert_eq!(v["owner"], "josh");
+        assert_eq!(v["commits"][0]["epoch"], 9);
+        assert_eq!(v["commits"][0]["batch_hash"], b);
+        assert_eq!(v["commits"][0]["epoch_reading_count"], 3);
+        assert_eq!(v["commits"][0]["value"], 3.0);
+        assert_eq!(v["commits"][1]["epoch"], 5);
+        assert!(v["commits"][1]["value"].is_null());
+
+        let q = SensorCommitsQuery { id: "josh/nebra-gps".into(), limit: Some(1), before: Some(9) };
+        let v = sensor_commits_json(&h.state.chain, &q);
+        assert_eq!(v["commits"].as_array().unwrap().len(), 1);
+        assert_eq!(v["commits"][0]["epoch"], 5);
     }
 
     /// Same hardline, exercised through the §0 contract-replay handlers

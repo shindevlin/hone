@@ -25,7 +25,7 @@
   <a href="#home"     class="nav-link" data-view="home">Dashboard</a>
   <a href="#blocks"   class="nav-link" data-view="blocks">Blocks</a>
   <a href="#accounts" class="nav-link" data-view="accounts">Accounts</a>
-  <a href="#sensors"  class="nav-link" data-view="sensors">Sensors</a>
+  <a href="#sensors"  class="nav-link" data-view="sensors">Devices</a>
   <a href="/run-a-node" class="nav-link">Run a Node</a>
   <a href="/name-auction" class="nav-link">Name Auction</a>
   <a href="/"         class="nav-link">honemesh.net</a>
@@ -33,7 +33,7 @@
   <div class="spacer"></div>
 
   <div id="search-wrap">
-    <input id="search-input" type="text" placeholder="Block #, account name, or sensor ID…" autocomplete="off">
+    <input id="search-input" type="text" placeholder="Block #, account, or device ID…" autocomplete="off">
     <button id="search-btn">Search</button>
   </div>
 </nav>
@@ -134,8 +134,8 @@
   <!-- ── Sensors ──────────────────────────────────────────────────────────── -->
   <section id="view-sensors" class="view">
     <div class="page-header">
-      <h2>Sensor Data Market</h2>
-      <span class="sub">IoT sensors registered on-chain</span>
+      <h2>Devices</h2>
+      <span class="sub">Every device recording to the chain, and every interval it committed, quiet ones included</span>
     </div>
     <div class="card">
       <div id="sensor-filters"></div>
@@ -161,5 +161,6 @@
 </footer>
 
 <script src="/explorer.js"></script>
+<script src="/explorer-devices.js"></script>
 </body>
 </html>
