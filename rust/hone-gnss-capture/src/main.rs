@@ -2,6 +2,7 @@ mod caster;
 mod chain;
 mod config;
 mod rtcm3;
+mod tee;
 
 use crate::config::Config;
 use anyhow::Result;
@@ -67,6 +68,10 @@ async fn main() -> Result<()> {
         .map(|c| caster::spawn_caster(c.clone()))
         .collect();
 
+    // Read-only RTCM3 tee for local readers (tailnet). Empty HONE_GNSS_TEE_BIND disables it.
+    let tee_bind = std::env::var("HONE_GNSS_TEE_BIND").unwrap_or_else(|_| "100.90.146.17:2948".to_string());
+    let tee = tee::spawn(tee_bind);
+
     let listener = TcpListener::bind(("0.0.0.0", config.listen_port)).await?;
     info!("Fake GEODNET server listening on :{}", config.listen_port);
 
@@ -101,7 +106,7 @@ async fn main() -> Result<()> {
         let cfg = config.clone();
         let txs = caster_txs.clone();
         let pos_lock = Arc::clone(&position_lock);
-        tokio::spawn(handle_connection(socket, cfg, txs, pos_lock));
+        tokio::spawn(handle_connection(socket, cfg, txs, pos_lock, tee.clone()));
     }
 }
 
@@ -159,6 +164,7 @@ async fn handle_connection(
     config: Config,
     caster_txs: Vec<caster::FrameSender>,
     position_lock: Arc<Mutex<Option<(i64, i64, i64)>>>,
+    tee: tee::TeeSender,
 ) {
     let mut buf: Vec<u8> = Vec::new();
     let mut raw = [0u8; 8192];
@@ -223,6 +229,11 @@ async fn handle_connection(
                 for frame in rtcm3::parse_frames(&mut buf) {
                     frame_count += 1;
                     total_bytes += frame.payload_bytes as u64;
+
+                    // Tee every frame as the HyFix sent it, before the drift filter below.
+                    if tee.receiver_count() > 0 {
+                        let _ = tee.send(frame.raw.clone());
+                    }
 
                     // Position lock: extract from type 1005 and validate it hasn't moved.
                     if let Some(pos) = rtcm3::extract_1005_position(&frame) {
