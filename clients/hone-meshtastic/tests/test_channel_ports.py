@@ -72,3 +72,13 @@ def test_detect_prefers_known_radios(monkeypatch):
     monkeypatch.setattr(ports.sys, "platform", "win32")
     found = [p.device for p in ports.detect_ports()]
     assert found == ["COM7", "/dev/ttyACM0"]
+
+
+def test_detect_never_guesses_a_gps(monkeypatch):
+    infos = [SimpleNamespace(device="/dev/ttyACM0", vid=0x1546, description="u-blox 7",
+                             manufacturer="u-blox AG", product=None)]
+    import serial.tools.list_ports as lp
+    monkeypatch.setattr(lp, "comports", lambda: infos)
+    monkeypatch.setattr(ports.sys, "platform", "linux")
+    monkeypatch.setattr(ports.glob, "glob", lambda pat: ["/dev/ttyACM0"] if "ACM" in pat else [])
+    assert ports.detect_ports() == []

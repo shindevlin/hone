@@ -48,6 +48,8 @@ def detect_ports() -> List[Port]:
             score, reason = 1, "name looks like a Meshtastic radio"
         if score:
             found.append(Port(p.device, desc or p.device, reason, score))
+        if score or p.vid is not None:
+            # a port with a known non-Meshtastic USB id (a GPS, a Flipper) is never a guess
             seen.add(p.device)
     if not sys.platform.startswith("win"):
         for dev in sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")):
