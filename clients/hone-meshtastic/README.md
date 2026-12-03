@@ -6,8 +6,22 @@ with no fix and an empty band are data too; the chain decides what is useful, no
 
 Each board is a sensor, `<owner>/mesh-<board id>-heard`: every packet it receives
 (all port types, other people's nodes too) plus a node-list snapshot each interval,
-and a quiet reading when nothing came in. Readers for other devices (gps, sdr) plug
-into the same core (`readers/__init__.py` says how).
+and a quiet reading when nothing came in. Readers for other devices plug into the
+same core (`readers/__init__.py` says how):
+
+- **gps**: every gpsd report, whole (TPV, SKY and the rest), no fix and gpsd being
+  unreachable included. `--gps-source NAME=HOST:PORT`, repeatable; default
+  `grouchly-gps=100.90.146.17:2947`.
+- **sdr**: from rtl_tcp (default `100.90.146.17:1234`), every `--sdr-cycle` (600 s) one
+  power scan of 24-1700 MHz (per 1.9 MHz step: floor and peak dBFS, peak offset, plus
+  every bin 12 dB over the floor as a hit; reading format 1), then rtl_433 on
+  433.92/915 MHz for the rest of the cycle if it is installed, every decode recorded.
+  Sensor `grouchly-sdr`.
+- **hyfix**: every RTCM3 frame from the HyFix GNSS base (a read-only tee, default
+  `100.90.146.17:2948`), whole in base64 plus type, station, CRC, MSM constellation and
+  satellites, and the 1005/1006 antenna position. Sensor `grouchly-hyfix`.
+
+Run them together: `hone-meshtastic run --readers mesh,gps,sdr,hyfix`.
 
 Bridges stock Meshtastic radios (Heltec V3/V4, SenseCAP T1000-E, T-Beam, RAK and
 others) to the HONE chain. It replaces the archived Node.js bridge

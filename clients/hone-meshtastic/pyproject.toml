@@ -7,6 +7,7 @@ requires-python = ">=3.9"
 dependencies = [
     "meshtastic>=2.5",
     "cryptography>=41",
+    "numpy>=1.21",
 ]
 
 [project.optional-dependencies]
