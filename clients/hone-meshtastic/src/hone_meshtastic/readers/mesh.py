@@ -12,6 +12,7 @@ enrolled mesh nodes (a SenseCAP, say) their own sensors per kind:
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -149,8 +150,9 @@ class MeshHandler:
 def add_args(g) -> None:
     import os
     g.add_argument("--mesh-host", default=os.environ.get("HONE_MESH_HOST"),
-                   help="comma-separated host:port of meshtastic TCP endpoints "
-                        "(e.g. 100.90.146.17:4403,100.90.146.17:4404); default: USB")
+                   help="comma-separated radios: host:port (WiFi/TCP, e.g. 192.168.1.50:4403), "
+                        "serial:/dev/ttyACM0, serial:all (every radio on USB) or "
+                        "ble:<address>; default: the first radio on USB")
     g.add_argument("--port", default=os.environ.get("HONE_MESH_PORT", "auto"),
                    help="serial port when not using --mesh-host (default: auto-detect)")
     g.add_argument("--channel", default=os.environ.get("HONE_MESH_CHANNEL", DEFAULT_CHANNEL))
@@ -161,20 +163,59 @@ def add_args(g) -> None:
 
 
 def parse_target(t: str) -> Tuple[str, Optional[str], int]:
-    """'host:port' -> ('tcp', host, port); 'serial:auto' / a device path -> ('serial', dev, 0)."""
+    """'host:port' -> ('tcp', host, port); 'serial:auto' / a device path -> ('serial', dev, 0);
+    'ble:<address or name>' -> ('ble', addr, 0)."""
     t = t.strip()
     if t.startswith("serial:"):
         return "serial", t[7:] or "auto", 0
+    if t.startswith("/dev/") or re.match(r"^COM\d+$", t, re.I):
+        return "serial", t, 0
+    if t.startswith("ble:"):
+        return "ble", t[4:] or None, 0
     host, _, port = t.rpartition(":")
     if host and port.isdigit():
         return "tcp", host, int(port)
     return "tcp", t, 4403
 
 
+def stable_path(dev: str) -> str:
+    """/dev/ttyACM0 -> its /dev/serial/by-id/... name, which survives replugs and reboots."""
+    import glob
+    import os
+    for link in sorted(glob.glob("/dev/serial/by-id/*")):
+        try:
+            if os.path.realpath(link) == os.path.realpath(dev):
+                return link
+        except OSError:
+            pass
+    return dev
+
+
+def expand_targets(spec: Optional[str], port: str = "auto") -> List[Tuple[str, Optional[str], int]]:
+    """Targets from --mesh-host (or USB when unset). 'serial:all' means every radio on USB."""
+    if not spec:
+        return [("serial", port or "auto", 0)]
+    out: List[Tuple[str, Optional[str], int]] = []
+    for part in spec.split(","):
+        if not part.strip():
+            continue
+        if part.strip() == "serial:all":
+            found = [p for p in detect_ports() if p.score > 0] or detect_ports()
+            out.extend(("serial", stable_path(p.device), 0) for p in found)
+        else:
+            out.append(parse_target(part))
+    return out
+
+
 def open_interface(kind: str, where: Optional[str], port: int):
     if kind == "tcp":
         from meshtastic.tcp_interface import TCPInterface
         return TCPInterface(hostname=where, portNumber=port, timeout=60)
+    if kind == "ble":
+        # Bluetooth LE (for a radio with no WiFi and no cable, like a ThinkNode M6 on a
+        # roof). Pair it once first (bluetoothctl); radios without a screen use PIN 123456.
+        from meshtastic.ble_interface import BLEInterface
+        return BLEInterface(address=where)
     from meshtastic.serial_interface import SerialInterface
     dev = where
     if not dev or dev == "auto":
@@ -189,7 +230,7 @@ def board_loop(core: Any, stop: threading.Event, target: Tuple[str, Optional[str
                args: Any) -> None:
     from pubsub import pub
 
-    label = f"{target[1]}:{target[2]}" if target[0] == "tcp" else f"serial {target[1]}"
+    label = f"{target[1]}:{target[2]}" if target[0] == "tcp" else f"{target[0]} {target[1]}"
     handler: Optional[MeshHandler] = None
     while not stop.is_set():
         try:
@@ -253,8 +294,10 @@ def board_loop(core: Any, stop: threading.Event, target: Tuple[str, Optional[str
 
 
 def run(core: Any, stop: threading.Event, args: Any) -> None:
-    targets = ([parse_target(t) for t in args.mesh_host.split(",") if t.strip()]
-               if args.mesh_host else [("serial", args.port, 0)])
+    targets = expand_targets(args.mesh_host, args.port)
+    if not targets:
+        log.warning("mesh: no radio found for %s; waiting for one on USB", args.mesh_host)
+        targets = [("serial", "auto", 0)]
     threads = [threading.Thread(target=board_loop, args=(core, stop, t, args),
                                 name=f"mesh-{i}", daemon=True) for i, t in enumerate(targets)]
     for t in threads:

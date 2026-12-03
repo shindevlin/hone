@@ -338,6 +338,24 @@ def cmd_test(args: argparse.Namespace) -> int:
     return 0 if result["message"]["delivered"] and result["traceroute"].get("ok") else 1
 
 
+def cmd_join(args: argparse.Namespace) -> int:
+    """Self-serve enrollment for people outside the Hone team (see join.py)."""
+    from . import join
+    client = NodeClient(args.node_url)
+    try:
+        if args.join_cmd == "request":
+            from .signer import Signer
+            p = key_path(args)
+            signer = Signer.from_file(p) if p.exists() else Signer.generate(p)
+            chain_id = resolve_chain_id(args, client)
+            targets = mesh.expand_targets(args.mesh_host or "serial:all", args.port)
+            return join.cmd_request(args, signer, client, chain_id, targets)
+        return join.cmd_finish(args, client)
+    except join.JoinError as e:
+        print("Stopped:", e)
+        return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="hone-meshtastic",
                                 description="Record what Meshtastic radios (and other readers) "
@@ -377,6 +395,17 @@ def build_parser() -> argparse.ArgumentParser:
             readers.load(name).add_args(r.add_argument_group(name))
         except ImportError:
             pass
+    j = sub.add_parser("join", help="enroll your radios to your own Hone account (owner signs "
+                                    "on the join page; no keys come here)")
+    jsub = j.add_subparsers(dest="join_cmd", required=True)
+    jr = jsub.add_parser("request", help="find the radios and print a request code to sign")
+    mesh.add_args(jr.add_argument_group("mesh"))
+    jr.add_argument("--also", action="append", default=[],
+                    help="another node of yours heard over the mesh, as !id[:kinds] "
+                         "(default kinds device,position); repeatable")
+    jf = jsub.add_parser("finish", help="check the signatures code and enroll")
+    jf.add_argument("code", nargs="*",
+                    help="the HONE-JOIN-SIGS code (leave it out to be asked for it)")
     t = sub.add_parser("test", help="mesh test: message with delivery receipt, then traceroute")
     mesh.add_args(t.add_argument_group("mesh"))
     t.add_argument("--to", required=True, help="destination node id, like !ba0a157b")
@@ -392,7 +421,7 @@ def main(argv=None) -> int:
                         format="%(asctime)s [hone-meshtastic] %(levelname)s %(threadName)s %(message)s")
     return {"detect": cmd_detect, "keygen": cmd_keygen, "setup": cmd_setup,
             "enroll": cmd_enroll, "status": cmd_status, "run": cmd_run,
-            "test": cmd_test}[args.cmd](args)
+            "test": cmd_test, "join": cmd_join}[args.cmd](args)
 
 
 if __name__ == "__main__":

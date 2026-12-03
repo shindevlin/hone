@@ -52,6 +52,14 @@ What it does:
 
 Python 3.9 or newer. Runs next to a hone-node, by default at `http://127.0.0.1:4242`.
 
+## Outside node owners
+
+Anyone with stock Meshtastic radios and a Raspberry Pi can join with one command and sign
+their own enrollment: see [JOIN.md](JOIN.md) (plain-language guide), `install.sh` (the Pi
+installer), `web/join.html` (the offline signing page) and `hone-meshtastic join`
+(`request` prints a code for the page, `finish` checks the page's signatures and enrolls).
+`--mesh-host` also takes `serial:all` (every radio on USB) and `ble:<address>` (beta).
+
 ## Install
 
 ```bash
