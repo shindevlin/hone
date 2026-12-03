@@ -62,6 +62,11 @@ def need_owner(args: argparse.Namespace, client: Optional[NodeClient] = None) ->
 def load_signer(args: argparse.Namespace):
     from .signer import Signer
     p = key_path(args)
+    if not p.exists() and getattr(args, "dry_run", False):
+        # dry run sends nothing, so a throwaway in-memory key is enough to show the commits
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        log.info("dry run without a bridge key: signing with a throwaway key")
+        return Signer(Ed25519PrivateKey.generate())
     if not p.exists():
         sys.exit(f"no bridge key at {p}; run: hone-meshtastic keygen")
     return Signer.from_file(p)
