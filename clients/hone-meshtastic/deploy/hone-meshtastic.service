@@ -9,6 +9,7 @@ Wants=network-online.target
 
 [Service]
 EnvironmentFile=%h/.hone-meshtastic/env
+# Owner, readers and HONE_MESH_HOST (boards on TCP) come from the env file.
 ExecStart=%h/.hone-meshtastic/venv/bin/hone-meshtastic run
 Restart=always
 RestartSec=10

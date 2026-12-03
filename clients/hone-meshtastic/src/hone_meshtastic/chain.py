@@ -47,6 +47,12 @@ class NodeClient:
     def post(self, path: str, body: dict) -> Tuple[int, Any]:
         return self._request("POST", path, body)
 
+    def account(self) -> Optional[str]:
+        status, body = self.get("/api/node/info")
+        if status == 200 and isinstance(body, dict) and body.get("account"):
+            return str(body["account"])
+        return None
+
     def chain_id(self) -> Optional[str]:
         status, body = self.get("/api/node/info")
         if status == 200 and isinstance(body, dict) and body.get("chain_id"):
@@ -75,6 +81,7 @@ class Spool:
         self.path = self.dir / "pending.jsonl"
         self.rejected_path = self.dir / "rejected.jsonl"
         self.accepted_path = self.dir / "accepted.jsonl"
+        self.held_path = self.dir / "held.jsonl"
         self._lock = threading.Lock()
         self._items: List[Dict[str, Any]] = []
         if self.path.exists():
@@ -98,6 +105,34 @@ class Spool:
             self._items.append({"path": path, "body": body, "queued": int(time.time()),
                                 "tries": 0})
             self._save()
+
+    def hold(self, path: str, body: Dict[str, Any]) -> None:
+        """Park a commit for a sensor that is not enrolled yet (see release)."""
+        with self._lock:
+            self._append(self.held_path, {"path": path, "body": body,
+                                          "queued": int(time.time()), "tries": 0})
+
+    def held(self) -> List[Dict[str, Any]]:
+        if not self.held_path.exists():
+            return []
+        return [json.loads(l) for l in self.held_path.read_text().splitlines() if l.strip()]
+
+    def release(self, sensor_id: str) -> int:
+        """Move a newly enrolled sensor's held commits into the send queue."""
+        with self._lock:
+            keep, moved = [], 0
+            for item in self.held():
+                if item["body"].get("sensor_id") == sensor_id:
+                    self._items.append(item)
+                    moved += 1
+                else:
+                    keep.append(item)
+            if moved:
+                self._save()
+                tmp = self.held_path.with_suffix(".tmp")
+                tmp.write_text("".join(json.dumps(i) + "\n" for i in keep))
+                os.replace(tmp, self.held_path)
+            return moved
 
     @staticmethod
     def _append(p: Path, rec: Dict[str, Any]) -> None:

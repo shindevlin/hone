@@ -1,4 +1,4 @@
-"""hone-meshtastic command line: detect, setup, keygen, enroll, run, status."""
+"""hone-meshtastic command line: detect, keygen, setup, enroll, status, run, test."""
 
 from __future__ import annotations
 
@@ -13,20 +13,19 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import __version__, wire
-from .bridge import KINDS, REGISTER_TYPES, Bridge, BridgeConfig, Registry, sensor_id_for
+from . import __version__, readers, wire
 from .chain import NodeClient, Spool, classify
-from .channel import DEFAULT_CHANNEL, DEFAULT_PSK, ChannelError, ensure_channel
+from .channel import ChannelError, ensure_channel
+from .core import Core, CoreConfig, Registry
 from .ports import detect_ports
+from .readers import mesh
 
 log = logging.getLogger("hone-meshtastic")
 
 
 def default_data_dir() -> Path:
     env = os.environ.get("HONE_MESH_DATA")
-    if env:
-        return Path(env)
-    return Path.home() / ".hone-meshtastic"
+    return Path(env) if env else Path.home() / ".hone-meshtastic"
 
 
 def key_path(args: argparse.Namespace) -> Path:
@@ -46,16 +45,18 @@ def resolve_chain_id(args: argparse.Namespace, client: NodeClient) -> str:
     return cid
 
 
-def pick_port(requested: str) -> Optional[str]:
-    if requested and requested != "auto":
-        return requested
-    ports = detect_ports()
-    return ports[0].device if ports else None
-
-
-def open_radio(port: str):
-    from meshtastic.serial_interface import SerialInterface
-    return SerialInterface(devPath=port, timeout=60)
+def need_owner(args: argparse.Namespace, client: Optional[NodeClient] = None) -> str:
+    """--owner, else the account of the hone-node we submit to."""
+    if args.owner:
+        return args.owner
+    try:
+        acct = client.account() if client else None
+    except Exception:  # noqa: BLE001
+        acct = None
+    if not acct:
+        sys.exit("--owner (or HONE_MESH_OWNER) is required; the node did not report its account")
+    log.info("owner not given; using the node's account %s", acct)
+    return acct
 
 
 def load_signer(args: argparse.Namespace):
@@ -64,6 +65,12 @@ def load_signer(args: argparse.Namespace):
     if not p.exists():
         sys.exit(f"no bridge key at {p}; run: hone-meshtastic keygen")
     return Signer.from_file(p)
+
+
+def first_target(args: argparse.Namespace):
+    if getattr(args, "mesh_host", None):
+        return mesh.parse_target(args.mesh_host.split(",")[0])
+    return ("serial", args.port, 0)
 
 
 # ── commands ─────────────────────────────────────────────────────────────
@@ -92,13 +99,14 @@ def cmd_keygen(args: argparse.Namespace) -> int:
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
+    """Key, plus the hone channel on one board. This changes the board's settings."""
     cmd_keygen(args)
-    port = pick_port(args.port)
-    if not port:
-        print("No Meshtastic radio found; key is ready, plug in a radio and run setup again.")
+    target = first_target(args)
+    try:
+        iface = mesh.open_interface(*target)
+    except Exception as e:  # noqa: BLE001
+        print(f"No radio reachable ({e}); the key is ready, run setup again with a radio.")
         return 1
-    print(f"Radio on {port}; checking the '{args.channel}' channel...")
-    iface = open_radio(port)
     try:
         idx, what = ensure_channel(iface.localNode, args.channel, args.psk, dry_run=args.dry_run)
         me = iface.getMyNodeInfo() or {}
@@ -122,18 +130,22 @@ def _submit(client: NodeClient, path: str, body: Dict[str, Any]) -> bool:
 
 
 def cmd_enroll(args: argparse.Namespace) -> int:
-    """Register a mesh sensor to the owner and enroll this bridge's key for it.
+    """Register a sensor to the owner and enroll this bridge's key for it.
 
     Both entries must be signed by the owner's posting key. Without --owner-key-file
-    the messages are printed for the owner to sign elsewhere, then submitted with
-    --register-sig and --key-sig.
+    (or the two --*-sig values) it writes the messages to sign and stops.
     """
     signer = load_signer(args)
     client = NodeClient(args.node_url)
     chain_id = resolve_chain_id(args, client)
-    owner = args.owner or sys.exit("--owner (or HONE_MESH_OWNER) is required")
-    sid = sensor_id_for(owner, args.node, args.kind)
-    stype = REGISTER_TYPES[args.kind]
+    owner = need_owner(args, client)
+    if args.sensor:
+        name, kind, stype = args.sensor, args.sensor, args.type or "sensor"
+    elif args.node and args.kind:
+        name, kind, stype = mesh.sensor_name(args.node, args.kind), args.kind, mesh.REGISTER_TYPES[args.kind]
+    else:
+        sys.exit("give --node and --kind for a mesh sensor, or --sensor NAME --type TYPE")
+    sid = f"{owner}/{name}"
     pub = signer.public_key_hex
     reg_msg = wire.sensor_register_message(chain_id, sid, owner, stype, None)
     key_msg = wire.sensor_key_register_message(chain_id, sid, owner, pub)
@@ -145,177 +157,237 @@ def cmd_enroll(args: argparse.Namespace) -> int:
         reg_sig, key_sig = owner_signer.sign_hex(reg_msg), owner_signer.sign_hex(key_msg)
 
     if not (reg_sig and key_sig):
+        req_dir = Path(args.data_dir) / "to-sign"
+        req_dir.mkdir(parents=True, exist_ok=True)
+        req = {"sensor_id": sid, "owner": owner, "chain_id": chain_id, "sensor_type": stype,
+               "device_pubkey": pub, "messages": {"register": reg_msg, "key_register": key_msg}}
+        out = req_dir / (name.replace("/", "_") + ".json")
+        out.write_text(json.dumps(req, indent=2))
         print(f"Sensor {sid} (chain {chain_id}). Sign these two messages with {owner}'s "
               "posting key, exactly as shown (UTF-8, no trailing newline):\n")
         print("1) register:\n" + reg_msg + "\n")
         print("2) enroll this bridge's key:\n" + key_msg + "\n")
-        print(f"Then run: hone-meshtastic enroll --node {args.node} --kind {args.kind} "
-              "--register-sig <hex> --key-sig <hex>")
+        print(f"(also saved to {out})")
+        print("Then run enroll again with --register-sig <hex> --key-sig <hex>")
         return 2
 
-    meta = {"source": "meshtastic", "mesh_node": "!" + args.node.lstrip("!").lower(),
-            "kind": args.kind, "bridge": f"hone-meshtastic {__version__}"}
+    meta = {"source": "hone-meshtastic", "kind": kind, "bridge": f"hone-meshtastic {__version__}"}
+    if args.node:
+        meta["mesh_node"] = "!" + mesh.node_hex(args.node)
     print(f"Enrolling {sid}:")
     ok_reg = _submit(client, "/api/sensor/register",
                      wire.register_body(sid, owner, stype, reg_sig, None, meta))
     ok_key = _submit(client, "/api/sensor/key-register",
                      wire.key_register_body(sid, owner, pub, key_sig))
-    if ok_key:
-        Registry(Path(args.data_dir)).add(sid, args.node, args.kind, pub)
-        print("Enrolled. The node has accepted it; it counts once sealed in an epoch.")
-        if not ok_reg:
-            print("Note: the register entry was not accepted (it may already exist).")
-        return 0
-    print("Not enrolled.")
-    return 1
+    if not ok_key:
+        print("Not enrolled.")
+        return 1
+    Registry(Path(args.data_dir)).add(sid, kind, pub)
+    moved = Spool(Path(args.data_dir)).release(sid)
+    print(f"Enrolled; {moved} held commits released to the send queue. "
+          "It counts once sealed in an epoch.")
+    if not ok_reg:
+        print("Note: the register entry was not accepted (it may already exist).")
+    return 0
 
 
 def cmd_status(args: argparse.Namespace) -> int:
     reg = Registry(Path(args.data_dir))
     spool = Spool(Path(args.data_dir))
+    held: Dict[str, int] = {}
+    for item in spool.held():
+        sid = item["body"].get("sensor_id", "?")
+        held[sid] = held.get(sid, 0) + 1
     print(f"data dir: {args.data_dir}")
     print(f"bridge key: {'present' if key_path(args).exists() else 'missing'}")
     print(f"enrolled sensors: {len(reg.sensors)}")
     for sid, rec in sorted(reg.sensors.items()):
-        print(f"  {sid}  ({rec['node']} {rec['kind']})")
+        print(f"  {sid}  ({rec['kind']})")
     print(f"commits waiting for the node: {len(spool)}")
+    print(f"commits held until enrollment: {sum(held.values())}")
+    for sid, n in sorted(held.items()):
+        print(f"  {sid}: {n}")
     return 0
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    from pubsub import pub
-
     signer = load_signer(args)
     client = NodeClient(args.node_url)
     chain_id = resolve_chain_id(args, client)
-    owner = args.owner or sys.exit("--owner (or HONE_MESH_OWNER) is required")
+    owner = need_owner(args, client)
     data_dir = Path(args.data_dir)
     spool = Spool(data_dir)
 
-    def enqueue(path: str, body: Dict[str, Any]) -> None:
+    def send(path: str, body: Dict[str, Any]) -> None:
         if args.dry_run:
             log.info("DRY RUN would send %s %s", path, json.dumps(body))
         else:
             spool.add(path, body)
 
-    cfg = BridgeConfig(owner=owner, chain_id=chain_id, data_dir=data_dir,
-                       gateway_account=args.gateway or owner)
-    bridge = Bridge(cfg, signer, Registry(data_dir), enqueue)
-    lock = threading.Lock()
+    def hold(path: str, body: Dict[str, Any]) -> None:
+        if args.dry_run:
+            log.info("DRY RUN would hold (not enrolled) %s", body["sensor_id"])
+        else:
+            spool.hold(path, body)
+
+    core = Core(CoreConfig(owner=owner, chain_id=chain_id, data_dir=data_dir,
+                           gateway_account=args.gateway or owner),
+                signer, Registry(data_dir), send, hold)
     stop = threading.Event()
-    lost = threading.Event()
-
-    def on_receive(packet, interface):  # noqa: ARG001
-        with lock:
-            try:
-                bridge.on_packet(packet)
-            except Exception:  # noqa: BLE001 - one bad packet must not kill the bridge
-                log.exception("packet handling failed")
-
-    def on_lost(interface):  # noqa: ARG001
-        lost.set()
-
-    pub.subscribe(on_receive, "meshtastic.receive")
-    pub.subscribe(on_lost, "meshtastic.connection.lost")
     for s in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(s, lambda *_: stop.set())
         except (ValueError, OSError):
             pass
 
-    log.info("hone-meshtastic %s: owner=%s chain=%s node=%s%s", __version__, owner, chain_id,
-             args.node_url, " (dry run)" if args.dry_run else "")
+    names = [n.strip() for n in args.readers.split(",") if n.strip()]
+    threads = []
+    for n in names:
+        mod = readers.load(n)
+        t = threading.Thread(target=mod.run, args=(core, stop, args), name=f"reader-{n}",
+                             daemon=True)
+        t.start()
+        threads.append(t)
+    log.info("hone-meshtastic %s: owner=%s chain=%s node=%s readers=%s%s", __version__, owner,
+             chain_id, args.node_url, ",".join(names), " (dry run)" if args.dry_run else "")
+
     next_flush = time.time() + args.interval
-    next_stats = time.time() + 300
     while not stop.is_set():
-        port = pick_port(args.port)
-        if not port:
-            log.info("no radio found; looking again in 15s")
-            stop.wait(15)
-            continue
-        try:
-            iface = open_radio(port)
-        except Exception as e:  # noqa: BLE001
-            log.warning("could not open %s: %s; retrying in 15s", port, e)
-            stop.wait(15)
-            continue
-        lost.clear()
-        try:
-            idx, what = ensure_channel(iface.localNode, args.channel, args.psk,
-                                       dry_run=args.dry_run)
-            cfg.channel_index = idx
-            log.info("connected on %s; channel '%s' slot %d (%s)", port, args.channel, idx, what)
-        except Exception as e:  # noqa: BLE001
-            log.warning("channel check failed on %s: %s; signed packets accepted on any channel",
-                        port, e)
-            cfg.channel_index = None
-        while not stop.is_set() and not lost.is_set():
-            stop.wait(1)
-            now = time.time()
-            if now >= next_flush:
-                with lock:
-                    bridge.flush()
-                if not args.dry_run and len(spool):
-                    spool.flush(client)
-                next_flush = now + args.interval
-            if now >= next_stats:
-                log.info("stats %s; waiting for node: %d", bridge.stats, len(spool))
-                next_stats = now + 300
-        try:
-            iface.close()
-        except Exception:  # noqa: BLE001
-            pass
-        if lost.is_set() and not stop.is_set():
-            log.warning("radio disconnected; reconnecting in 5s")
-            stop.wait(5)
-    with lock:
-        bridge.flush()
+        stop.wait(1)
+        if time.time() >= next_flush:
+            core.flush()
+            if not args.dry_run and len(spool):
+                spool.flush(client)
+            log.info("stats %s; waiting for node: %d", core.stats, len(spool))
+            next_flush = time.time() + args.interval
+    core.flush()
     if not args.dry_run and len(spool):
         spool.flush(client)
+    for t in threads:
+        t.join(timeout=15)
     log.info("stopped; %d commits still waiting for the node (kept on disk)", len(spool))
     return 0
 
 
+def cmd_test(args: argparse.Namespace) -> int:
+    """Mesh test from one board: a text message with delivery receipt, then a traceroute.
+
+    This transmits on the mesh. Primary channel by default, so it works between
+    boards that don't have the hone channel yet.
+    """
+    target = first_target(args)
+    iface = mesh.open_interface(*target)
+    result: Dict[str, Any] = {"from": None, "to": args.to, "at": int(time.time())}
+    try:
+        my = iface.myInfo.my_node_num if iface.myInfo else None
+        result["from"] = "!%08x" % my if my is not None else None
+        ack = {"ok": None}
+
+        def on_ack(packet):
+            routing = (packet.get("decoded") or {}).get("routing") or {}
+            reason = routing.get("errorReason", "NONE")
+            implicit = reason == "NONE" and packet.get("from") == my
+            # Only an ACK from the destination proves delivery; an implicit ACK means a
+            # neighbour rebroadcast it.
+            ack.update({"ok": reason == "NONE" and not implicit, "by": packet.get("fromId"),
+                        "reason": "implicit ack only (rebroadcast heard)" if implicit else reason})
+            a = iface._acknowledgment
+            if reason != "NONE":
+                a.receivedNak = True
+            elif implicit:
+                a.receivedImplAck = True
+            else:
+                a.receivedAck = True
+
+        text = args.text or f"hone mesh test {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())}"
+        t0 = time.time()
+        iface.sendText(text, destinationId=args.to, wantAck=True, onResponse=on_ack,
+                       channelIndex=args.channel_index)
+        try:
+            iface.waitForAckNak()
+        except Exception as e:  # noqa: BLE001
+            ack.setdefault("reason", str(e))
+        result["message"] = {"text": text, "delivered": bool(ack["ok"]),
+                             "reason": ack.get("reason"), "ack_from": ack.get("by"),
+                             "seconds": round(time.time() - t0, 1)}
+        route: Dict[str, Any] = {}
+        original = iface.onResponseTraceRoute
+
+        def on_route(packet):
+            d = (packet.get("decoded") or {}).get("traceroute") or {}
+            route.update({k: d.get(k) for k in ("route", "snrTowards", "routeBack", "snrBack")})
+            route["ok"] = True
+            original(packet)
+
+        iface.onResponseTraceRoute = on_route
+        try:
+            iface.sendTraceRoute(args.to, hopLimit=args.hop_limit, channelIndex=args.channel_index)
+        except Exception as e:  # noqa: BLE001
+            route.update({"ok": False, "error": str(e)})
+        result["traceroute"] = route or {"ok": False, "error": "no answer"}
+        node = (iface.nodes or {}).get(args.to) or {}
+        result["peer"] = {k: node.get(k) for k in ("snr", "hopsAway", "lastHeard")}
+    finally:
+        iface.close()
+    print(json.dumps(result, indent=2))
+    return 0 if result["message"]["delivered"] and result["traceroute"].get("ok") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="hone-meshtastic",
-                                description="Bridge stock Meshtastic radios to the HONE chain.")
+                                description="Record what Meshtastic radios (and other readers) "
+                                            "see on the HONE chain.")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("--data-dir", default=str(default_data_dir()))
     p.add_argument("--key-file", default=os.environ.get("HONE_MESH_KEY_FILE"))
     p.add_argument("--node-url", default=os.environ.get("HONE_NODE_URL", "http://127.0.0.1:4242"))
     p.add_argument("--chain-id", default=os.environ.get("HONE_CHAIN_ID"))
     p.add_argument("--owner", default=os.environ.get("HONE_MESH_OWNER") or os.environ.get("HONE_MINER"))
-    p.add_argument("--port", default=os.environ.get("HONE_MESH_PORT", "auto"))
-    p.add_argument("--channel", default=os.environ.get("HONE_MESH_CHANNEL", DEFAULT_CHANNEL))
-    p.add_argument("--psk", default=os.environ.get("HONE_MESH_PSK", DEFAULT_PSK))
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("detect", help="list radios found on USB")
-    sub.add_parser("keygen", help="create this bridge's Ed25519 key")
-    s = sub.add_parser("setup", help="create the key and add the hone channel to the radio")
+    sub.add_parser("keygen", help="create this host's Ed25519 bridge key")
+    s = sub.add_parser("setup", help="create the key and add the hone channel to a board")
+    mesh.add_args(s.add_argument_group("mesh"))
     s.add_argument("--dry-run", action="store_true")
-    e = sub.add_parser("enroll", help="register a mesh sensor and enroll this bridge's key for it")
-    e.add_argument("--node", required=True, help="mesh node id, like !a1b2c3d4")
-    e.add_argument("--kind", required=True, choices=KINDS)
+    e = sub.add_parser("enroll", help="register a sensor and enroll this bridge's key for it")
+    e.add_argument("--node", help="mesh node id, like !ba0a157b")
+    e.add_argument("--kind", choices=mesh.KINDS)
+    e.add_argument("--sensor", help="non-mesh sensor name, like grouchly-gps")
+    e.add_argument("--type", help="register type for --sensor, like gps or sdr")
     e.add_argument("--owner-key-file", help="owner posting key seed (hex); else print to sign")
     e.add_argument("--register-sig")
     e.add_argument("--key-sig")
-    sub.add_parser("status", help="show key, enrolled sensors and the waiting queue")
-    r = sub.add_parser("run", help="run the bridge")
+    sub.add_parser("status", help="key, enrolled sensors, waiting and held commits")
+    r = sub.add_parser("run", help="run the recorder")
+    r.add_argument("--readers", default=os.environ.get("HONE_READERS", "mesh"),
+                   help=f"comma-separated, from {', '.join(readers.AVAILABLE)} (default mesh)")
     r.add_argument("--dry-run", action="store_true", help="log commits instead of sending them")
     r.add_argument("--interval", type=int, default=int(os.environ.get("HONE_MESH_INTERVAL", "300")),
-                   help="seconds between commits per sensor (default 300)")
+                   help="seconds per batch and commit, per sensor (default 300)")
     r.add_argument("--gateway", default=os.environ.get("HONE_MESH_GATEWAY"),
                    help="account credited as gateway for relayed packets (default: owner)")
+    for name in readers.AVAILABLE:
+        try:
+            readers.load(name).add_args(r.add_argument_group(name))
+        except ImportError:
+            pass
+    t = sub.add_parser("test", help="mesh test: message with delivery receipt, then traceroute")
+    mesh.add_args(t.add_argument_group("mesh"))
+    t.add_argument("--to", required=True, help="destination node id, like !ba0a157b")
+    t.add_argument("--text")
+    t.add_argument("--channel-index", type=int, default=0)
+    t.add_argument("--hop-limit", type=int, default=3)
     return p
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s [meshtastic] %(levelname)s %(message)s")
+                        format="%(asctime)s [hone-meshtastic] %(levelname)s %(threadName)s %(message)s")
     return {"detect": cmd_detect, "keygen": cmd_keygen, "setup": cmd_setup,
-            "enroll": cmd_enroll, "status": cmd_status, "run": cmd_run}[args.cmd](args)
+            "enroll": cmd_enroll, "status": cmd_status, "run": cmd_run,
+            "test": cmd_test}[args.cmd](args)
 
 
 if __name__ == "__main__":

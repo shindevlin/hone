@@ -1,11 +1,22 @@
 # hone-meshtastic
 
+Records what Hone's devices see on the HONE chain, starting with Meshtastic radios.
+Josh's rule (3 Dec 2026): record every reading, whatever it shows. A quiet mesh, a GPS
+with no fix and an empty band are data too; the chain decides what is useful, not us.
+
+Each board is a sensor, `<owner>/mesh-<board id>-heard`: every packet it receives
+(all port types, other people's nodes too) plus a node-list snapshot each interval,
+and a quiet reading when nothing came in. Readers for other devices (gps, sdr) plug
+into the same core (`readers/__init__.py` says how).
+
 Bridges stock Meshtastic radios (Heltec V3/V4, SenseCAP T1000-E, T-Beam, RAK and
 others) to the HONE chain. It replaces the archived Node.js bridge
 (`_archived/bin/hone-meshtastic`, `_archived/scripts/meshtastic-setup.sh`).
 
 What it does:
 
+- **Reads boards over USB or over TCP** (`--mesh-host 100.90.146.17:4403,...`, the
+  same endpoints `meshtastic --host` uses), one thread per board.
 - **Finds the radio by itself** on Linux (`/dev/ttyUSB*`, `/dev/ttyACM*`) and Windows
   (`COM*`), preferring known Meshtastic USB chips, and reconnects after a replug or reboot.
 - **Keeps a shared `hone` channel** on the radio: adds it in a free secondary slot, or
@@ -18,7 +29,9 @@ What it does:
   device health) and position from mesh nodes are batched per node and kind, the
   batch is kept on disk, and its SHA-256 is committed as a `SensorDataCommit` signed
   with the bridge's own Ed25519 key. Only sensors enrolled to this bridge's key are
-  committed; anything else is logged with the command that enrolls it.
+  committed; anything else is still recorded on the board's `heard` sensor.
+- **Holds, never drops, commits for sensors not enrolled yet.** They wait in
+  `held.jsonl` and `enroll` releases them into the send queue.
 - **Never shows a reading as confirmed before the node accepts it.** If the node is
   down or has no peers (it refuses entries with zero peers, to avoid a local fork),
   commits wait in `pending.jsonl` and are retried. Rejections go to `rejected.jsonl`.
@@ -42,13 +55,28 @@ hone-meshtastic detect                 # which radios are plugged in
 hone-meshtastic setup                  # make the bridge key, add the hone channel
 hone-meshtastic --owner josh run --dry-run   # watch what it would commit
 hone-meshtastic --owner josh run       # the real thing (systemd unit in deploy/)
-hone-meshtastic status                 # key, enrolled sensors, waiting commits
+hone-meshtastic status                 # key, enrolled sensors, waiting and held commits
+hone-meshtastic run --mesh-host 100.90.146.17:4403,100.90.146.17:4404   # boards over TCP
+hone-meshtastic test --mesh-host 100.90.146.17:4403 --to '!ba0a157b'   # mesh test
 ```
 
-### Enrolling a stock radio's sensors
+`test` transmits: a text message asking for a delivery receipt, then a traceroute, on
+the primary channel by default. It prints JSON and exits 0 only when the destination
+itself acknowledged and the traceroute came back. An "implicit ack" (a neighbour was
+heard rebroadcasting) is reported but does not count as delivered.
+
+The owner defaults to the account of the hone-node the bridge submits to.
+
+### Enrolling sensors
+
+Board sensors: `enroll --node '!a35ac7e4' --kind heard`. Other readers' sensors:
+`enroll --sensor grouchly-gps --type gps`. The messages to sign are also saved under
+`to-sign/` in the data dir.
+
+### Enrolling a stock radio's own sensors
 
 Each mesh node and kind becomes a sensor named `<owner>/mesh-<node id>-<kind>`, for
-example `josh/mesh-a1b2c3d4-env`. Kinds: `env`, `air`, `power`, `device`, `position`.
+example `josh/mesh-a1b2c3d4-env`. Kinds: `env`, `air`, `power`, `device`, `position`, `heard`.
 Enrolling registers the sensor and enrolls this bridge's key for it; both entries are
 signed by the owner's posting key, which does not need to be on the bridge machine:
 
@@ -82,6 +110,8 @@ canonical `SENSOR_DATA_COMMIT` message (see `wire.py`), each as hex or base64url
 | `sensors.json` | sensors enrolled to this bridge's key |
 | `batches/<hash>.json` | the readings behind each committed hash |
 | `pending.jsonl`, `accepted.jsonl`, `rejected.jsonl` | the node queue and its outcomes |
+| `held.jsonl` | signed commits for sensors not enrolled yet |
+| `to-sign/` | enrollment messages waiting for the owner's signature |
 
 ## Tests
 
