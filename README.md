@@ -30,7 +30,7 @@ hone is a sovereign chain where mining means doing something useful. machines ea
 - **any device can join.** a phone, a raspberry pi with a radio, a gpu, a spare drive, a flipper zero or an ai agent. roles stack, so one pi can run a clock and a sensor at the same time.
 - **every reading is signed where it happens.** each device has its own key, enrolled on chain by its owner. readings are batched and their hashes sealed into the chain, quiet intervals included, so a gap always means the device was offline.
 - **the epoch is the block.** clock nodes seal an epoch every 30 seconds and the node applies entries in a fixed order, so every honest node lands on the same state.
-- **native businesses, not bolted-on contracts.** a marketplace (freeport), a sensor data network (verasens) and git hosting (linkgit) are ledger entry types, as native to hone as a transfer.
+- **native businesses, not bolted-on contracts.** a marketplace (freeport), a sensor data network (honesens, formerly verasens) and git hosting (linkgit) are ledger entry types, as native to hone as a transfer.
 - **nothing is burned.** fees, slashes and unclaimed rewards recycle into the reward pools. the supply is 42,000,000 hone, ever.
 
 ## how it works

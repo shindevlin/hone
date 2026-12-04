@@ -25,8 +25,8 @@
 * **Protocols**
 * [Freeport Protocol](FREEPORT_PROTOCOL.md)
 * [Freeport Whitepaper](FREEPORT_PROTOCOL_WHITEPAPER.md)
-* [Verasens Protocol](VERASENS_PROTOCOL.md)
-* [Verasens Whitepaper](VERASENS_PROTOCOL_WHITEPAPER.md)
+* [HoneSens Protocol](HONESENS_PROTOCOL.md)
+* [HoneSens Whitepaper](HONESENS_PROTOCOL_WHITEPAPER.md)
 * [LinkGit Protocol](LINKGIT_PROTOCOL.md)
 * [LinkGit Whitepaper](LINKGIT_PROTOCOL_WHITEPAPER.md)
 * [Whitepaper](HONE_WHITEPAPER.md)

@@ -4,7 +4,7 @@
 
 ## Protocol Businesses
 
-- [[NATIVE_PROTOCOLS]] — Freeport, Verasens, and LinkGit: the three native protocol businesses deployed at genesis, how they generate fees, and their standalone licensing value
+- [[NATIVE_PROTOCOLS]] — Freeport, HoneSens (formerly Verasens), and LinkGit: the three native protocol businesses deployed at genesis, how they generate fees, and their standalone licensing value
 
 ## Architecture
 
@@ -26,8 +26,8 @@
 
 - [[FREEPORT_PROTOCOL]] — Freeport native marketplace protocol: entry types, key roles, escrow, digital product delivery
 - [[FREEPORT_PROTOCOL_WHITEPAPER]] — full Freeport whitepaper (Shin Devlin, v3.1)
-- [[VERASENS_PROTOCOL]] — Verasens IoT sensor/device protocol: entry types, device key registration, reserved accounts
-- [[VERASENS_PROTOCOL_WHITEPAPER]] — full Verasens whitepaper (Shin Devlin, v1.0): GNSS correction network, privacy model, storage model, governance
+- [[HONESENS_PROTOCOL]]: HoneSens (formerly called Verasens), what runs today: entry types, device keys, rewards, routes, accounts
+- [[HONESENS_PROTOCOL_WHITEPAPER]]: HoneSens whitepaper (Shin Devlin, v1.1): design as built, plus proposals not yet live
 - [[LINKGIT_PROTOCOL]] — LinkGit decentralized git protocol: repos on hone-fs, on-chain refs, private repos via hide key encryption
 - [[LINKGIT_PROTOCOL_WHITEPAPER]] — full LinkGit whitepaper (Shin Devlin, v1.0): mirror protocol, hide key access control, GC economics, CLI reference
 

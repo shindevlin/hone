@@ -2,7 +2,7 @@
 
 ## Overview
 
-HONE ships with three protocol businesses baked in from genesis: Freeport, Verasens, and LinkGit. They are not add-ons, not third-party integrations, and not future roadmap items. They exist from block 0.
+HONE ships with three protocol businesses baked in from genesis: Freeport, HoneSens (formerly Verasens), and LinkGit. They are not add-ons, not third-party integrations, and not future roadmap items. They exist from block 0.
 
 **Why native matters:**
 
@@ -42,27 +42,28 @@ Each protocol is independently valuable. Each is also independently licensable. 
 
 ---
 
-## Verasens
+## HoneSens
 
-**What it is:** Verasens is a decentralized IoT sensor and device data protocol. It turns the HONE chain into a verifiable ledger for real-world sensor data from any registered device.
+HoneSens (formerly called Verasens) is the name for all of Hone's device and sensor data work. What it does today, checked against the code on 4 Dec 2026, is in [HONESENS_PROTOCOL.md](HONESENS_PROTOCOL.md).
 
-**What it does:**
+**What it is:** a sensor and device data layer built into the HONE chain. Devices are registered on chain, sign their own readings, and their owners are paid for the data.
 
-- Devices and sensors register on-chain via `SensorRegister` and `DeviceKeyRegister`
-- Cryptographic keys are registered and vouched via `SensorKeyRegister` and `SensorVouch`
-- Sensor readings are committed on-chain via `SensorReading` and `SensorDataCommit`
-- Storage nodes stay accountable via `StorageHeartbeat`; gateways stay alive via `GatewayHeartbeat`
-- Device operators stake HONE via `DeviceYieldStake` to earn emissions for data contributions
+**What it does today:**
 
-**Key entry types:** `SensorRegister`, `SensorKeyRegister`, `SensorVouch`, `SensorReading`, `SensorDataCommit`, `DeviceKeyRegister`, `DeviceYieldStake`, `GatewayHeartbeat`, `StorageHeartbeat`
+- Sensors register with `SensorRegister`; the owner enrolls each device's Ed25519 key with `SensorKeyRegister`
+- Devices sign every `SensorReading` and `SensorDataCommit` with that key; a sensor entry is never accepted unsigned
+- Sensor owners earn `SensorReward` from the sensor pool each epoch; a gateway named on a commit takes 40% of that commit's reward (`GatewayRewardSplit`)
+- Buyers pay owners with `SensorDataPurchase`: 80% to the owner, 20% to the recycle fund
+- Gateways send `GatewayHeartbeat` (recorded, no reward of its own); storage nodes earn from the storage pool with `StorageHeartbeat`
+- `SensorVouch` and `DeviceKeyRegister` are recorded in the ledger only; `DeviceYieldStake` locks HONE against a device but does not change sensor rewards
 
-**Revenue model:**
+**Key entry types:** `SensorRegister`, `SensorKeyRegister`, `SensorReading`, `SensorDataCommit`, `SensorDataPurchase`, `SensorVouch`, `DeviceKeyRegister`, `DeviceYieldStake`, `GatewayHeartbeat`, `StorageHeartbeat`
 
-- Data query fees paid by anyone reading verified sensor history from the chain
-- Sensor staking requirements — devices must hold HONE to participate, reducing circulating supply in proportion to the size of the sensor network
-- Gateway and storage node operators earn fees for relaying and persisting sensor data
+**Revenue today:** sensor owners and gateways earn from the sensor pool and from purchases. No fee goes to a HoneSens protocol account.
 
-**Standalone potential:** Verasens could be licensed as a standalone IoT data integrity layer for supply chain, environmental monitoring, or industrial sensing use cases. The vouch-and-stake model provides Sybil resistance without a separate identity layer.
+**Proposals (not live, need Josh's go):** data query fees, a HONE stake to register a sensor, fees to gateway and storage operators for relaying and holding sensor data, and protocol revenue. See section 9 of [HONESENS_PROTOCOL_WHITEPAPER.md](HONESENS_PROTOCOL_WHITEPAPER.md).
+
+**Standalone potential:** HoneSens could be licensed as a standalone data-integrity layer for supply chain, environmental monitoring or industrial sensing.
 
 ---
 
@@ -98,7 +99,7 @@ The three protocols create three separate, independent demand drivers for HONE:
 | Protocol | Demand Mechanism | Token Lock |
 |----------|-----------------|------------|
 | Freeport | Every purchase locks HONE in escrow | Duration of transaction |
-| Verasens | Sensor staking requires HONE to participate | Duration of device operation |
+| HoneSens | Device yield stakes lock HONE against a device | While the stake is held |
 | LinkGit | Storage fees paid in HONE per object | Ongoing per-repo |
 
 Each of these operates independently. A collapse in e-commerce activity does not affect sensor data demand. A decline in IoT deployments does not affect code storage. The three demand drivers are non-correlated, which means the token has structural demand as long as any one of the three protocols has active users.
@@ -111,8 +112,8 @@ Combined, they make HONE a utility token in the strict sense: holding HONE is re
 
 Each protocol is native to HONE by choice, not by technical constraint.
 
-Freeport's escrow mechanics, Verasens's device staking model, and LinkGit's content-addressed storage could each be deployed on any chain with sufficient storage and scripting capability. They run on HONE because HONE was designed to support exactly this kind of work-denominated, fee-generating protocol from the start.
+Freeport's escrow mechanics, HoneSens's device staking model, and LinkGit's content-addressed storage could each be deployed on any chain with sufficient storage and scripting capability. They run on HONE because HONE was designed to support exactly this kind of work-denominated, fee-generating protocol from the start.
 
-This also means each protocol has standalone licensing value. An enterprise that wants on-chain sensor data integrity but does not want to run a full HONE node could license Verasens as a module. A company that wants censorship-resistant code storage could license LinkGit. A marketplace operator could license Freeport's escrow and delivery infrastructure.
+This also means each protocol has standalone licensing value. An enterprise that wants on-chain sensor data integrity but does not want to run a full HONE node could license HoneSens as a module. A company that wants censorship-resistant code storage could license LinkGit. A marketplace operator could license Freeport's escrow and delivery infrastructure.
 
 Being native to HONE from genesis means these protocols are battle-tested on a live chain with real blocks, real fees, and real token mechanics — not whitepaper designs.

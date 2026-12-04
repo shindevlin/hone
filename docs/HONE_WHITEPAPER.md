@@ -23,8 +23,8 @@ decays over epochs. There is no pre-mine. There is no founder allocation. Every 
 in existence was earned.
 
 Four protocols are native to the HONE chain from genesis block 0: **Freeport**
-(a sovereign peer-to-peer marketplace with built-in escrow), **Verasens** (a decentralized
-IoT sensor network with on-chain data provenance), **LinkGit** (a decentralized version
+(a sovereign peer-to-peer marketplace with built-in escrow), **HoneSens** (formerly called
+Verasens; a sensor data network with on-chain data provenance), **LinkGit** (a decentralized version
 control system that mirrors seamlessly to GitHub), and **Wiiv** (a decentralized rendering
 marketplace that turns a creative brief into a finished image, video, audio, or 3D
 deliverable). Each protocol is a standalone business with its own revenue model, owned
@@ -483,38 +483,54 @@ to the `freeport` protocol account in HONE.
 GitHub: github.com/shindevlin. Transfer mechanism: on-chain `AccountUpdateKey` to
 rotate owner and active keys to the buyer, combined with GitHub repository transfer.
 
-### 2.2 Verasens — IoT Sensor Network
+### 2.2 HoneSens: Sensor Data Network
 
-Verasens is a decentralized sensor data network that uses the HONE chain as its
-immutable ledger and the HONE emission schedule as its incentive layer for data
-quality. Sensor operators register their devices on-chain, stake HONE to signal
-commitment to uptime, and earn IoT pool emissions pro-rata to verified readings
-submitted. Data consumers query the Verasens API and pay per-query access fees in
-HONE. The chain provides the trust layer that makes the sensor data credible: any
-reading can be traced to a specific device key, timestamp, and epoch, with no ability
-for the data provider to retroactively alter the record. LoRa gateways earn gateway
-uptime rewards by submitting `GatewayHeartbeat` entries each epoch.
+HoneSens (formerly called Verasens) is the name for all of Hone's device and sensor
+data work. It uses the HONE chain as the record of signed sensor data and the sensor
+pool as the payment for it. This section describes what the code does today (checked
+4 Dec 2026); [HONESENS_PROTOCOL.md](HONESENS_PROTOCOL.md) has the full list and
+[HONESENS_PROTOCOL_WHITEPAPER.md](HONESENS_PROTOCOL_WHITEPAPER.md) the design and the
+open proposals.
+
+An owner registers a sensor and enrolls the device's Ed25519 key once with their
+posting key. From then on the device signs its own readings and batch commits, and the
+node rejects any sensor entry that is unsigned or signed by the wrong device. Each
+epoch, sensors with a `SensorDataCommit` share the sensor pool by a type-aware score;
+the pool's size follows sensor activity, like every other work pool. A commit that
+names a gateway pays 60% to the sensor owner and 40% to the gateway. Buyers can pay an
+owner directly for a batch with `SensorDataPurchase` (80% to the owner, 20% to the
+recycle fund). The chain stores reading values or batch hashes, never batch bodies; a
+node that keeps a batch serves it at `/api/sensor-batch/:hash` only if it matches the
+committed hash.
 
 | Entry | Signed by | What it does |
 |-------|-----------|-------------|
-| `SensorRegister` | posting | Register a sensor device on-chain |
-| `SensorKeyRegister` | posting | Register the device's signing key |
-| `SensorVouch` | posting | Vouch for a sensor's data quality record |
-| `SensorReading` | device key | Submit a single sensor reading |
-| `SensorDataCommit` | device key | Commit a batch of readings as a Merkle root |
-| `DeviceKeyRegister` | posting | Register an IoT device signing key |
-| `DeviceYieldStake` | active | Stake HONE to earn device rewards |
-| `DeviceYieldUnstake` | active | Unstake and withdraw |
-| `GatewayHeartbeat` | device key | LoRa gateway uptime proof, once per epoch |
-| `StorageHeartbeat` | posting | Storage node uptime proof for sensor data |
+| `SensorRegister` | posting | Register a sensor on chain |
+| `SensorKeyRegister` | posting | Enroll, rotate or revoke the device's signing key |
+| `SensorVouch` | posting | Recorded in the ledger; not scored yet |
+| `SensorReading` | device key (or posting if no device key) | Submit one signed reading |
+| `SensorDataCommit` | device key (or posting if no device key) | Commit a batch by its SHA-256 hash and count |
+| `SensorDataPurchase` | active | Pay a sensor owner for a batch |
+| `DeviceKeyRegister` | posting | Recorded in the ledger only |
+| `DeviceYieldStake` | active | Lock HONE against an opted-in device; does not change sensor rewards |
+| `DeviceYieldUnstake` | active | Withdraw the stake at once (no unbonding) |
+| `GatewayHeartbeat` | posting | Record gateway liveness; earns nothing by itself |
+| `StorageHeartbeat` | node | Storage proof for the storage pool (general storage, not sensor batches only) |
 
-**Revenue model:** Data query fees charged per API call to the Verasens historical
-data API, payable in HONE. Sensor registration requires a HONE stake, providing
-Sybil resistance and protocol revenue. Gateway uptime rewards are funded by the
-IoT pool within each epoch's emission.
+Not built yet: shared storage of sensor batches (hone-fs), encrypted readings
+(`SensorAccessGrant` does not exist), and a working GNSS correction feed
+(`rust/hone-gnss-capture` is a prototype that cannot sign its commits).
 
-**Ownership:** Protocol account `verasens` on the HONE chain. Owner: shindevlin.
-Transfer mechanism: same as Freeport — on-chain key rotation plus GitHub transfer.
+**Revenue today:** sensor owners and gateways earn from the sensor pool and from
+purchases. No fee goes to a HoneSens protocol account. **Proposals (not live, need
+Josh's go):** per-query data fees, a HONE stake to register a sensor, a fixed IoT pool,
+and protocol revenue; see section 9 of the HoneSens whitepaper.
+
+**Ownership:** The live chain has the account `verasens` (listed in
+`genesis-required-accounts.txt` as owned by shindevlin). `verasens-registry` does not
+exist. The HoneSens protocol accounts `honesens` and `honesens-registry` are prepared
+and wait on Josh's signature. Transfer works as for Freeport: on-chain key rotation
+plus transfer of the code.
 
 ### 2.3 LinkGit — Decentralized Version Control
 
@@ -636,6 +652,10 @@ storage pricing) must be tunable during the network's early period, and a single
 responsible party provides accountability. The chain's design explicitly contemplates
 transfer of each protocol to independent operators.
 
+HoneSens note (4 Dec 2026): on the live chain `freeport`, `linkgit` and `verasens`
+exist. HoneSens will use the accounts `honesens` and `honesens-registry`, which are
+prepared and wait on Josh's signature.
+
 ### 3.2 Transfer Mechanism
 
 Each protocol can be transferred independently of the others and independently of the
@@ -668,9 +688,9 @@ Each protocol generates independent, compounding revenue streams denominated in 
   At 0.5% of GMV, a marketplace processing modest volume generates substantial
   protocol revenue with zero marginal cost per transaction.
 
-- **Verasens** earns per data query and per sensor registration stake. As the
-  network of registered sensors grows, so does the value of the query API. The
-  protocol benefits from network effects in sensor density.
+- **HoneSens** has no protocol revenue in the code today. Per-query fees and a
+  sensor registration stake are proposals (not live, need Josh's go); see section 9
+  of the HoneSens whitepaper.
 
 - **LinkGit** earns on storage operations and private repository fees. As HONE
   adoption increases and developers route repositories through the network, the
@@ -687,7 +707,7 @@ stores, sensors, repositories, or render jobs accumulated since genesis), the
 **codebase** (the GitHub repository), and the **brand** (the protocol name and its
 established user base). Protocols can also be licensed rather than acquired outright — a
 buyer deploys a fork on another chain, pays a license fee to the
-`freeport`/`verasens`/`linkgit`/`wiiv` account, and operates under the brand in that
+`freeport`/`honesens`/`linkgit`/`wiiv` account, and operates under the brand in that
 context.
 
 ---

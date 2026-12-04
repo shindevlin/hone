@@ -93,7 +93,7 @@ hone/                   (repo dir name predates the HONE rebrand)
     hone-relay/         ← Cloudflare Workers relay (dir not yet renamed)
   marketing/             ← Open-source marketing
   website/               ← honemesh.net landing page
-  verasens/              ← Sensor verification protocol
+  honesens/              ← HoneSens (formerly Verasens): sensor data docs
   linkgit/               ← Ed25519 Git-native identity layer
   freeport/              ← NAT-traversal P2P port router
 ```
