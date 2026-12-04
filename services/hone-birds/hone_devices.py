@@ -23,7 +23,7 @@ API:
   GET  /api/coverage/map?res=5|7|9&since=&metric=
   GET  /api/devices/seals/<node id>              sealed epochs today (from finalized sealed_by)
 """
-import hmac, json, os, re, time, urllib.error, urllib.request
+import hmac, json, os, re, sys, time, urllib.error, urllib.request
 
 import h3
 from nacl.signing import VerifyKey
@@ -40,13 +40,14 @@ SENSOR = re.compile(r"^flipper-([0-9a-f]{16})-(subghz|wifi|tags|ir)$")
 TYPES = {"continuous", "event"}
 
 _db = _lock = _posting_key = None
+_on_write = None
 _dev_rate = {}
 _chain_cache = {}
 
 
-def init(db, lock, posting_key):
-    global _db, _lock, _posting_key
-    _db, _lock, _posting_key = db, lock, posting_key
+def init(db, lock, posting_key, on_write=None):
+    global _db, _lock, _posting_key, _on_write
+    _db, _lock, _posting_key, _on_write = db, lock, posting_key, on_write
     db.executescript("""
     CREATE TABLE IF NOT EXISTS seat_keys(account TEXT, pub TEXT, source TEXT, added INTEGER,
       PRIMARY KEY(account, pub));
@@ -125,6 +126,16 @@ def _limited(device, per_hour):
         _dev_rate[device] = [now, 1]; return False
     w[1] += 1
     return w[1] > per_hour
+
+
+def _notify():
+    """A write landed: let the observation ledger catch up now (it is only bookkeeping)."""
+    if not _on_write:
+        return
+    try:
+        _on_write()
+    except Exception as e:      # the ledger must never fail an upload
+        sys.stderr.write("ledger hook: %s\n" % str(e)[:120])
 
 
 # ── device status ──────────────────────────────────────────────────────────────────────
@@ -310,6 +321,7 @@ def post_frames(body):
                 _db.execute("UPDATE flipper_frames SET first_t_min=MIN(first_t_min, ?) WHERE batch_hash=?", (rf[8], rf[0]))
             _db.execute("INSERT OR IGNORE INTO flipper_heard VALUES(?,?,?,?,?,?,?,?)", rh)
         _db.commit()
+    _notify()
     return {"ok": True, "stored": stored, "duplicates": dup, "rejected": bad, "gateway_verified": bool(verified)}
 
 
@@ -463,6 +475,7 @@ def post_coverage(body):
     with _lock:
         _db.executemany("INSERT OR REPLACE INTO coverage VALUES(?,?,?,?,?,?,?)", rows)
         _db.commit()
+    _notify()
     return {"ok": True, "stored": len(rows), "rejected": bad, "verified": bool(verified)}
 
 

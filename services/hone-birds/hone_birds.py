@@ -53,6 +53,7 @@ import hone_devices as devices  # noqa: E402  device status + Flipper frames
 import hone_accounts as accounts  # noqa: E402  app accounts (email sign-in)
 import hone_occupancy as occupancy  # noqa: E402  per-cell occupancy scores
 import hone_web as web  # noqa: E402  /me page + listener MCP reads (read-only, owner-scoped)
+import hone_ledger as ledger  # noqa: E402  observation ledger: verdicts, firsts, modes, freshness
 
 DATA = os.environ.get("HONE_BIRDS_DATA", "/var/lib/hone-birds")
 PORT = int(os.environ.get("HONE_BIRDS_PORT", "9460"))
@@ -196,6 +197,16 @@ def same_owner(a, b):
     """For confirmations, two accounts are one person when they share a signing key or a linked device seat.
     (Two phones with two keys still look like two people: Sybil checks belong to Hone's reputation, later.)"""
     return a == b or bool(_keys_of(a) & _keys_of(b))
+
+
+ledger.init(db, lock, same_owner)
+
+
+def _ledger_sync():
+    try:
+        ledger.sync()
+    except Exception as e:
+        sys.stderr.write("ledger sync: %s\n" % str(e)[:120])
 
 
 def recheck_confirms():
@@ -366,10 +377,11 @@ def verify(body):
     return payload, pub, 1 if known else 0
 
 
-devices.init(db, lock, posting_key)
+devices.init(db, lock, posting_key, on_write=_ledger_sync)
 def _bind_seat(account, pub, source):   # a phone linked to an account: its held recordings get checked too
     n = devices.bind(account, pub, source)
     recordings.relink(lambda a, p: a == account and str(p or "").lower() == pub.lower())
+    _ledger_sync()   # the seat's held rows became public: the ledger records the new verdicts
     return n
 
 
@@ -642,6 +654,7 @@ def add_sighting(body):
             db.executemany("UPDATE sightings SET verified=?, hold='broadcast' WHERE sid=? AND verified IN (1,3,4)",
                            [(hard.HELD_REVIEW, x) for x in held])
         db.commit()
+    _ledger_sync()   # bookkeeping: the new rows and their verdicts land in the observation ledger now
     return {"ok": True, "stored": len(rows), "first_in_area": first, "held": len(held),
             "rows": game.ids_and_status([r[0] for r in rows])}
 
@@ -1046,7 +1059,13 @@ class H(BaseHTTPRequestHandler):
                     n = db.execute("UPDATE sightings SET verified=1, hold='released' WHERE sid=? AND verified=?",
                                    (str(body.get("sid", ""))[:96], hard.HELD_REVIEW)).rowcount
                     db.commit()
+                _ledger_sync()   # the ledger records the new verdict and decided-at
                 return self._send(200, {"ok": True, "released": n})
+            if path == "/api/birds/admin/ledger/sync":
+                if not devices.admin(self.headers):
+                    return self._send(403, {"error": "forbidden"})
+                out = ledger.run_backfill() if body.get("full") else ledger.sync()
+                return self._send(200, {"ok": True, "sync": out, "status": ledger.status()})
             if path.startswith("/api/birds/admin/api/"):
                 token = os.environ.get("HONE_BIRDS_ADMIN_TOKEN", "")
                 if not token or not hmac.compare_digest(self.headers.get("X-Hone-Admin", ""), token):
@@ -1078,6 +1097,7 @@ class H(BaseHTTPRequestHandler):
                         db.execute("UPDATE photos SET verified=1 WHERE verified=0 AND account=? AND lower(pub)=?", (acct, pub))
                     db.commit()
                 recordings.relink(lambda a, p: keys.get(a) == str(p or "").lower())
+                _ledger_sync()   # rows that were held for an unknown account are public now
                 return self._send(200, {"ok": True, "accounts": len(keys)})
             return self._send(404, {"error": "not found"})
         except accounts.AuthError as e:
@@ -1346,6 +1366,22 @@ class H(BaseHTTPRequestHandler):
             m = re.match(r"^/api/devices/seals/([^/]+)$", path)
             if m:
                 return self._send(200, devices.get_seals(unquote(m.group(1))))
+            if path == "/api/birds/admin/ledger/status":
+                if not devices.admin(self.headers):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, ledger.status())
+            if path == "/api/birds/admin/ledger/verdicts":
+                if not devices.admin(self.headers):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"verdicts": ledger.verdicts(
+                    account=a.get("account"), obs_type=a.get("type") or a.get("obs_type"),
+                    status=a.get("status"), cell=a.get("cell"), since=int(a.get("since", 0) or 0),
+                    limit=int(a.get("limit", 500) or 500))})
+            if path == "/api/birds/admin/ledger/fresh":
+                if not devices.admin(self.headers):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"freshness": ledger.freshness(a.get("cell"),
+                                                                     a.get("type") or a.get("obs_type"))})
             if path == "/api/birds/admin/held":
                 if not devices.admin(self.headers):
                     return self._send(403, {"error": "forbidden"})
@@ -1388,4 +1424,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     recheck_confirms()
+    if os.environ.get("HONE_LEDGER", "1") == "1":
+        ledger.start()   # first pass backfills every stored record, then fills live every 60 s
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
