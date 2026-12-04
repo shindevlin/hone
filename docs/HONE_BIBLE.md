@@ -844,7 +844,7 @@ Phase-ordered by data value; the Pi gateway already supports USB/serial/I2C/GPIO
 | 4 | ADXL345, Grove D7S, Raspberry Shake | vibration / seismic | sensor |
 | 5-7 | ultrasonic, soil moisture, INA219, PZEM-004T, ESP32/LoRa/GPS | flood, agriculture, energy, remote nodes | sensor / gateway |
 
-Meshtastic bridge [ASPIRATIONAL] — the prior `hone-meshtastic` bridge binary and its setup script are **archived** (under `_archived/`), not in the current `bin/`/`scripts/`. A re-implemented Meshtastic on-ramp (auto-detect `/dev/ttyUSB*`, join a "hone" channel, relay signed packets) is a roadmap item, not live code.
+Meshtastic bridge [BUILT, not yet deployed `clients/hone-meshtastic/`] — Python rewrite of the archived Node.js bridge (old copy under `_archived/`). Auto-detects the radio (`/dev/ttyUSB*`, `/dev/ttyACM*`, Windows `COM*`), keeps a shared "hone" channel, relays device-signed `SensorDataCommit` packets as gateway, and commits stock-radio telemetry/position batches signed by its own enrolled Ed25519 key. Stock Meshtastic firmware; a Hone firmware fork is later.
 
 ### 5. Clients & Bots [BUILT/partial]
 
