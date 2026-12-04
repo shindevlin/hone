@@ -855,7 +855,7 @@
         <input id="auth-username" type="text" placeholder="e.g. natoshisakamoto" autocomplete="username" />
       </div>
       <div class="auth-field">
-        <label>Posting Key (64 hex characters)</label>
+        <label>Posting Key (private, 64 hex; signs in this browser, never sent)</label>
         <input id="auth-posting-key" type="password" placeholder="0000…0001"
                onkeydown="if(event.key==='Enter')submitBuyerLogin()" />
       </div>
@@ -1593,14 +1593,12 @@ async function submitBuyerLogin() {
   if (postingKey.length !== 64) { errEl.textContent = 'Posting key must be 64 hex characters.'; errEl.style.display=''; return; }
 
   try {
-    var resp = await fetch(HONE_NODE + '/api/commerce/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, posting_key: postingKey }),
-    });
-    var data = await resp.json().catch(function(){ return {}; });
-    if (!resp.ok) {
-      errEl.textContent = data.error || ('Login failed (' + resp.status + ')');
+    // Signs a server nonce in this browser; the key itself is never sent.
+    var data;
+    try {
+      data = await honeMarketSignIn(HONE_NODE, username, postingKey);
+    } catch (signErr) {
+      errEl.textContent = signErr.message;
       errEl.style.display = '';
       return;
     }
@@ -3262,5 +3260,6 @@ addImportedCards = function(products) {
 };
 </script>
 
+<script src="freeport-signin.js"></script>
 </body>
 </html>

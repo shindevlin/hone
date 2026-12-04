@@ -140,6 +140,7 @@ async fn main() -> Result<()> {
 
     // ── Public routes — no auth required ──────────────────────────────────
     let public = Router::new()
+        .route("/auth/challenge",              post(routes::auth::challenge))
         .route("/auth/login",                  post(routes::auth::login))
         .route("/media/:hash",                 get(routes::media::serve_image))
         .route("/stores",                      get(routes::stores::list_stores))

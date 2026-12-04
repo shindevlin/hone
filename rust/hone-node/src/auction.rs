@@ -46,6 +46,15 @@ fn auction_key(id: &str) -> String {
     format!("auction:{}", id)
 }
 
+/// From `gate_epoch` (AUCTION_AUTH_EPOCH) an auction id can be opened only once: a second
+/// open used to overwrite the state and strand the top bidder's debited funds.
+fn ensure_new_auction(chain: &Chain, auction_id: &str, epoch: u64, gate_epoch: u64) -> Result<()> {
+    if epoch >= gate_epoch && chain.store.state_get(&auction_key(auction_id)).is_some() {
+        anyhow::bail!("auction '{}' already exists", auction_id);
+    }
+    Ok(())
+}
+
 pub fn apply_name_open(
     chain: &Chain,
     auction_id: &str,
@@ -55,6 +64,7 @@ pub fn apply_name_open(
     end_epoch: u64,
     epoch: u64,
 ) -> Result<()> {
+    ensure_new_auction(chain, auction_id, epoch, hone_types::AUCTION_AUTH_EPOCH)?;
     let effective_min = min_bid.max(name_min_bid(name));
     // Ensure name is not already registered or in active auction
     if chain.store.state_get(&format!("name_owner:{}", name)).is_some() {
@@ -89,6 +99,7 @@ pub fn apply_freeport_open(
     end_epoch: u64,
     epoch: u64,
 ) -> Result<()> {
+    ensure_new_auction(chain, auction_id, epoch, hone_types::AUCTION_AUTH_EPOCH)?;
     let state = AuctionState {
         auction_id: auction_id.to_string(),
         kind: AuctionKind::Freeport { item_type: item_type.to_string(), item_id: item_id.to_string() },
@@ -226,6 +237,24 @@ mod tests {
             amount,
             token: hone_types::NATIVE_TOKEN.to_string(),
         }).unwrap();
+    }
+
+    #[test]
+    fn reused_auction_id_rejected_after_gate() {
+        let (chain, _d) = make_chain();
+        apply_freeport_open(&chain, "dup", "nft", "i1", "seller", 0, 10, 1).unwrap();
+        // Past the gate a second open with the same id is refused...
+        assert!(ensure_new_auction(&chain, "dup", 5, 0).is_err());
+        // ...a fresh id is fine...
+        assert!(ensure_new_auction(&chain, "fresh", 5, 0).is_ok());
+        // ...and before the gate replay behaves as before (no error).
+        assert!(ensure_new_auction(&chain, "dup", 5, 6).is_ok());
+    }
+
+    #[test]
+    fn auction_auth_gate_is_off_by_default() {
+        // Inert until Josh signs off an activation epoch.
+        assert_eq!(hone_types::AUCTION_AUTH_EPOCH, u64::MAX);
     }
 
     #[test]

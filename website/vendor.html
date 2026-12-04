@@ -722,7 +722,7 @@
           <p>Your store mutations (create product, fulfill order, etc.) require authentication via:</p>
           <ul style="margin:8px 0 8px 20px">
             <li><b>JWT Bearer token</b> — generated at login</li>
-            <li><b>Posting key</b> — <code style="background:var(--bg2);padding:2px 6px;border-radius:3px">Authorization: PostingKey account:hex64key</code></li>
+            <li><b>Sign-in</b> — your browser signs a one-time server nonce with your posting key; only the signature is sent</li>
           </ul>
           <p>Transactions are recorded on-chain. Your posting key never leaves your device.</p>
         </div>
@@ -956,7 +956,7 @@
       <input id="login-username" type="text" placeholder="e.g. shindevlin" autocomplete="username" />
     </div>
     <div class="login-field">
-      <label>Posting Key (64 hex characters)</label>
+      <label>Posting Key (private, 64 hex; signs in this browser, never sent)</label>
       <input id="login-posting-key" type="password" placeholder="0000…0001" autocomplete="current-password"
              onkeydown="if(event.key==='Enter')submitVendorLogin()" />
       <div class="hint">Your posting key never leaves this device. It's used to sign store entries on-chain.</div>
@@ -1028,14 +1028,12 @@ async function submitVendorLogin() {
   btn.disabled = true; btn.textContent = 'Signing in…';
 
   try {
-    var resp = await fetch(HONE_NODE + '/api/commerce/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, posting_key: postingKey }),
-    });
-    var data = await resp.json().catch(function(){ return {}; });
-    if (!resp.ok) {
-      errEl.textContent = data.error || ('Login failed (' + resp.status + ')');
+    // Signs a server nonce in this browser; the key itself is never sent.
+    var data;
+    try {
+      data = await honeMarketSignIn(HONE_NODE, username, postingKey);
+    } catch (signErr) {
+      errEl.textContent = signErr.message;
       errEl.style.display = '';
       btn.disabled = false; btn.textContent = 'Sign In →';
       return;
@@ -2319,5 +2317,6 @@ async function submitReply(voteId) {
 init();
 loadMetrics();
 </script>
+<script src="freeport-signin.js"></script>
 </body>
 </html>

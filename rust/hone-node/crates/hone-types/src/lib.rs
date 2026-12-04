@@ -210,6 +210,11 @@ pub const CELL_RES_RANGE_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:17 local: L
 /// Wi-Fi fingerprint tokens (`wifi.fp:<8 hex>`) as location context, never paid.
 /// Off until Josh signs off an epoch.
 pub const SENSOR_FAMILIES_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:17 local: LoRa and Wi-Fi at the same activation
+/// Auction authorization (Freeport GAPS 1, 2, 9; docs/freeport/SPEC.md section 9): from here
+/// every auction entry (name and Freeport: open, bid, settle, cancel) needs signed_by == the
+/// entry's actor, signed with that actor's ACTIVE or owner key (no posting fallback), and an
+/// auction id can be opened only once. Off until Josh signs off an epoch (node upgrade).
+pub const AUCTION_AUTH_EPOCH: u64 = u64::MAX;
 
 /// Founder set for the permalock 2-of-3 multisig that can lift a permanent soulbound.
 /// PLACEHOLDER — confirm the exact three founder accounts.

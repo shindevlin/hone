@@ -2200,7 +2200,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, opener, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, opener, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, opener);
         }
@@ -2208,7 +2208,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, bidder, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, bidder, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, bidder);
         }
@@ -2216,7 +2216,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, settler, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, settler, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, settler);
         }
@@ -2224,7 +2224,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, opener, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, opener, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, opener);
         }
@@ -2234,7 +2234,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, seller, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, seller, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, seller);
         }
@@ -2242,7 +2242,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, bidder, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, bidder, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, bidder);
         }
@@ -2250,7 +2250,7 @@ pub fn validate_and_apply(
             let _guard = chain.write_lock.lock();
             require_key(chain, signed_by)?;
             check_nonce(chain, settler, *nonce)?;
-            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            auction_auth(chain, settler, signed_by, entry, sig_hex, hone_types::AUCTION_AUTH_EPOCH)?;
             chain.apply_entry(entry)?;
             let _ = bump_nonce(chain, settler);
         }
@@ -3119,6 +3119,27 @@ fn check_held_signature(
         account, holder, if role == "posting" { "posting/active" } else { "active/owner" })))
 }
 
+/// Auction entries (name and Freeport) move balances: bids debit the bidder, settle pays
+/// the opener. From `gate_epoch` (AUCTION_AUTH_EPOCH) the signer must BE the actor and must
+/// sign with an active/owner key (`check_value_signature`, no posting fallback). Before
+/// it, the old check stays so historical epochs replay unchanged.
+fn auction_auth(
+    chain: &Chain,
+    actor: &str,
+    signed_by: &str,
+    entry: &LedgerEntry,
+    sig_hex: Option<&str>,
+    gate_epoch: u64,
+) -> Result<()> {
+    if entry.epoch() < gate_epoch {
+        return check_signature(chain, signed_by, entry, sig_hex, "active");
+    }
+    if signed_by != actor {
+        bail!("auction entry: signed_by '{}' must equal the actor '{}'", signed_by, actor);
+    }
+    check_value_signature(chain, signed_by, entry, sig_hex)
+}
+
 fn check_value_signature(chain: &Chain, signed_by: &str, entry: &LedgerEntry, sig_hex: Option<&str>) -> Result<()> {
     if let Some(holder) = crate::identity_nft::controller(chain, signed_by, entry.epoch()) {
         return check_held_signature(chain, signed_by, &holder, entry, sig_hex, "active");
@@ -3903,6 +3924,39 @@ mod tests {
         let msg = canonical_signing_message(entry, "hone-testnet").unwrap();
         let sig = sk.sign(msg.as_bytes());
         hex::encode(sig.to_bytes())
+    }
+
+    fn fp_bid(bidder: &str, signed_by: &str, epoch: u64) -> LedgerEntry {
+        LedgerEntry::FreeportAuctionBid {
+            auction_id: "a1".into(), bidder: bidder.into(), amount: 5, epoch,
+            nonce: 0, signed_by: signed_by.into(), signature: None,
+        }
+    }
+
+    // Freeport GAPS 1 + 9: past the gate, an auction entry must be signed by its actor
+    // with an active/owner key; a third party or a posting-only key is refused.
+    #[test]
+    fn auction_auth_binds_actor_and_needs_active_key() {
+        let (chain, _d) = make_chain();
+        fund(&chain, "victim", 100);
+        fund(&chain, "mallory", 100);
+        let mallory_active = register_key(&chain, "mallory", "active", 0x71);
+        let victim_posting = SigningKey::from_bytes(&[b'v'; 32]);
+
+        // Mallory signs a bid that spends the victim's balance: refused.
+        let forged = fp_bid("victim", "mallory", 10);
+        assert!(auction_auth(&chain, "victim", "mallory", &forged, Some(&sign(&mallory_active, &forged)), 0).is_err());
+
+        // The victim's own posting key cannot authorise a value move: refused.
+        let posting_only = fp_bid("victim", "victim", 10);
+        assert!(auction_auth(&chain, "victim", "victim", &posting_only, Some(&sign(&victim_posting, &posting_only)), 0).is_err());
+
+        // Mallory bidding for herself with her active key: accepted.
+        let own = fp_bid("mallory", "mallory", 10);
+        assert!(auction_auth(&chain, "mallory", "mallory", &own, Some(&sign(&mallory_active, &own)), 0).is_ok());
+
+        // Before the gate, historical entries keep the old check (replay unchanged).
+        assert!(auction_auth(&chain, "victim", "victim", &posting_only, Some(&sign(&victim_posting, &posting_only)), 11).is_ok());
     }
 
     fn seat_stake(node: &str, staker: &str, epoch: u64) -> LedgerEntry {
