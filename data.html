@@ -142,7 +142,9 @@ async function open(p) {
   $("invoices").innerHTML = v.invoices.map(i => `<tr><td><code>${esc(i.invoice)}</code></td><td>${fmt(i.hunits)}</td><td>${i.usd_cents == null ? "-" : "$" + (i.usd_cents / 100).toFixed(2)}</td><td>${esc(i.provider)}</td><td>${esc(i.status)}</td><td>${when(i.created)}</td></tr>`).join("") || `<tr><td colspan="6" class="dim">No invoices.</td></tr>`;
   $("ledger").innerHTML = v.ledger.map(l => `<tr><td>${when(l.t)}</td><td>${esc(l.kind)}</td><td>${fmt(l.hunits)}</td><td>${fmt(l.balance_after)}</td><td>${esc(l.note)}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">Nothing yet.</td></tr>`;
   const origin = location.origin;
-  $("quick").textContent = `curl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/birds/range?country=SV"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/insects/area?cell=876d24ab4ffffff"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/usage"`;
+  $("quick").textContent = `curl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/birds/range?country=SV"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/insects/area?cell=876d24ab4ffffff"\ncurl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/usage"
+curl -H "Authorization: Bearer $HONE_KEY" -o bird.jpg "${origin}${API}/birds/photos/<photo id>.jpg"
+curl -H "Authorization: Bearer $HONE_KEY" "${origin}${API}/birds/call/Turdus%20merula"`;
   $("idx").href = API; $("newkey").classList.add("hide"); show("partner");
 }
 $("knew").onclick = async () => { $("e-keys").textContent = ""; try { const r = await call(`/console/partners/${cur}/keys`, {label: $("klabel").value}); $("klabel").value = ""; await open(cur);
