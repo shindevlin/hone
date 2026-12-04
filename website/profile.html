@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HONE — Profile</title>
   <meta name="description" content="Your HONE account: balance, earnings, active roles, and transaction history.">
-  <meta name="theme-color" content="#f7931a">
+  <meta name="theme-color" content="#f08a3c">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
       --bg: #0a0e17; --bg2: #111827; --card: #1a1f2e; --border: #2a3040;
-      --text: #e2e8f0; --muted: #64748b; --orange: #f7931a; --green: #22c55e;
+      --text: #e2e8f0; --muted: #64748b; --orange: #f08a3c; --green: #22c55e;
       --red: #ef4444; --blue: #60a5fa; --purple: #a78bfa; --yellow: #fbbf24;
     }
     html { scroll-behavior: smooth; }
@@ -19,7 +19,7 @@
     a { color: var(--orange); text-decoration: none; }
 
     /* Nav */
-    #nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 20px; padding: 10px 24px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(247,147,26,0.2); font-size: 12px; }
+    #nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 20px; padding: 10px 24px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(240,138,60,0.2); font-size: 12px; }
     .nav-brand { font-size: 15px; font-weight: 700; color: var(--orange); letter-spacing: 1px; flex-shrink: 0; }
     .nav-links { display: flex; gap: 16px; flex: 1; }
     .nav-links a { color: #94a3b8; }
@@ -50,7 +50,7 @@
     .btn-primary:hover { background: var(--yellow); }
     .btn-primary:disabled { opacity: 0.5; cursor: default; }
 
-    .how-it-works { background: rgba(247,147,26,0.04); border: 1px solid rgba(247,147,26,0.12); border-radius: 12px; padding: 16px 18px; font-size: 12px; }
+    .how-it-works { background: rgba(240,138,60,0.04); border: 1px solid rgba(240,138,60,0.12); border-radius: 12px; padding: 16px 18px; font-size: 12px; }
     .how-it-works h4 { color: var(--orange); margin-bottom: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
     .how-it-works li { color: var(--muted); margin-bottom: 4px; padding-left: 4px; }
     .how-it-works li::before { content: '→ '; color: var(--orange); }
@@ -61,7 +61,7 @@
     #profile.visible { display: block; }
 
     /* Epoch */
-    .epoch-bar { display: flex; align-items: center; gap: 16px; background: rgba(247,147,26,0.05); border: 1px solid rgba(247,147,26,0.15); border-radius: 10px; padding: 12px 16px; margin-bottom: 20px; font-size: 12px; }
+    .epoch-bar { display: flex; align-items: center; gap: 16px; background: rgba(240,138,60,0.05); border: 1px solid rgba(240,138,60,0.15); border-radius: 10px; padding: 12px 16px; margin-bottom: 20px; font-size: 12px; }
     .ep-num { font-size: 18px; font-weight: 700; color: var(--orange); }
     .ep-label { color: var(--muted); font-size: 11px; }
     .ep-progress { flex: 1; height: 4px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden; }
@@ -70,7 +70,7 @@
 
     /* Hero */
     .hero { display: flex; align-items: center; gap: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px 28px; margin-bottom: 20px; flex-wrap: wrap; }
-    .hero-avatar { width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg,rgba(247,147,26,0.3),rgba(247,147,26,0.08)); border: 1px solid rgba(247,147,26,0.3); display: flex; align-items: center; justify-content: center; font-size: 28px; flex-shrink: 0; }
+    .hero-avatar { width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg,rgba(240,138,60,0.3),rgba(240,138,60,0.08)); border: 1px solid rgba(240,138,60,0.3); display: flex; align-items: center; justify-content: center; font-size: 28px; flex-shrink: 0; }
     .hero-info { flex: 1; min-width: 0; }
     .hero-name { font-size: 22px; font-weight: 700; }
     .hero-address { font-size: 11px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
@@ -80,7 +80,7 @@
     .role-sensor { background: rgba(96,165,250,0.15); color: var(--blue);   border: 1px solid rgba(96,165,250,0.3); }
     .role-clock  { background: rgba(167,139,250,0.15); color: var(--purple); border: 1px solid rgba(167,139,250,0.3); }
     .role-storage{ background: rgba(34,197,94,0.15);  color: var(--green);  border: 1px solid rgba(34,197,94,0.3); }
-    .role-service{ background: rgba(247,147,26,0.15); color: var(--orange); border: 1px solid rgba(247,147,26,0.3); }
+    .role-service{ background: rgba(240,138,60,0.15); color: var(--orange); border: 1px solid rgba(240,138,60,0.3); }
     .hero-balance { text-align: right; flex-shrink: 0; }
     .hero-balance .bal-num { font-size: 28px; font-weight: 700; color: var(--orange); }
     .hero-balance .bal-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
@@ -147,7 +147,7 @@
   </style>
 </head>
 <body>
-<script src="/nav.js?v=2"></script>
+<script src="/nav.js?v=3"></script>
 
 <nav id="nav">
   <a href="/" class="nav-brand">HONE</a>
@@ -471,14 +471,14 @@ function bytesToHex(bytes) {
   }
 
   // ── Network + pool bars ────────────────────────────────────────────────────
-  var POOL_COLORS = { miner:'#fbbf24', sensor:'#60a5fa', clock:'#a78bfa', storage:'#22c55e', service:'#f7931a', tracker:'#60a5fa', other:'#94a3b8' };
+  var POOL_COLORS = { miner:'#fbbf24', sensor:'#60a5fa', clock:'#a78bfa', storage:'#22c55e', service:'#f08a3c', tracker:'#60a5fa', other:'#94a3b8' };
 
   function renderPoolBars(pools, labelSuffix) {
     var entries = Object.entries(pools);
     var maxVal = Math.max.apply(null, entries.map(function(e){ return Number(e[1])||0; })) || 1;
     return entries.map(function(e) {
       var name = e[0], val = Number(e[1])||0;
-      var col = POOL_COLORS[name.toLowerCase()] || '#f7931a';
+      var col = POOL_COLORS[name.toLowerCase()] || '#f08a3c';
       var pct = Math.round((val/maxVal)*100);
       return '<div class="pool-row"><div class="pool-header"><span class="pool-name" style="color:'+col+'">'+name+'</span><span style="color:var(--muted)">'+fmt(val)+(labelSuffix||' HONE')+'</span></div><div class="pool-bar-bg"><div class="pool-bar-fill" style="width:'+pct+'%;background:'+col+'"></div></div></div>';
     }).join('');

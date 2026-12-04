@@ -17,31 +17,31 @@ canvas { display: block; width: 100%; height: 100%; }
   display: flex; align-items: center; justify-content: center; gap: 32px; flex-wrap: wrap;
   padding: 10px 20px;
   background: linear-gradient(180deg, rgba(10,14,23,0.95) 0%, rgba(10,14,23,0.6) 100%);
-  border-bottom: 1px solid rgba(247,147,26,0.2);
+  border-bottom: 1px solid rgba(240,138,60,0.2);
   font-size: 13px; letter-spacing: 0.5px;
 }
 #stats-bar .stat-item { display: flex; align-items: center; gap: 6px; }
 #stats-bar .stat-label { color: #667; text-transform: uppercase; font-size: 10px; }
-#stats-bar .stat-value { color: #f7931a; font-weight: bold; }
+#stats-bar .stat-value { color: #f08a3c; font-weight: bold; }
 #stats-bar .stat-value.alive { color: #22c55e; }
 
 /* Sidebar */
 #sidebar {
   position: fixed; top: 50px; right: 0; bottom: 0; width: 320px; z-index: 10;
   background: linear-gradient(270deg, rgba(10,14,23,0.92) 0%, rgba(10,14,23,0.7) 100%);
-  border-left: 1px solid rgba(247,147,26,0.15);
+  border-left: 1px solid rgba(240,138,60,0.15);
   padding: 20px 16px; overflow: hidden;
   display: flex; flex-direction: column;
 }
 #sidebar h2 {
   font-size: 14px; text-transform: uppercase; letter-spacing: 2px;
-  color: #f7931a; margin-bottom: 16px; border-bottom: 1px solid rgba(247,147,26,0.3);
+  color: #f08a3c; margin-bottom: 16px; border-bottom: 1px solid rgba(240,138,60,0.3);
   padding-bottom: 8px;
 }
 #sidebar .section { margin-bottom: 20px; }
 #sidebar .section-title { font-size: 11px; color: #556; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
 #sidebar .metric { display: flex; justify-content: space-between; padding: 3px 0; font-size: 12px; }
-#sidebar .metric .val { color: #f7931a; }
+#sidebar .metric .val { color: #f08a3c; }
 
 /* Event log */
 #event-log {
@@ -68,34 +68,34 @@ canvas { display: block; width: 100%; height: 100%; }
   display: flex; gap: 12px;
 }
 #controls button {
-  background: rgba(247,147,26,0.15); color: #f7931a; border: 1px solid rgba(247,147,26,0.4);
+  background: rgba(240,138,60,0.15); color: #f08a3c; border: 1px solid rgba(240,138,60,0.4);
   padding: 8px 20px; border-radius: 6px; font-family: inherit; font-size: 12px;
   cursor: pointer; text-transform: uppercase; letter-spacing: 1px; transition: all 0.2s;
 }
-#controls button:hover { background: rgba(247,147,26,0.3); }
-#controls button.active { background: #f7931a; color: #0a0e17; }
+#controls button:hover { background: rgba(240,138,60,0.3); }
+#controls button.active { background: #f08a3c; color: #0a0e17; }
 
 /* Leaderboard tooltip */
 #node-tooltip {
   position: fixed; z-index: 30; pointer-events: none; display: none;
-  background: rgba(10,14,23,0.95); border: 1px solid #f7931a; border-radius: 6px;
+  background: rgba(10,14,23,0.95); border: 1px solid #f08a3c; border-radius: 6px;
   padding: 10px 14px; font-size: 12px; max-width: 220px;
 }
-#node-tooltip .tt-name { color: #f7931a; font-weight: bold; margin-bottom: 4px; }
+#node-tooltip .tt-name { color: #f08a3c; font-weight: bold; margin-bottom: 4px; }
 #node-tooltip .tt-roles { color: #00ffff; font-size: 11px; }
 #node-tooltip .tt-metro { color: #94a3b8; font-size: 11px; margin-top: 2px; }
 #node-tooltip .tt-balance { color: #22c55e; font-size: 11px; margin-top: 2px; }
 
 /* Mobile */
 @media (max-width: 768px) {
-  #sidebar { width: 100%; top: auto; bottom: 0; height: 200px; border-left: none; border-top: 1px solid rgba(247,147,26,0.15); }
+  #sidebar { width: 100%; top: auto; bottom: 0; height: 200px; border-left: none; border-top: 1px solid rgba(240,138,60,0.15); }
   #stats-bar { font-size: 11px; gap: 16px; padding: 6px 12px; }
   #controls { bottom: 210px; }
 }
 </style>
 </head>
 <body>
-<script src="/nav.js?v=2"></script>
+<script src="/nav.js?v=3"></script>
 <!-- Stats bar -->
 <div id="stats-bar" style="top:30px;">
   <div class="stat-item">
@@ -657,7 +657,7 @@ function updateStatsBar(d) {
   const statusEl = document.getElementById('s-status');
   if (statusEl) {
     statusEl.textContent = d.alive ? 'ALIVE' : 'STALE';
-    statusEl.style.color = d.alive ? '#22c55e' : '#f7931a';
+    statusEl.style.color = d.alive ? '#22c55e' : '#f08a3c';
   }
 }
 
@@ -676,7 +676,7 @@ function updateLeaderboard(d) {
   el.innerHTML = d.leaderboard.slice(0, 8).map((e, i) => {
     const bal = typeof e.balance === 'number' ? (e.balance / 1e10).toFixed(2) : '0';
     const roles = e.roles && e.roles.length ? e.roles.join(', ') : 'user';
-    return `<div style="display:flex;justify-content:space-between;padding:2px 0;color:${i < 3 ? '#f7931a' : '#667'}"><span>${e.account}</span><span style="color:#22c55e">${bal}</span></div>`;
+    return `<div style="display:flex;justify-content:space-between;padding:2px 0;color:${i < 3 ? '#f08a3c' : '#667'}"><span>${e.account}</span><span style="color:#22c55e">${bal}</span></div>`;
   }).join('');
 }
 
@@ -784,7 +784,7 @@ const eventLog = document.getElementById('event-log');
 const eventTypes = {
   INFERENCE: '#ff00ff',
   STORAGE: '#00ffff',
-  SENSOR: '#f7931a',
+  SENSOR: '#f08a3c',
   EPOCH: '#22c55e',
   SYNC: '#556',
 };

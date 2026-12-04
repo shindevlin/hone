@@ -30,7 +30,7 @@
       text-align: center;
     }
     .wizard-header h1 {
-      color: #f7931a;
+      color: #f08a3c;
       font-size: 24px;
       margin-bottom: 4px;
     }
@@ -51,7 +51,7 @@
       border-radius: 2px;
       transition: background 0.3s;
     }
-    .progress-step.active { background: #f7931a; }
+    .progress-step.active { background: #f08a3c; }
     .step {
       padding: 32px 24px;
       display: none;
@@ -77,10 +77,10 @@
       cursor: pointer;
       transition: border-color 0.2s, background 0.2s;
     }
-    .option:hover { border-color: #f7931a; }
+    .option:hover { border-color: #f08a3c; }
     .option.selected {
-      border-color: #f7931a;
-      background: rgba(247, 147, 26, 0.08);
+      border-color: #f08a3c;
+      background: rgba(240,138,60, 0.08);
     }
     .option-title {
       color: #e2e8f0;
@@ -94,7 +94,7 @@
     }
     .option-recommended::after {
       content: 'RECOMMENDED';
-      background: #f7931a;
+      background: #f08a3c;
       color: #0a0e17;
       font-size: 10px;
       font-weight: 800;
@@ -121,10 +121,10 @@
     }
     input[type="text"]:focus, textarea:focus {
       outline: none;
-      border-color: #f7931a;
+      border-color: #f08a3c;
     }
     .btn {
-      background: #f7931a;
+      background: #f08a3c;
       color: #0a0e17;
       border: none;
       padding: 12px 24px;
@@ -148,12 +148,12 @@
     }
     .mnemonic-box {
       background: #0a0e17;
-      border: 2px solid #f7931a;
+      border: 2px solid #f08a3c;
       border-radius: 8px;
       padding: 16px;
       font-family: 'SF Mono', Monaco, monospace;
       font-size: 13px;
-      color: #f7931a;
+      color: #f08a3c;
       line-height: 1.8;
       margin-bottom: 16px;
       word-spacing: 4px;
@@ -186,7 +186,7 @@
   </style>
 </head>
 <body>
-<script src="/nav.js?v=2"></script>
+<script src="/nav.js?v=3"></script>
 
   <div class="wizard">
     <div class="wizard-header">
@@ -442,13 +442,13 @@
             }),
           });
           if (res.ok) {
-            document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f7931a;">Mining Started</h1><p style="margin-top:16px;color:#94a3b8;">Your node is connected to the HONE network. View your dashboard at <a href="http://localhost:4242/dashboard?account=' + state.username + '" style="color:#f7931a;">localhost:4242</a></p></div>';
+            document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f08a3c;">Mining Started</h1><p style="margin-top:16px;color:#94a3b8;">Your node is connected to the HONE network. View your dashboard at <a href="http://localhost:4242/dashboard?account=' + state.username + '" style="color:#f08a3c;">localhost:4242</a></p></div>';
           } else {
             // Even if the backend doesn't have the endpoint yet, succeed
-            document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f7931a;">Setup Complete</h1><p style="margin-top:16px;color:#94a3b8;">Account: <strong>' + state.username + '</strong><br>Your node is running as a background service &mdash; check <code>journalctl --user -u hone-node -f</code>.</p></div>';
+            document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f08a3c;">Setup Complete</h1><p style="margin-top:16px;color:#94a3b8;">Account: <strong>' + state.username + '</strong><br>Your node is running as a background service &mdash; check <code>journalctl --user -u hone-node -f</code>.</p></div>';
           }
         } catch (e) {
-          document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f7931a;">Setup Complete</h1><p style="margin-top:16px;color:#94a3b8;">Account: <strong>' + state.username + '</strong><br>Save your recovery phrase and run the miner from terminal.</p></div>';
+          document.body.innerHTML = '<div style="text-align:center;padding:60px;"><h1 style="color:#f08a3c;">Setup Complete</h1><p style="margin-top:16px;color:#94a3b8;">Account: <strong>' + state.username + '</strong><br>Save your recovery phrase and run the miner from terminal.</p></div>';
         }
       }
     }

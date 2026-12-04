@@ -7,24 +7,24 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #0a0e17; color: #c8ccd4; font-family: 'Courier New', Courier, monospace; font-size: 14px; line-height: 1.6; }
-    a { color: #f7931a; text-decoration: none; }
+    a { color: #f08a3c; text-decoration: none; }
     a:hover { text-decoration: underline; }
-    #nav-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; padding: 6px 16px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(247,147,26,0.3); font-size: 12px; gap: 16px; }
-    .nav-logo { color: #f7931a; font-weight: bold; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+    #nav-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; padding: 6px 16px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(240,138,60,0.3); font-size: 12px; gap: 16px; }
+    .nav-logo { color: #f08a3c; font-weight: bold; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
     .nav-link { color: #c8ccd4; }
-    .nav-link.active { color: #f7931a; }
+    .nav-link.active { color: #f08a3c; }
     .container { max-width: 1100px; margin: 0 auto; padding: 80px 16px 48px; }
-    h1 { color: #f7931a; font-size: 22px; margin-bottom: 8px; }
-    h2 { color: #f7931a; font-size: 16px; margin: 32px 0 12px; border-bottom: 1px solid rgba(247,147,26,0.2); padding-bottom: 6px; }
-    .section { background: rgba(255,255,255,0.03); border: 1px solid rgba(247,147,26,0.15); border-radius: 10px; padding: 20px; margin-bottom: 24px; }
-    .section-title { color: #f7931a; font-size: 15px; font-weight: bold; margin-bottom: 16px; }
+    h1 { color: #f08a3c; font-size: 22px; margin-bottom: 8px; }
+    h2 { color: #f08a3c; font-size: 16px; margin: 32px 0 12px; border-bottom: 1px solid rgba(240,138,60,0.2); padding-bottom: 6px; }
+    .section { background: rgba(255,255,255,0.03); border: 1px solid rgba(240,138,60,0.15); border-radius: 10px; padding: 20px; margin-bottom: 24px; }
+    .section-title { color: #f08a3c; font-size: 15px; font-weight: bold; margin-bottom: 16px; }
     label { display: block; color: #8892a0; font-size: 12px; margin-bottom: 4px; margin-top: 12px; }
-    input, select { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(247,147,26,0.25); border-radius: 6px; padding: 8px 10px; color: #e2e8f0; font-family: 'Courier New', monospace; font-size: 13px; outline: none; }
-    input:focus, select:focus { border-color: #f7931a; }
-    button { background: #f7931a; color: #000; border: none; padding: 9px 22px; border-radius: 6px; font-weight: bold; font-family: 'Courier New', monospace; font-size: 13px; cursor: pointer; margin-top: 16px; }
+    input, select { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(240,138,60,0.25); border-radius: 6px; padding: 8px 10px; color: #e2e8f0; font-family: 'Courier New', monospace; font-size: 13px; outline: none; }
+    input:focus, select:focus { border-color: #f08a3c; }
+    button { background: #f08a3c; color: #000; border: none; padding: 9px 22px; border-radius: 6px; font-weight: bold; font-family: 'Courier New', monospace; font-size: 13px; cursor: pointer; margin-top: 16px; }
     button:hover { background: #e8841a; }
-    button.secondary { background: rgba(247,147,26,0.15); color: #f7931a; border: 1px solid rgba(247,147,26,0.4); }
-    button.secondary:hover { background: rgba(247,147,26,0.25); }
+    button.secondary { background: rgba(240,138,60,0.15); color: #f08a3c; border: 1px solid rgba(240,138,60,0.4); }
+    button.secondary:hover { background: rgba(240,138,60,0.25); }
     button.danger { background: rgba(239,68,68,0.15); color: #ef4444; border: 1px solid rgba(239,68,68,0.4); }
     button.danger:hover { background: rgba(239,68,68,0.25); }
     .msg { margin-top: 10px; padding: 8px 12px; border-radius: 6px; font-size: 12px; }
@@ -32,12 +32,12 @@
     .msg.err { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; }
     .msg.info { background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); color: #60a5fa; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th { color: #8892a0; font-weight: normal; text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(247,147,26,0.15); }
+    th { color: #8892a0; font-weight: normal; text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(240,138,60,0.15); }
     td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: middle; }
-    tr:hover td { background: rgba(247,147,26,0.04); }
+    tr:hover td { background: rgba(240,138,60,0.04); }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
     .badge-active { background: rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
-    .badge-staked { background: rgba(247,147,26,0.15); color: #f7931a; border: 1px solid rgba(247,147,26,0.3); }
+    .badge-staked { background: rgba(240,138,60,0.15); color: #f08a3c; border: 1px solid rgba(240,138,60,0.3); }
     .badge-none { background: rgba(255,255,255,0.05); color: #64748b; border: 1px solid rgba(255,255,255,0.1); }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     @media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
@@ -45,12 +45,12 @@
     /* Modal */
     .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 100; align-items: center; justify-content: center; }
     .modal-overlay.open { display: flex; }
-    .modal { background: #0d1120; border: 1px solid rgba(247,147,26,0.35); border-radius: 12px; padding: 28px; max-width: 440px; width: 100%; }
-    .modal h3 { color: #f7931a; margin-bottom: 16px; font-size: 16px; }
+    .modal { background: #0d1120; border: 1px solid rgba(240,138,60,0.35); border-radius: 12px; padding: 28px; max-width: 440px; width: 100%; }
+    .modal h3 { color: #f08a3c; margin-bottom: 16px; font-size: 16px; }
     .modal .close { float: right; cursor: pointer; color: #64748b; font-size: 18px; line-height: 1; }
     .modal .close:hover { color: #ef4444; }
-    .tribute-info { background: rgba(247,147,26,0.07); border: 1px solid rgba(247,147,26,0.2); border-radius: 6px; padding: 10px 12px; margin: 14px 0; font-size: 12px; color: #c8ccd4; }
-    .tribute-info strong { color: #f7931a; }
+    .tribute-info { background: rgba(240,138,60,0.07); border: 1px solid rgba(240,138,60,0.2); border-radius: 6px; padding: 10px 12px; margin: 14px 0; font-size: 12px; color: #c8ccd4; }
+    .tribute-info strong { color: #f08a3c; }
     .row-flex { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
 
     #my-stakes-section { margin-top: 8px; }
@@ -61,7 +61,7 @@
   <!-- Navigation -->
   <div id="nav-bar">
     <a href="/" class="nav-logo">
-      <img src="/hone-logo.jpeg" alt="HONE" style="width:24px;height:24px;border-radius:6px;object-fit:cover;box-shadow:0 0 14px rgba(247,147,26,0.35);">
+      <img src="/hone-logo.jpeg" alt="HONE" style="width:24px;height:24px;border-radius:6px;object-fit:cover;box-shadow:0 0 14px rgba(240,138,60,0.35);">
       HONE
     </a>
     <a href="/#tutorial" class="nav-link">Get Started</a>
@@ -85,7 +85,7 @@
         <!-- Register -->
         <div>
           <div style="color:#8892a0;font-size:12px;margin-bottom:10px;">Register a new IoT device on-chain. Requires your posting key signature.</div>
-          <label>Device ID (e.g. <span style="color:#f7931a;">josh/flipper-abc</span>)</label>
+          <label>Device ID (e.g. <span style="color:#f08a3c;">josh/flipper-abc</span>)</label>
           <input type="text" id="reg-device-id" placeholder="owner/device-name">
           <label>Owner Account</label>
           <input type="text" id="reg-owner" placeholder="your HONE account name">
@@ -121,8 +121,8 @@
     <div class="section">
       <div class="section-title">2. Stake & Rent Market</div>
       <p style="color:#64748b;font-size:12px;margin-bottom:16px;">
-        Up to 10 stakers per device. <strong style="color:#f7931a;">70%</strong> → owner, <strong style="color:#f7931a;">20%</strong> → staker pool (weighted by slot multiplier), <strong style="color:#f7931a;">10%</strong> → recycle.
-        Tribute: <strong style="color:#f7931a;">1%</strong> on entry. Highest rent bid wins slot 1.
+        Up to 10 stakers per device. <strong style="color:#f08a3c;">70%</strong> → owner, <strong style="color:#f08a3c;">20%</strong> → staker pool (weighted by slot multiplier), <strong style="color:#f08a3c;">10%</strong> → recycle.
+        Tribute: <strong style="color:#f08a3c;">1%</strong> on entry. Highest rent bid wins slot 1.
         Stakers get free access to that device's sensor data.
       </p>
 
@@ -179,7 +179,7 @@
 
       <div class="tribute-info" id="tribute-info">
         <div class="row-flex"><span>Stake Amount:</span> <strong id="ti-stake">—</strong></div>
-        <div class="row-flex"><span>Tribute (1% to owner):</span> <strong id="ti-tribute" style="color:#f7931a;">—</strong></div>
+        <div class="row-flex"><span>Tribute (1% to owner):</span> <strong id="ti-tribute" style="color:#f08a3c;">—</strong></div>
         <div class="row-flex"><span>Net Stake at Risk:</span> <strong id="ti-net">—</strong></div>
         <div style="margin-top:8px;color:#64748b;font-size:11px;">Tribute is non-refundable. Rent bid must be set in the device page for full slot selection.</div>
       </div>
