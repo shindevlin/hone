@@ -1,6 +1,6 @@
 //! Core domain types for Verasens aggregation.
 //!
-//! These types are independent of the chain's wire format (`btcpc_types::LedgerEntry`)
+//! These types are independent of the chain's wire format (`hone_types::LedgerEntry`)
 //! on purpose: `ingest.rs` is the only place that knows how to turn a raw
 //! `SensorReading` entry into a `ParsedReading`. Everything downstream (the
 //! aggregation index, the query API) operates on `ParsedReading` so it can be
@@ -69,8 +69,8 @@ pub struct GeoBucket {
     pub lon_q: i64,
 }
 
-/// Default grid resolution, mirrors `btcpc_types::COVERAGE_GRID_RESOLUTION`.
-/// Kept as a local constant (not re-exported from btcpc-types) because that
+/// Default grid resolution, mirrors `hone_types::COVERAGE_GRID_RESOLUTION`.
+/// Kept as a local constant (not re-exported from hone-types) because that
 /// constant lives on the `CoverageReport`-specific path; Verasens uses the
 /// same *value* by convention, not the same *item*.
 pub const GRID_RESOLUTION: i64 = 1000;

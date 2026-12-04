@@ -65,7 +65,7 @@ async fn main() -> Result<()> {
         "Verasens v{} starting — window = {} epochs ({}s)",
         env!("CARGO_PKG_VERSION"),
         window_epochs,
-        window_epochs as f64 * btcpc_types::EPOCH_DURATION_S,
+        window_epochs as f64 * hone_types::EPOCH_DURATION_S,
     );
 
     // Optional live-chain poll adapter. Off by default (v1 is designed to be

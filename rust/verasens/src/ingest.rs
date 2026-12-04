@@ -7,7 +7,7 @@
 //! thin layer on top of `parse_reading` / `ingest_batch` — see `chain_feed.rs`.
 
 use crate::model::{ParsedReading, SensorClass};
-use btcpc_types::LedgerEntry;
+use hone_types::LedgerEntry;
 use serde::{Deserialize, Serialize};
 
 /// Where a `SensorReading` came from, and thus how much we trust it.

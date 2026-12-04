@@ -801,24 +801,22 @@ every future sensor type without a code change per sensor.
   is trust-boundary-based (`IngestSource::ChainConfirmed{signed}` vs.
   `Unconfirmed`, defaulting to unconfirmed/fail-closed), not a re-verification
   of ed25519 signatures — documented as a v1 limitation in `ingest.rs`.
-- [ ] **Tests**: ingest correctness (readings from 3+ sensor types
+- [x] **Tests**: ingest correctness (readings from 3+ sensor types
   aggregate independently and correctly), query correctness, and a
   self-heal test (aggregation service restart does not lose or double-count
-  in-flight readings). **Partial — see branch `platform/p1-verasens-aggregation`
-  (commit `7ef5aa2e`).** 25/25 unit tests passing (ingest parsing, dedup via
-  `HashSet<(sensor_id, epoch, data_hash)>`, query filters, per-class grouping)
-  covering ingest correctness and query correctness. **Remaining:** the
-  specific restart/self-heal test is NOT built — the `AggregationIndex` is
-  in-memory only (no persistence across process restart yet), so there is
-  nothing to test a restart against. Exact-duplicate-reading rejection
-  (the mechanism a self-heal test would exercise) has one direct unit test,
-  but no test exercises an actual process restart. Also remaining: an
-  end-to-end test exercising 3+ live sensor classes together through the
-  full ingest path in one scenario (current tests cover classes
-  independently). Next step: either add persistence to `AggregationIndex`
-  (v2, API-compatible per `state.rs`/`agg.rs` comments) and a restart test,
-  or explicitly scope self-heal out and re-file it against
-  `docs/SELF_HEAL_PRD.md`.
+  in-flight readings). **Done 4 Dec 2026 on branch
+  `ash/verasens-aggregation-1204`** (the July aggregation and self-heal
+  branches brought onto current main, crate moved from `btcpc-types` to
+  `hone-types`). `AggregationIndex` persists to a JSON snapshot
+  (`save_to_file`/`load_from_file`, temp file then rename) holding the groups
+  and the dedup set; the service turns it on with `VERASENS_STATE_PATH` and
+  saves after every ingest. Restart tests: index level
+  (`restart_does_not_lose_or_double_count_inflight_readings`), `AppState`
+  level, and over HTTP (`four_classes_survive_restart_end_to_end`: gnss,
+  subghz, ble and nfc in one place and window, restart from disk, replayed
+  batch counted once). 31 tests pass (`cargo test -p verasens`). Still open:
+  feeding it from a live node (`chain_feed.rs` has no confirmed node route to
+  poll yet).
 
 ### 1.3 — Flipper Zero custom firmware (full sensor suite)
 

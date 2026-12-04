@@ -1,4 +1,4 @@
-//! Thin adapter layer: polls a live `btcpc-node` HTTP API for `SensorReading`
+//! Thin adapter layer: polls a live `hone-node` HTTP API for `SensorReading`
 //! entries and feeds them into an `AppState`'s aggregation index.
 //!
 //! This module is intentionally the *only* place that talks to a live node.

@@ -744,26 +744,12 @@ mod persistence_tests {
         }
     }
 
-    /// Unique temp file path per test run/thread, so parallel `cargo test`
-    /// runs never collide on the same on-disk snapshot file.
-    fn temp_state_path(tag: &str) -> std::path::PathBuf {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!(
-            "verasens-selfheal-test-{tag}-{}-{unique}.json",
-            std::process::id()
-        ))
-    }
-
-    /// RAII guard so the temp snapshot file is cleaned up even if an
-    /// assertion panics mid-test.
-    struct TempFileGuard(std::path::PathBuf);
-    impl Drop for TempFileGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
+    /// Temp dir that is removed on drop (even if an assertion panics), plus
+    /// the snapshot path inside it.
+    fn temp_state_path(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(format!("verasens-{tag}.json"));
+        (dir, path)
     }
 
     fn batch_a() -> Vec<ParsedReading> {
@@ -791,8 +777,7 @@ mod persistence_tests {
 
     #[test]
     fn save_then_load_round_trips_groups_and_dedup_set() {
-        let path = temp_state_path("roundtrip");
-        let _guard = TempFileGuard(path.clone());
+        let (_dir, path) = temp_state_path("roundtrip");
 
         let mut idx = AggregationIndex::new(120);
         idx.ingest_batch(&batch_a());
@@ -829,7 +814,7 @@ mod persistence_tests {
 
     #[test]
     fn load_from_file_returns_none_when_no_file_exists_yet() {
-        let path = temp_state_path("missing");
+        let (_dir, path) = temp_state_path("missing");
         // Deliberately do not create the file.
         let result = AggregationIndex::load_from_file(&path).expect("missing file is not an error");
         assert!(result.is_none());
@@ -846,8 +831,7 @@ mod persistence_tests {
     ///       batch_b).
     #[test]
     fn restart_does_not_lose_or_double_count_inflight_readings() {
-        let path = temp_state_path("restart");
-        let _guard = TempFileGuard(path.clone());
+        let (_dir, path) = temp_state_path("restart");
 
         // --- Pre-restart process ---
         let mut idx = AggregationIndex::new(120);
@@ -920,10 +904,9 @@ mod persistence_tests {
     fn app_state_with_persistence_survives_restart_via_ingest_items() {
         use crate::ingest::IngestItem;
         use crate::state::AppState;
-        use btcpc_types::LedgerEntry;
+        use hone_types::LedgerEntry;
 
-        let path = temp_state_path("appstate-restart");
-        let _guard = TempFileGuard(path.clone());
+        let (_dir, path) = temp_state_path("appstate-restart");
 
         fn entry(sensor_id: &str, owner: &str, epoch: u64, value: f64, class: &str, data_hash: &str) -> LedgerEntry {
             LedgerEntry::SensorReading {

@@ -1,6 +1,6 @@
 //! Axum HTTP query + ingest API.
 //!
-//! Routes (all under `/api/verasens`, matching the `btcpc-market`/`linkgit`
+//! Routes (all under `/api/verasens`, matching the `hone-market`/`linkgit`
 //! convention of a `/api/<service>` namespace):
 //!
 //! - `GET  /health` — liveness + index counters.
@@ -295,5 +295,67 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(json["groups"][0]["verified_count"], 0);
         assert_eq!(json["groups"][0]["unverified_count"], 1);
+    }
+
+    /// End to end over HTTP: four sensor classes share one place and time
+    /// window, the service restarts from its on-disk snapshot mid-stream, and
+    /// a replayed batch after the restart is neither lost nor double counted.
+    #[tokio::test]
+    async fn four_classes_survive_restart_end_to_end() {
+        fn reading(sensor: &str, class: &str, epoch: u64, value: f64, hash: &str) -> serde_json::Value {
+            serde_json::json!({
+                "sensor_id": sensor, "owner": "nebra", "epoch": epoch, "value": value,
+                "data_hash": hash,
+                "metadata": {"class": class, "schema": "1", "lat": 30.27, "lon": -97.74, "payload": {}},
+                "signed_by": "nebra"
+            })
+        }
+        async fn post(app: &Router, readings: Vec<serde_json::Value>) -> serde_json::Value {
+            let body = serde_json::json!({"readings": readings, "source": "chain_confirmed"});
+            let resp = app.clone().oneshot(
+                Request::builder().method("POST").uri("/ingest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap())).unwrap(),
+            ).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        async fn class_count(app: &Router, class: &str) -> (u64, u64) {
+            let resp = app.clone().oneshot(
+                Request::builder().uri(format!("/query?class={class}")).body(Body::empty()).unwrap(),
+            ).await.unwrap();
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["count"], 1, "class {class} must form exactly one group");
+            (json["groups"][0]["count"].as_u64().unwrap(), json["groups"][0]["verified_count"].as_u64().unwrap())
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("verasens-state.json");
+
+        // First process: two readings per class.
+        let app = router(AppState::with_persistence(120, path.clone()).unwrap());
+        let first: Vec<_> = ["gnss", "subghz", "ble", "nfc"].iter().flat_map(|c| {
+            vec![reading(&format!("{c}-1"), c, 10, 1.0, &format!("{c}-a")),
+                 reading(&format!("{c}-2"), c, 11, 3.0, &format!("{c}-b"))]
+        }).collect();
+        let r = post(&app, first.clone()).await;
+        assert_eq!(r["ingested"], 8);
+        drop(app); // process exits
+
+        // Restart from disk: replay the whole first batch plus one new reading per class.
+        let app = router(AppState::with_persistence(120, path.clone()).unwrap());
+        let mut second = first;
+        for c in ["gnss", "subghz", "ble", "nfc"] {
+            second.push(reading(&format!("{c}-3"), c, 12, 5.0, &format!("{c}-c")));
+        }
+        let r = post(&app, second).await;
+        assert_eq!(r["ingested"], 4, "only the new reading per class counts");
+        assert_eq!(r["duplicates_skipped"], 8, "replayed readings are recognized after restart");
+
+        for c in ["gnss", "subghz", "ble", "nfc"] {
+            assert_eq!(class_count(&app, c).await, (3, 3), "class {c}: 3 readings, all verified");
+        }
     }
 }
