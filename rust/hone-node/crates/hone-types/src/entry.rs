@@ -1384,6 +1384,11 @@ pub enum LedgerEntry {
         /// SHA-256(client_ip || epoch_le_bytes) — privacy-preserving per-epoch dedup token.
         requester_hash: String,
         epoch: Epoch,
+        /// Serving node that delivered the PACK; signs the heartbeat with its node key.
+        /// Absent on history before SIGNED_SERVE_HEARTBEAT_EPOCH (skipped when None, so
+        /// old entries serialize and hash exactly as before). Required from that epoch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signed_by: Option<AccountId>,
     },
 
     /// System entry emitted at epoch seal for each repo that had ≥1 unique serve
