@@ -807,14 +807,14 @@ every future sensor type without a code change per sensor.
   in-flight readings). **Done 4 Dec 2026 on branch
   `ash/verasens-aggregation-1204`** (the July aggregation and self-heal
   branches brought onto current main, crate moved from `btcpc-types` to
-  `hone-types`). `AggregationIndex` persists to a JSON snapshot
+  `hone-types`, then renamed to `rust/honesens` with routes under `/api/honesens` when Verasens became HoneSens, Josh 4 Dec). `AggregationIndex` persists to a JSON snapshot
   (`save_to_file`/`load_from_file`, temp file then rename) holding the groups
-  and the dedup set; the service turns it on with `VERASENS_STATE_PATH` and
+  and the dedup set; the service turns it on with `HONESENS_STATE_PATH` and
   saves after every ingest. Restart tests: index level
   (`restart_does_not_lose_or_double_count_inflight_readings`), `AppState`
   level, and over HTTP (`four_classes_survive_restart_end_to_end`: gnss,
   subghz, ble and nfc in one place and window, restart from disk, replayed
-  batch counted once). 31 tests pass (`cargo test -p verasens`). Still open:
+  batch counted once). 31 tests pass (`cargo test -p honesens`). Still open:
   feeding it from a live node (`chain_feed.rs` has no confirmed node route to
   poll yet).
 

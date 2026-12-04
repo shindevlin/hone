@@ -45,7 +45,7 @@ pub async fn run_poll_loop(state: AppState, cfg: ChainFeedConfig) {
     loop {
         ticker.tick().await;
         if let Err(e) = poll_once(&client, &state, &cfg).await {
-            warn!("verasens chain_feed poll failed (will retry next interval): {e}");
+            warn!("honesens chain_feed poll failed (will retry next interval): {e}");
         }
     }
 }
@@ -72,7 +72,7 @@ async fn poll_once(
 
     let (newly, dupes, rejected) = state.ingest_items(&items);
     info!(
-        "verasens chain_feed poll: {} new, {} duplicate, {} rejected",
+        "honesens chain_feed poll: {} new, {} duplicate, {} rejected",
         newly, dupes, rejected
     );
     Ok(())

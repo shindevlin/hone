@@ -748,7 +748,7 @@ mod persistence_tests {
     /// the snapshot path inside it.
     fn temp_state_path(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join(format!("verasens-{tag}.json"));
+        let path = dir.path().join(format!("honesens-{tag}.json"));
         (dir, path)
     }
 

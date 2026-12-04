@@ -73,7 +73,7 @@ impl AppState {
             (newly, dupes)
         };
         if let Err(e) = self.persist() {
-            tracing::warn!("verasens: failed to persist aggregation index: {e}");
+            tracing::warn!("honesens: failed to persist aggregation index: {e}");
         }
         (newly, dupes, batch.errors.len() as u64)
     }

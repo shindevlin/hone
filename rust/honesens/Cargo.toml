@@ -1,12 +1,12 @@
 [package]
-name = "verasens"
+name = "honesens"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description = "Verasens aggregation service — ingests SensorReading events, groups by sensor class + geography + time window, exposes a query API"
+description = "HoneSens aggregation service — ingests SensorReading events, groups by sensor class + geography + time window, exposes a query API"
 
 [[bin]]
-name = "verasens"
+name = "honesens"
 path = "src/main.rs"
 
 [dependencies]

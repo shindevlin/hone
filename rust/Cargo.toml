@@ -7,7 +7,7 @@ members = [
     "hone-market",
     "hone-contract-runtime",
     "linkgit",
-    "verasens",
+    "honesens",
 ]
 resolver = "2"
 

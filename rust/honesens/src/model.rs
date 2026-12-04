@@ -1,4 +1,4 @@
-//! Core domain types for Verasens aggregation.
+//! Core domain types for HoneSens aggregation.
 //!
 //! These types are independent of the chain's wire format (`hone_types::LedgerEntry`)
 //! on purpose: `ingest.rs` is the only place that knows how to turn a raw
@@ -61,7 +61,7 @@ impl std::fmt::Display for SensorClass {
 /// Uses the same quantization convention as the chain's `CoverageReport`
 /// handling (`chain.rs`: `floor(lat * COVERAGE_GRID_RESOLUTION)`), reusing
 /// `COVERAGE_GRID_RESOLUTION = 1000` (~0.001 degree / ~100m cells) as the
-/// default grid resolution so Verasens geo-buckets line up with the chain's
+/// default grid resolution so HoneSens geo-buckets line up with the chain's
 /// existing coverage grid rather than inventing a second, incompatible one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GeoBucket {
@@ -71,7 +71,7 @@ pub struct GeoBucket {
 
 /// Default grid resolution, mirrors `hone_types::COVERAGE_GRID_RESOLUTION`.
 /// Kept as a local constant (not re-exported from hone-types) because that
-/// constant lives on the `CoverageReport`-specific path; Verasens uses the
+/// constant lives on the `CoverageReport`-specific path; HoneSens uses the
 /// same *value* by convention, not the same *item*.
 pub const GRID_RESOLUTION: i64 = 1000;
 

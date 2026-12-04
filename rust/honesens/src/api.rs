@@ -1,6 +1,6 @@
 //! Axum HTTP query + ingest API.
 //!
-//! Routes (all under `/api/verasens`, matching the `hone-market`/`linkgit`
+//! Routes (all under `/api/honesens`, matching the `hone-market`/`linkgit`
 //! convention of a `/api/<service>` namespace):
 //!
 //! - `GET  /health` — liveness + index counters.
@@ -41,7 +41,7 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
     let stats = state.index.read().stats();
     Json(serde_json::json!({
         "ok": true,
-        "service": "verasens",
+        "service": "honesens",
         "version": env!("CARGO_PKG_VERSION"),
         "index": stats,
     }))
@@ -332,7 +332,7 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("verasens-state.json");
+        let path = dir.path().join("honesens-state.json");
 
         // First process: two readings per class.
         let app = router(AppState::with_persistence(120, path.clone()).unwrap());
