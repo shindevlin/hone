@@ -9,8 +9,8 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#080c14;--surface:#0f1420;--border:rgba(247,147,26,.18);
-  --orange:#f7931a;--green:#22c55e;--red:#ef4444;--dim:#4b5563;
+  --bg:#080c14;--surface:#0f1420;--border:rgba(240,138,60,.18);
+  --orange:#f08a3c;--green:#22c55e;--red:#ef4444;--dim:#4b5563;
   --text:#e2e8f0;--muted:#64748b;
   --font:'SF Mono','Fira Code','Courier New',monospace;
 }
@@ -24,7 +24,7 @@ nav a{color:var(--muted);font-size:12px}
 nav a:hover{color:var(--text)}
 
 .page{max-width:680px;margin:0 auto;padding:64px 24px 80px;text-align:center}
-.logo-big{width:72px;height:72px;border-radius:16px;object-fit:cover;margin:0 auto 24px;display:block;box-shadow:0 0 32px rgba(247,147,26,.25)}
+.logo-big{width:72px;height:72px;border-radius:16px;object-fit:cover;margin:0 auto 24px;display:block;box-shadow:0 0 32px rgba(240,138,60,.25)}
 
 h1{font-size:30px;font-weight:800;margin-bottom:8px;letter-spacing:-1px}
 h1 span{color:var(--orange)}
@@ -32,9 +32,9 @@ h1 span{color:var(--orange)}
 
 /* ── Status card ── */
 .status-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:32px;margin-bottom:32px;position:relative;overflow:hidden}
-.status-card::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0,rgba(247,147,26,.06) 0,transparent 70%);pointer-events:none}
+.status-card::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0,rgba(240,138,60,.06) 0,transparent 70%);pointer-events:none}
 
-.spinner{width:40px;height:40px;border:3px solid rgba(247,147,26,.2);border-top-color:var(--orange);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 16px}
+.spinner{width:40px;height:40px;border:3px solid rgba(240,138,60,.2);border-top-color:var(--orange);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 16px}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 .status-icon{font-size:40px;margin-bottom:12px}
@@ -44,11 +44,11 @@ h1 span{color:var(--orange)}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 28px;border-radius:8px;font-weight:700;font-size:14px;cursor:pointer;border:none;font-family:var(--font);text-decoration:none;transition:opacity .15s}
 .btn:hover{opacity:.85;text-decoration:none}
 .btn-primary{background:var(--orange);color:#000}
-.btn-ghost{background:rgba(247,147,26,.1);color:var(--orange);border:1px solid rgba(247,147,26,.3)}
+.btn-ghost{background:rgba(240,138,60,.1);color:var(--orange);border:1px solid rgba(240,138,60,.3)}
 
 .port-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 .port-chip{padding:4px 12px;border-radius:20px;font-size:11px;border:1px solid var(--border);color:var(--muted);cursor:pointer}
-.port-chip.active{border-color:var(--orange);color:var(--orange);background:rgba(247,147,26,.08)}
+.port-chip.active{border-color:var(--orange);color:var(--orange);background:rgba(240,138,60,.08)}
 .port-chip:hover{border-color:var(--orange);color:var(--orange)}
 
 /* ── Download section ── */
@@ -69,14 +69,14 @@ h1 span{color:var(--orange)}
 .code-block{background:#070a10;border:1px solid var(--border);border-radius:8px;padding:14px 16px;font-size:12px;line-height:1.8;position:relative;text-align:left;overflow-x:auto}
 .hl{color:var(--orange)}
 .hlg{color:#64748b}
-.copy-btn{position:absolute;top:10px;right:10px;background:rgba(247,147,26,.15);color:var(--orange);border:1px solid rgba(247,147,26,.3);border-radius:5px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:var(--font)}
-.copy-btn:hover{background:rgba(247,147,26,.25)}
+.copy-btn{position:absolute;top:10px;right:10px;background:rgba(240,138,60,.15);color:var(--orange);border:1px solid rgba(240,138,60,.3);border-radius:5px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:var(--font)}
+.copy-btn:hover{background:rgba(240,138,60,.25)}
 
 .note{color:var(--muted);font-size:12px;margin-top:8px;line-height:1.6}
 </style>
 </head>
 <body>
-<script src="/nav.js?v=2"></script>
+<script src="/nav.js?v=3"></script>
 
 <nav>
   <a href="/" class="logo">HONE</a>
@@ -240,7 +240,7 @@ function copyCode(btn) {
   if (ua.includes('Win')) id = 'dl-win';
   else if (ua.includes('Mac')) id = ua.includes('arm') || ua.includes('Apple') ? 'dl-mac-arm' : 'dl-mac-intel';
   var el = document.getElementById(id);
-  if (el) { el.style.borderColor = 'var(--orange)'; el.style.background = 'rgba(247,147,26,.06)'; }
+  if (el) { el.style.borderColor = 'var(--orange)'; el.style.background = 'rgba(240,138,60,.06)'; }
 })();
 
 detect();
