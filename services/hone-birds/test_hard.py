@@ -213,4 +213,32 @@ for bad in ({"account": "a1", "from": "x"}, {"account": "a1", "from": str(day), 
     try: G.heard_days(bad); check("bad heard-days request refused", False)
     except ValueError: check("bad heard-days request refused", True)
 
+# 7. Birderlands rows (via "birderlands", src active|passive|photo): same acceptance and earning as Hone's own
+H.PLAYBACK_HOLD_Q8, H.CROWD_PLAYBACK_Q8 = 179, 102   # live thresholds again for the parity checks
+sighting("blacc", SS, [{"name": "Turdus grayi", "conf_q8": 200, "via": "birderlands", "src": "active"}], sid="bl-sp1")
+x = row("bl-sp1")[0]
+check("birderlands species row: via and src stored, public like Hone's own", x["via"] == "birderlands"
+      and x["src"] == "active" and x["level"] == "species" and x["verified"] == 1)
+sighting("blacc", SS, [{"level": "genus", "name": "Amazona", "conf_q8": 190, "via": "birderlands", "src": "passive"}], sid="bl-ge1")
+x = row("bl-ge1")[0]
+check("birderlands genus row accepted as Amazona sp.", x["latin"] == "Amazona sp." and x["level"] == "genus"
+      and x["verified"] == 1 and x["src"] == "passive")
+sighting("blacc", SS, [{"level": "group", "name": "ducks", "conf_q8": 200, "via": "birderlands", "src": "photo"}], sid="bl-gr1")
+x = row("bl-gr1")[0]
+check("birderlands group row accepted as Anatidae sp.", x["latin"] == "Anatidae sp." and x["level"] == "group"
+      and x["verified"] == 1 and x["src"] == "photo")
+sighting("blacc", SS, [{"level": "group", "name": "penguins", "conf_q8": 250, "via": "birderlands", "src": "active"}], sid="bl-bad1")
+check("birderlands bad group key dropped", row("bl-bad1") == [])
+sighting("blacc", SS, [{"name": "Turdus grayi", "conf_q8": 200, "via": "other", "src": "bogus"}], sid="bl-odd1")
+x = row("bl-odd1")[0]
+check("unknown via and src stored as NULL", x["via"] is None and x["src"] is None)
+sighting("own1", SS, [{"name": "Turdus grayi", "conf_q8": 200}], sid="own-sp1")
+check("hone's own rows have NULL via and src", row("own-sp1")[0]["via"] is None and row("own-sp1")[0]["src"] is None)
+sighting("blacc", SS, [{"name": "Aix sponsa", "conf_q8": 240, "via": "birderlands", "src": "active"}], sid="bl-rare1")
+check("birderlands out-of-region report goes rare-pending, as Hone's own do", row("bl-rare1")[0]["verified"] in (3, 4))
+bl = {r["sid"]: (r["metric"], r["value"]) for r in H.chain_rows(B.db, "blacc", 0, late)["rows"]}
+check("birderlands rows earn the same chain metrics",
+      bl.get("bl-sp1:0") == ("bird.sp:turdus_grayi", 1) and bl.get("bl-ge1:0") == ("bird.ge:amazona", 1)
+      and bl.get("bl-gr1:0") == ("bird.gr:ducks", 1) and "bl-bad1:0" not in bl)
+
 print(f"\n{ok} checks passed")

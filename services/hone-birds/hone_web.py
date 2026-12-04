@@ -73,7 +73,7 @@ def login(b):
     with _lock:
         r = _db.execute("SELECT handle, pw FROM users WHERE email=?", (email,)).fetchone()
     ok = False
-    if r:
+    if r and r[1]:
         try:
             ok = accounts.ph.verify(r[1], str(b.get("password", "")))
         except (VerifyMismatchError, InvalidHashError):
@@ -120,7 +120,8 @@ def setup_link(body, headers):
     Fixed text; only a validated invite code and voucher go into the link. Rate limited per
     address (2 per hour, 4 per day) and per IP (6 per hour). Never says whether an account exists."""
     email = accounts._norm_email(body.get("email"))
-    ip = headers.get("X-Forwarded-For", "").split(",")[0].strip() or "?"
+    # Caddy appends the peer it saw, so the last hop is the client; earlier hops were sent by the client.
+    ip = headers.get("X-Forwarded-For", "").split(",")[-1].strip() or "?"
     if _rl("ip:" + ip, 6, 3600) or _rl("e1:" + _h(email), 2, 3600) or _rl("e24:" + _h(email), 4, 86400):
         raise accounts.Refused("A link was just sent. Please check your email, or try again in an hour.")
     ref = str(body.get("ref") or "").lower()

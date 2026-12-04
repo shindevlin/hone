@@ -13,6 +13,7 @@ Routes map onto the indexer endpoints of the same name:
   GET  /v1/usage                  your plan, balance and usage (today, last 30 days) by price class
   GET  /v1/birds/{range,species,species/<latin>,sightings,map,occupancy,occupancy/map,occupancy/changes,spots,catch_prior}
   POST /v1/birds/{sightings,sightings/mine,windows,labels,photos}
+  GET  /v1/birds/photos/<id>.jpg (JPEG bytes), /v1/birds/call/<latin> (xeno-canto call recordings)
   GET  /v1/insects/{area,health,reports/<sid>}     POST /v1/insects/{reports,mine}
   GET  /v1/coverage/map, /v1/flipper/map, /v1/sensors, /v1/sensors/<id>, /v1/chain/activity
   GET  /v1/live?res=5|7&hours=1|24|168|720   where data is being provided: keyless at res 5 (free), res 7 with a key
@@ -46,6 +47,7 @@ ROUTES = {
         ("/birds/occupancy/changes", "/api/birds/occupancy/changes", "feed"),
         ("/birds/occupancy", "/api/birds/occupancy", "lookup"), ("/birds/spots", "/api/birds/spots", "lookup"),
         ("/birds/sightings", "/api/birds/sightings", "feed"), ("/birds/map", "/api/birds/map", "feed"),
+        ("/birds/photos/*", "/api/birds/photos/", "lookup"), ("/birds/call/*", "/api/birds/call/", "lookup"),
         ("/insects/area", "/api/birds/insects/area", "index"), ("/insects/health", "/api/birds/insects/health", "lookup"),
         ("/insects/reports/*", "/api/birds/insects/reports/", "lookup"),
         ("/coverage/map", "/api/coverage/map", "feed"), ("/flipper/map", "/api/flipper/map", "feed"),

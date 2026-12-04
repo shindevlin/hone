@@ -97,7 +97,8 @@ GROUPS = {
 GROUPS = {k: (name, frozenset(genera.split())) for k, (name, genera) in GROUPS.items()}
 GROUP_BY_NAME = {name: k for k, (name, _) in GROUPS.items()}
 SCHEMA_COLS = ("level TEXT", "taxon TEXT", "t_first INTEGER", "playback_q8 INTEGER", "fp_match INTEGER",
-               "flock INTEGER", "upgraded_from TEXT", "hold TEXT", "earn_class TEXT")
+               "flock INTEGER", "upgraded_from TEXT", "hold TEXT", "earn_class TEXT", "via TEXT", "src TEXT")
+VIAS, SRCS = ("birderlands",), ("active", "passive", "photo")
 
 
 def migrate(db, sqlite3):

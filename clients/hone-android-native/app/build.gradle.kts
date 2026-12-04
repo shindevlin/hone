@@ -24,6 +24,7 @@ android {
             ProcessBuilder("git", "rev-parse", "--short=8", "HEAD").directory(rootDir).start()
                 .inputStream.bufferedReader().readText().trim()
         }.getOrNull()?.ifEmpty { null } ?: "unknown") + "\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"" + (System.getenv("HONE_GOOGLE_WEB_CLIENT_ID") ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
         // The Rust core is loaded per-ABI as libhone_miner.so (Phase 0b/uniffi).
         // Phones: ARM only. x86_64 exists only in emulator builds (-Pemulator), never shipped.
         ndk { abiFilters += if (emulatorBuild) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
@@ -82,6 +83,10 @@ android {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
     implementation(composeBom)
+
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Compose + Material 3
     implementation("androidx.compose.ui:ui")

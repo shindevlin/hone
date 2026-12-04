@@ -335,6 +335,17 @@ def xc_calls(latin):
     return body
 
 
+def client_ip(headers, peer):
+    """The client's address for rate limits. HONE sits behind Caddy on this host: Caddy appends the connection's
+    peer to X-Forwarded-For, so only the last value is the one it wrote. Anything earlier came from the client and
+    is not trusted (a client can send its own X-Forwarded-For and pick a rate-limit key otherwise)."""
+    if peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        xff = headers.get("X-Forwarded-For", "")
+        if xff:
+            return xff.split(",")[-1].strip() or peer
+    return peer
+
+
 def limited(ip, n=120, per=3600):
     now = time.time()
     w = rate.get(ip)
@@ -603,8 +614,10 @@ def add_sighting(body):
             v, hold = hard.HELD_REVIEW, "playback"
         t0 = s.get("t")
         t_first = int(t0) if isinstance(t0, (int, float)) and abs(int(t0) - int(p["window"]) * 900) <= 1800 else None
+        via = s.get("via") if s.get("via") in hard.VIAS else None
+        src = s.get("src") if s.get("src") in hard.SRCS else None
         extra[f"{sid}:{i}"] = (level, taxon, t_first, pb or None, 1 if s.get("fp_match") is True else 0,
-                               1 if s.get("flock") is True else 0, hold, level)
+                               1 if s.get("flock") is True else 0, hold, level, via, src)
         rows.append((f"{sid}:{i}", int(p["window"]), cell, res, name, int(s["conf_q8"]),
                      int(s.get("frames", 1)), str(p.get("model", ""))[:64],
                      p["account"], pub, int(time.time()), v, 1 if p.get("show_name") else 0, source, tier, station))
@@ -622,7 +635,7 @@ def add_sighting(body):
         db.executemany("INSERT OR IGNORE INTO sightings(sid,window,cell,res,latin,conf_q8,frames,model,account,pub,received,"
                        "verified,show_name,source,tier,station) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         db.executemany("UPDATE sightings SET level=?, taxon=?, t_first=?, playback_q8=?, fp_match=?, flock=?, hold=?, "
-                       "earn_class=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
+                       "earn_class=?, via=?, src=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
         # Occupancy: phones from v8 send their evidence as listening windows ("occ": 1); older
         # phones and camera stations feed it from sightings (positive evidence only).
         if not p.get("occ"):
@@ -926,17 +939,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, pay.webhook(sub.rsplit("/", 1)[1], raw, self.headers))
             body = json.loads(raw) if raw else {}
             if method == "POST" and sub == "/console/login":
-                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                ip = client_ip(self.headers, self.client_address[0])
                 if limited("console:" + ip, 30, 3600):
                     return self._send(429, {"error": "slow down"})
                 return self._send(200, console.login(body))
             if method == "POST" and sub == "/console/signup":
-                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                ip = client_ip(self.headers, self.client_address[0])
                 if limited("signup:" + ip, 5, 3600):
                     return self._send(429, {"error": "Too many new accounts from here. Please try again in an hour."})
                 return self._send(200, console.signup(body))
             if method == "POST" and sub in ("/console/reset/start", "/console/reset/finish"):
-                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+                ip = client_ip(self.headers, self.client_address[0])
                 if limited("reset:" + ip, 20, 3600):
                     return self._send(429, {"error": "Too many tries from here. Please try again in an hour."})
                 return self._send(200, (accounts.reset_start if sub.endswith("start") else accounts.reset_finish)(body))
@@ -1012,7 +1025,7 @@ class H(BaseHTTPRequestHandler):
             return
         if urlparse(self.path).path == "/api/birds/voicecheck":
             return self._voicecheck()
-        ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
+        ip = client_ip(self.headers, self.client_address[0])
         if not self._api and limited(ip):
             return self._send(429, {"error": "slow down"})
         if urlparse(self.path).path.startswith("/api/birds/recordings"):
@@ -1155,6 +1168,8 @@ class H(BaseHTTPRequestHandler):
             return accounts.signup(body)
         if path == "/api/accounts/login":
             return accounts.login(body)
+        if path == "/api/accounts/google":
+            return accounts.google(body)
         if path.startswith("/api/accounts/web/"):
             return web.post(path, body, self.headers)
         if path == "/api/accounts/admin/plan":
@@ -1317,8 +1332,8 @@ class H(BaseHTTPRequestHandler):
             m = re.match(r"^/api/birds/call/(.+)$", path)
             if m:
                 latin = unquote(m.group(1))
-                ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0]
-                if limited("xc:" + ip, 60, 3600):
+                ip = client_ip(self.headers, self.client_address[0])
+                if not getattr(self, "_api", None) and limited("xc:" + ip, 60, 3600):  # partner calls: plan limits instead
                     return self._send(429, {"error": "slow down"})
                 try:
                     recs = xc_calls(latin)

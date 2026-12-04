@@ -43,3 +43,30 @@ HONE_BIRDS_DATA=/path/to/copy python3 hone_ledger.py --verify
 Admin routes expose status, verdicts, freshness and a sync operation under
 `/api/birds/admin/ledger/`. Run `python3 test_ledger.py` and `python3 test_ledger_live.py`
 for scratch-database and service integration checks.
+## Google account sign-in
+
+Email + password stays; Google is an alternative on the same account. Setup (consent screen,
+web client, one Android client per app and signing certificate, the server environment and the
+steward request) is in `../../docs/GOOGLE_SIGNIN_SETUP.md`. The security review, with what is
+fixed and what remains, is in `GOOGLE_SIGNIN_SECURITY_REVIEW.md`.
+
+The account service requires PyJWT and cryptography for token verification; install
+`requirements-google.txt` in the service environment. Set `HONE_GOOGLE_CLIENT_IDS` to the
+comma-separated web OAuth client IDs through the steward. Never add client IDs or credentials
+to this repository. Android builds receive the web client ID as `HONE_GOOGLE_WEB_CLIENT_ID` at
+build time.
+
+`POST /api/accounts/google` takes `id_token`, a signed `seat` envelope and optional `ref`,
+`consent`, `consent_text`, `kind`, `business`, and `chain`; it returns `{token, user, new}`.
+The token must carry Google's issuer, one of Hone's client IDs, a future `exp`, a subject and a
+verified email, and it is accepted once (a replay is refused). Accounts are matched by Google's
+subject, then by the verified email; an existing email + password account keeps its password
+and handle and gains the subject. The seat envelope binds the SHA-256 of the normalized Google
+email, exactly as signup and login. A Google-only account can set a password via
+`/api/accounts/reset/start` and `/api/accounts/reset/finish`; `/api/accounts/delete` accepts a
+recent `id_token` for such an account.
+
+Addresses Google hosts (gmail.com, or a Workspace `hd` domain) are authoritative and are
+verified at once. For any other address Google may report an email it no longer hosts, so an
+existing Hone account is only linked once it has proved that address itself; a new account is
+created unverified and gets the usual Hone code.
