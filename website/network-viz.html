@@ -14,17 +14,17 @@
       display:flex;align-items:center;gap:24px;
       padding:10px 22px;
       background:rgba(5,10,16,0.88);
-      border-bottom:1px solid rgba(247,147,26,0.2);
+      border-bottom:1px solid rgba(240,138,60,0.2);
       backdrop-filter:blur(4px);
       color:#e2e8f0;font-size:12px;
     }
-    .hud-brand{font-size:16px;font-weight:700;color:#f7931a;letter-spacing:2px;flex-shrink:0}
+    .hud-brand{font-size:16px;font-weight:700;color:#f08a3c;letter-spacing:2px;flex-shrink:0}
     .hud-sep{width:1px;height:28px;background:rgba(255,255,255,0.08);flex-shrink:0}
     .hud-epoch{display:flex;align-items:center;gap:14px}
-    .hud-ep-num{font-size:20px;font-weight:700;color:#f7931a;min-width:80px}
+    .hud-ep-num{font-size:20px;font-weight:700;color:#f08a3c;min-width:80px}
     .hud-ep-lbl{color:#64748b;font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}
     .ep-bar-wrap{width:110px;height:4px;background:rgba(255,255,255,0.07);border-radius:2px;overflow:hidden}
-    .ep-bar-fill{height:100%;background:linear-gradient(90deg,#f7931a,#fbbf24);border-radius:2px;transition:width 0.8s linear}
+    .ep-bar-fill{height:100%;background:linear-gradient(90deg,#f08a3c,#fbbf24);border-radius:2px;transition:width 0.8s linear}
     .ep-remain{font-size:10px;color:#64748b;margin-top:3px}
     .hud-stats{display:flex;gap:22px;flex:1}
     .hud-stat{display:flex;flex-direction:column;align-items:center}
@@ -34,13 +34,13 @@
     .pulse-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;animation:blink 1.4s ease-in-out infinite}
     @keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
     .hud-back{color:#64748b;text-decoration:none;font-size:11px;flex-shrink:0}
-    .hud-back:hover{color:#f7931a}
+    .hud-back:hover{color:#f08a3c}
 
     #activity{
       position:fixed;bottom:20px;right:20px;z-index:10;
       width:280px;
       background:rgba(5,10,16,0.88);
-      border:1px solid rgba(247,147,26,0.14);
+      border:1px solid rgba(240,138,60,0.14);
       border-radius:10px;padding:13px 15px;
       backdrop-filter:blur(4px);
     }
@@ -54,7 +54,7 @@
     #legend{
       position:fixed;bottom:20px;left:20px;z-index:10;
       background:rgba(5,10,16,0.88);
-      border:1px solid rgba(247,147,26,0.14);
+      border:1px solid rgba(240,138,60,0.14);
       border-radius:10px;padding:13px 16px;
       backdrop-filter:blur(4px);
     }
@@ -64,9 +64,9 @@
 
     #epoch-toast{
       position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;
-      background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.5);
+      background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.5);
       border-radius:12px;padding:16px 32px;text-align:center;
-      color:#f7931a;font-size:18px;font-weight:700;letter-spacing:2px;
+      color:#f08a3c;font-size:18px;font-weight:700;letter-spacing:2px;
       pointer-events:none;opacity:0;transition:opacity 0.4s;
       backdrop-filter:blur(6px);
     }
@@ -104,7 +104,7 @@
       <div class="hud-stat-lbl">Accounts</div>
     </div>
     <div class="hud-stat">
-      <div class="hud-stat-val" id="stat-miners" style="color:#f7931a">—</div>
+      <div class="hud-stat-val" id="stat-miners" style="color:#f08a3c">—</div>
       <div class="hud-stat-lbl">Miners</div>
     </div>
     <div class="hud-stat">
@@ -129,7 +129,7 @@
 
 <div id="legend">
   <div class="panel-title">Node types</div>
-  <div class="leg-row"><div class="leg-dot" style="background:#f7931a;box-shadow:0 0 6px #f7931a80"></div>Miner<span class="leg-count" id="lc-miner">—</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#f08a3c;box-shadow:0 0 6px #f08a3c80"></div>Miner<span class="leg-count" id="lc-miner">—</span></div>
   <div class="leg-row"><div class="leg-dot" style="background:#a78bfa;box-shadow:0 0 6px #a78bfa80"></div>Clock<span class="leg-count" id="lc-clock">—</span></div>
   <div class="leg-row"><div class="leg-dot" style="background:#60a5fa;box-shadow:0 0 6px #60a5fa80"></div>Sensor<span class="leg-count" id="lc-sensor">—</span></div>
   <div class="leg-row"><div class="leg-dot" style="background:#22c55e;box-shadow:0 0 6px #22c55e80"></div>Storage<span class="leg-count" id="lc-storage">—</span></div>
@@ -151,7 +151,7 @@ addEventListener('resize', resize); resize();
 
 // ── Node type config ─────────────────────────────────────────────────────────
 const TYPE = {
-  miner:   { color:'#f7931a', size:18, lc:'#fbbf24' },
+  miner:   { color:'#f08a3c', size:18, lc:'#fbbf24' },
   clock:   { color:'#a78bfa', size:13, lc:'#c4b5fd' },
   sensor:  { color:'#60a5fa', size: 8, lc:'#93c5fd' },
   storage: { color:'#22c55e', size:12, lc:'#86efac' },
@@ -385,7 +385,7 @@ const MSGS = {
   service: ['Peer discovered','API request served','Route updated','Gateway relayed'],
   account: ['Transaction sent','Balance updated','Staking reward','Delegation confirmed'],
 };
-const TYPE_COL = {miner:'#f7931a',clock:'#a78bfa',sensor:'#60a5fa',storage:'#22c55e',service:'#f472b6',account:'#94a3b8'};
+const TYPE_COL = {miner:'#f08a3c',clock:'#a78bfa',sensor:'#60a5fa',storage:'#22c55e',service:'#f472b6',account:'#94a3b8'};
 const activities=[];
 function pushActivity(type,msg){
   activities.unshift({type,msg});
@@ -470,7 +470,7 @@ function draw(){
   }
 
   // Subtle grid
-  ctx.strokeStyle='rgba(247,147,26,0.022)'; ctx.lineWidth=1;
+  ctx.strokeStyle='rgba(240,138,60,0.022)'; ctx.lineWidth=1;
   for(let x=0;x<W;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
   for(let y=PAD_TOP;y<H;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
 
@@ -489,7 +489,7 @@ function draw(){
     rg.alpha=Math.max(0,1-rg.r/320);
     if(rg.alpha<=0){rings.splice(i,1);continue;}
     ctx.beginPath(); ctx.arc(rg.x,rg.y,rg.r,0,Math.PI*2);
-    ctx.strokeStyle=`rgba(247,147,26,${rg.alpha*0.65})`; ctx.lineWidth=2; ctx.stroke();
+    ctx.strokeStyle=`rgba(240,138,60,${rg.alpha*0.65})`; ctx.lineWidth=2; ctx.stroke();
   }
 
   // Spawn packets

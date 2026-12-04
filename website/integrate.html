@@ -8,15 +8,15 @@
   <style>
     html,body{margin:0;padding:0;background:#0a0a0a;color:#e2e8f0;font-family:'SF Mono','Fira Code','Cascadia Code',Consolas,monospace;line-height:1.6;}
     *{box-sizing:border-box;}
-    a{color:#f7931a;text-decoration:none;}
+    a{color:#f08a3c;text-decoration:none;}
     a:hover{color:#fbbf24;}
     code{font-family:inherit;font-size:12px;background:#111;border:1px solid #2a2a2a;border-radius:4px;padding:1px 6px;color:#a3e635;}
 
     /* Nav */
-    .nav{position:fixed;top:0;left:0;right:0;z-index:100;background:rgba(10,10,10,0.95);border-bottom:1px solid rgba(247,147,26,0.3);display:flex;align-items:center;padding:0 20px;height:50px;gap:20px;overflow-x:auto;white-space:nowrap;}
+    .nav{position:fixed;top:0;left:0;right:0;z-index:100;background:rgba(10,10,10,0.95);border-bottom:1px solid rgba(240,138,60,0.3);display:flex;align-items:center;padding:0 20px;height:50px;gap:20px;overflow-x:auto;white-space:nowrap;}
     .nav a{color:#94a3b8;font-size:12px;font-weight:500;}
-    .nav a.brand{color:#f7931a;font-weight:800;font-size:14px;}
-    .nav a.active{color:#f7931a;font-weight:700;}
+    .nav a.brand{color:#f08a3c;font-weight:800;font-size:14px;}
+    .nav a.active{color:#f08a3c;font-weight:700;}
     .nav-end{flex:1;}
 
     /* Page */
@@ -26,41 +26,41 @@
     hr{border:none;border-top:1px solid #1e1e1e;margin:0;}
 
     /* Typography */
-    .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f7931a;font-weight:700;margin-bottom:14px;}
+    .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f08a3c;font-weight:700;margin-bottom:14px;}
     .eyebrow.green{color:#22c55e;}
     h1{font-size:clamp(32px,5vw,52px);font-weight:800;margin:0 0 16px;line-height:1.1;}
-    h1 span,h2 span{color:#f7931a;}
+    h1 span,h2 span{color:#f08a3c;}
     h2{font-size:28px;font-weight:800;margin:0 0 14px;line-height:1.2;}
     .lead{font-size:15px;color:#94a3b8;max-width:700px;line-height:1.8;margin:0 0 20px;}
     .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
-    .badge{padding:3px 10px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(247,147,26,0.12);color:#f7931a;border:1px solid rgba(247,147,26,0.25);}
+    .badge{padding:3px 10px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(240,138,60,0.12);color:#f08a3c;border:1px solid rgba(240,138,60,0.25);}
 
     /* Card */
     .card{background:#111;border:1px solid #1e1e1e;border-radius:10px;padding:28px;margin-top:24px;}
     .card+.card{margin-top:16px;}
-    .card-label{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f7931a;font-weight:700;margin-bottom:16px;}
+    .card-label{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f08a3c;font-weight:700;margin-bottom:16px;}
 
     /* Steps */
     .step{display:flex;gap:16px;padding:20px 0;border-top:1px solid #1a1a1a;align-items:flex-start;}
     .step:first-child{border-top:none;padding-top:0;}
-    .step-n{width:32px;height:32px;border-radius:50%;background:#f7931a;color:#000;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;}
+    .step-n{width:32px;height:32px;border-radius:50%;background:#f08a3c;color:#000;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;}
     .step-body{flex:1;min-width:0;}
     .step-body strong{display:block;font-size:14px;margin-bottom:6px;color:#e2e8f0;}
     .step-body p{font-size:13px;color:#64748b;margin:0 0 8px;}
     .step-body p:last-child{margin-bottom:0;}
 
     /* Code block */
-    .code{background:#050505;border:1px solid rgba(247,147,26,0.18);border-radius:8px;padding:14px 16px;font-family:inherit;font-size:12px;color:#a3e635;white-space:pre;overflow-x:auto;line-height:1.7;margin:8px 0;}
+    .code{background:#050505;border:1px solid rgba(240,138,60,0.18);border-radius:8px;padding:14px 16px;font-family:inherit;font-size:12px;color:#a3e635;white-space:pre;overflow-x:auto;line-height:1.7;margin:8px 0;}
 
     /* Warn / info */
-    .warn{background:rgba(247,147,26,0.07);border:1px solid rgba(247,147,26,0.28);border-radius:8px;padding:12px 14px;color:#fed7aa;font-size:13px;margin-bottom:10px;}
-    .warn strong{color:#f7931a;}
+    .warn{background:rgba(240,138,60,0.07);border:1px solid rgba(240,138,60,0.28);border-radius:8px;padding:12px 14px;color:#fed7aa;font-size:13px;margin-bottom:10px;}
+    .warn strong{color:#f08a3c;}
     .info{background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.2);border-radius:8px;padding:12px 14px;color:#bae6fd;font-size:13px;margin-top:8px;}
 
     /* Tabs */
     .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;}
     .tab{padding:5px 14px;border-radius:6px;font-size:12px;font-weight:700;border:1px solid #2a2a2a;color:#64748b;background:#0a0a0a;cursor:pointer;font-family:inherit;}
-    .tab.on{border-color:rgba(247,147,26,0.4);background:rgba(247,147,26,0.1);color:#f7931a;}
+    .tab.on{border-color:rgba(240,138,60,0.4);background:rgba(240,138,60,0.1);color:#f08a3c;}
     .tab-panel{display:none;}
     .tab-panel.on{display:block;}
 
@@ -73,7 +73,7 @@
     /* Grid */
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:24px;}
     .mini{background:#0d0d0d;border:1px solid #1e1e1e;border-radius:10px;padding:20px;}
-    .mini-label{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f7931a;font-weight:700;margin-bottom:12px;}
+    .mini-label{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#f08a3c;font-weight:700;margin-bottom:12px;}
     .mini p{font-size:13px;color:#64748b;margin:8px 0;}
 
     /* Checklist */
@@ -97,7 +97,7 @@
   <a href="/app">Inference</a>
   <a href="https://t.me/honebot" target="_blank">Telegram</a>
   <div class="nav-end"></div>
-  <a href="/node" style="border:1px solid rgba(247,147,26,0.3);border-radius:6px;padding:5px 12px;font-size:12px;">My Node</a>
+  <a href="/node" style="border:1px solid rgba(240,138,60,0.3);border-radius:6px;padding:5px 12px;font-size:12px;">My Node</a>
 </nav>
 
 <div class="page">

@@ -17,7 +17,7 @@
       margin: 0 auto;
     }
     .hero h1 { font-size: 48px; font-weight: 800; margin: 0 0 16px; }
-    .hero h1 span { color: #f7931a; }
+    .hero h1 span { color: #f08a3c; }
     .hero p { font-size: 18px; color: #94a3b8; margin: 0; }
 
     .platform-grid {
@@ -35,7 +35,7 @@
       border-radius: 16px;
       padding: 32px;
     }
-    .platform-card.recommended { border-color: rgba(247,147,26,.5); }
+    .platform-card.recommended { border-color: rgba(240,138,60,.5); }
 
     .platform-icon { font-size: 40px; margin-bottom: 16px; display: block; }
     .platform-name {
@@ -60,9 +60,9 @@
       width: 28px;
       height: 28px;
       border-radius: 50%;
-      background: rgba(247,147,26,.15);
-      border: 1px solid rgba(247,147,26,.4);
-      color: #f7931a;
+      background: rgba(240,138,60,.15);
+      border: 1px solid rgba(240,138,60,.4);
+      color: #f08a3c;
       font-size: 13px;
       font-weight: 800;
       display: flex;
@@ -92,7 +92,7 @@
       padding: 10px 44px 10px 14px;
       font-family: 'SF Mono', 'Fira Code', monospace;
       font-size: 13px;
-      color: #f7931a;
+      color: #f08a3c;
       position: relative;
       word-break: break-all;
     }
@@ -116,7 +116,7 @@
 
     .step-link {
       display: inline-block;
-      background: #f7931a;
+      background: #f08a3c;
       color: #000;
       padding: 10px 22px;
       border-radius: 8px;
@@ -127,9 +127,9 @@
     }
     .step-link:hover { opacity: .85; }
     .step-link.ghost {
-      background: rgba(247,147,26,.1);
-      color: #f7931a;
-      border: 1px solid rgba(247,147,26,.3);
+      background: rgba(240,138,60,.1);
+      color: #f08a3c;
+      border: 1px solid rgba(240,138,60,.3);
     }
 
     .earn-strip {
@@ -170,7 +170,7 @@
       color: #64748b;
       font-size: 13px;
     }
-    .footer a { color: #f7931a; text-decoration: none; }
+    .footer a { color: #f08a3c; text-decoration: none; }
 
     .github-strip {
       max-width: 760px;
@@ -193,7 +193,7 @@
     .github-card p { font-size: 14px; color: #94a3b8; margin: 0 0 16px; line-height: 1.5; }
     .gh-btn {
       display: inline-flex; align-items: center; gap: 8px;
-      background: #f7931a; color: #000;
+      background: #f08a3c; color: #000;
       padding: 11px 22px; border-radius: 8px;
       font-weight: 700; font-size: 14px; text-decoration: none;
     }
@@ -226,15 +226,15 @@
     .cloud-card .cc-desc { font-size: 13px; color: #64748b; line-height: 1.5; }
     .deploy-btn {
       display: inline-block;
-      background: rgba(247,147,26,.12);
-      color: #f7931a;
-      border: 1px solid rgba(247,147,26,.3);
+      background: rgba(240,138,60,.12);
+      color: #f08a3c;
+      border: 1px solid rgba(240,138,60,.3);
       padding: 9px 18px; border-radius: 7px;
       font-weight: 700; font-size: 13px;
       text-decoration: none; text-align: center;
       transition: background .15s;
     }
-    .deploy-btn:hover { background: rgba(247,147,26,.22); }
+    .deploy-btn:hover { background: rgba(240,138,60,.22); }
   </style>
 </head>
 <body>
@@ -380,13 +380,13 @@
   <h2>Don't want to run it yourself?</h2>
   <p class="sub">Pay 5 HONE once — a service node on the network runs your node for 30 days. No VPS, no credit card, no server to manage.</p>
   <div class="cloud-grid" style="max-width:400px;">
-    <div class="cloud-card" style="border-color: rgba(247,147,26,.4);">
+    <div class="cloud-card" style="border-color: rgba(240,138,60,.4);">
       <div class="cc-head">
         <span class="cc-logo">⛓️</span>
-        <span class="cc-name" style="color:#f7931a;">HONE Network Hosting</span>
+        <span class="cc-name" style="color:#f08a3c;">HONE Network Hosting</span>
       </div>
       <div class="cc-desc">Pay once in HONE, get a clock node running on the network for 30 days. Renews with one click.</div>
-      <a href="/app?action=host-node" class="deploy-btn" style="background:rgba(247,147,26,.2);border-color:rgba(247,147,26,.5);color:#f7931a;">Deploy with HONE →</a>
+      <a href="/app?action=host-node" class="deploy-btn" style="background:rgba(240,138,60,.2);border-color:rgba(240,138,60,.5);color:#f08a3c;">Deploy with HONE →</a>
     </div>
   </div>
 </div>
@@ -437,11 +437,11 @@ function copyCmd(btn, text) {
 // Auto-highlight the right card based on OS
 const ua = navigator.userAgent;
 if (/Windows/.test(ua)) {
-  document.querySelector('.platform-card.recommended').style.borderColor = '#f7931a';
+  document.querySelector('.platform-card.recommended').style.borderColor = '#f08a3c';
 } else if (/Android/.test(ua)) {
-  document.querySelectorAll('.platform-card')[2].style.borderColor = 'rgba(247,147,26,.5)';
+  document.querySelectorAll('.platform-card')[2].style.borderColor = 'rgba(240,138,60,.5)';
 } else {
-  document.querySelectorAll('.platform-card')[1].style.borderColor = 'rgba(247,147,26,.5)';
+  document.querySelectorAll('.platform-card')[1].style.borderColor = 'rgba(240,138,60,.5)';
 }
 </script>
 </body>

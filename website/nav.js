@@ -27,6 +27,12 @@
     #hone-nav .hn-menu { display:none; background:none; border:0; color:var(--ni); font:inherit; padding:8px; margin-left:4px; cursor:pointer; }
     #hone-nav-spacer-block { height:46px; }
     #nav-bar { display:none !important; }
+    ${theme === 'dark' ? `:root { --orange:#f08a3c; --orange-dim:rgba(240,138,60,.12); --orange-border:rgba(240,138,60,.3);
+      --bg:#101214; --bg2:#181b1e; --bg3:#1f2327; --surface:#181b1e; --card:#181b1e; --border:#2a2e33;
+      --text:#eef0f2; --text-muted:#a7adb4; --muted:#a7adb4; --cyan:#7cc4ff;
+      --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --sans:var(--font); }
+      body { font-family:var(--font); background-color:var(--bg); }
+      h1, h2, h3 { font-family:var(--font); letter-spacing:-.3px; }` : ''}
     @media (max-width: 760px) {
       #hone-nav .hn-menu { display:inline-flex; }
       #hone-nav .hn-links { display:none; position:absolute; top:46px; left:0; right:0; flex-direction:column;
