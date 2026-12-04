@@ -19,14 +19,13 @@
 #   --ble ADDRESS      radio over Bluetooth (beta; pair it first); repeatable
 #   --port DEVICE      one USB radio at this path (default: every radio on USB)
 #   --node-url URL     Hone node to submit to (default https://honemesh.net/chain)
-#   --src SPEC         where pip gets the recorder (default: this checkout, else GitHub)
+#   --src SPEC         where pip gets the recorder (default: this checkout, else honemesh.net)
 #   --no-service       install only; don't start the service
 set -euo pipefail
 
 OWNER="${HONE_MESH_OWNER:-}"
 NODE_URL="${HONE_NODE_URL:-https://honemesh.net/chain}"
 CHAIN_ID="${HONE_CHAIN_ID:-hone}"
-REF="${HONE_REF:-main}"
 SRC="${HONE_SRC:-}"
 TARGETS=()
 PORT=""
@@ -35,6 +34,24 @@ BIN_DIR="${HONE_BIN_DIR:-/usr/local/bin}"
 UNIT_DIR="${HONE_UNIT_DIR:-/etc/systemd/system}"
 
 die() { echo "hone install: $*" >&2; exit 1; }
+usage() {
+  cat <<'USAGE'
+Hone recorder for your own Meshtastic radios (Raspberry Pi, Debian, Ubuntu).
+
+  curl -fsSL https://honemesh.net/install-node.sh | bash -s -- --owner yourname
+
+Options:
+  --owner NAME       your Hone account (new names are fine: the join page creates it)
+  --tcp HOST[:PORT]  radio on WiFi (Meshtastic TCP API, port 4403); repeatable
+  --ble ADDRESS      radio over Bluetooth (beta; pair it first); repeatable
+  --port DEVICE      one USB radio at this path (default: every radio on USB)
+  --node-url URL     Hone node to submit to (default https://honemesh.net/chain)
+  --src SPEC         where pip gets the recorder (default: this checkout, else honemesh.net)
+  --no-service       install only; don't start the service
+
+Guide: https://honemesh.net/join-node
+USAGE
+}
 say() { printf '\n== %s\n' "$*"; }
 
 while [ $# -gt 0 ]; do
@@ -47,7 +64,7 @@ while [ $# -gt 0 ]; do
     --chain-id) CHAIN_ID="${2:?}"; shift 2 ;;
     --src) SRC="${2:?}"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
-    -h|--help) sed -n '2,25p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown option $1 (try --help)" ;;
   esac
 done
@@ -72,7 +89,8 @@ if [ -z "$SRC" ]; then
   if [ -n "$HERE" ] && [ -f "$HERE/pyproject.toml" ] && grep -q 'name = "hone-meshtastic"' "$HERE/pyproject.toml"; then
     SRC="$HERE"
   else
-    SRC="git+https://github.com/shindevlin/hone.git@${REF}#subdirectory=clients/hone-meshtastic"
+    # A release tarball of clients/hone-meshtastic published next to this script.
+    SRC="${HONE_PKG_URL:-https://honemesh.net/hone-meshtastic.tar.gz}"
   fi
 fi
 
@@ -129,7 +147,8 @@ EOF
 sudo chmod 755 "$BIN_DIR/hone-join"
 
 # An offline copy of the join page, in case the website is out of reach.
-if [ -n "$HERE" ] && [ -f "$HERE/web/join.html" ]; then cp "$HERE/web/join.html" "$HOME/hone-join.html"; fi
+if [ -n "$HERE" ] && [ -f "$HERE/web/join.html" ]; then cp "$HERE/web/join.html" "$HOME/hone-join.html"
+else curl -fsSL -o "$HOME/hone-join.html" https://honemesh.net/join-node 2>/dev/null || true; fi
 
 if [ "$SERVICE" = 1 ]; then
   say "Installing the hone-meshtastic service"
