@@ -155,6 +155,14 @@ pub const MEMORY_SIGNING_ACTIVATION_EPOCH: u64 = 349_100;
 /// being applied locally. Consensus-critical: all nodes upgraded before this epoch.
 pub const NODE_ENTRY_CLOCK_SIG_EPOCH: u64 = 349_100;
 
+/// LinkGit serve heartbeats (follow-up B). From this epoch (chain epoch at validation),
+/// a `LinkGitServeHeartbeat` must carry `signed_by` = a registered serving node
+/// (`clock_reg:{node}`) and be signed by that node; unsigned ones are rejected. Before
+/// it, unsigned heartbeats apply exactly as they always did, so replay is unchanged.
+/// `u64::MAX` = OFF. Consensus-critical: set a real epoch only with a coordinated
+/// upgrade (Josh's go), and every node MUST use the same value.
+pub const SIGNED_SERVE_HEARTBEAT_EPOCH: u64 = u64::MAX;
+
 // ── Identity NFT (names as transferable assets) ─────────────────────────────────
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-
 /// critical: every node MUST use this exact value and be upgraded before it.

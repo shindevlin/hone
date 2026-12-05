@@ -2479,9 +2479,14 @@ impl Chain {
             | LedgerEntry::LinkGitStorageExtend { .. } => {}
 
             // ── LinkGit serve rewards ─────────────────────────────────────────
-            LedgerEntry::LinkGitServeHeartbeat { repo_id, owner: _, requester_hash, epoch } => {
-                // Per-epoch dedup: same requester_hash in same epoch = no-op.
-                let dedup_key = format!("linkgit:serve_dedup:{}:{}:{}", epoch, repo_id, requester_hash);
+            LedgerEntry::LinkGitServeHeartbeat { repo_id, owner: _, requester_hash, epoch, signed_by } => {
+                // Per-epoch dedup: same requester_hash in same epoch = no-op. A signed
+                // heartbeat dedups per serving node (one count per repo, requester, epoch,
+                // node); unsigned history keeps its original key, so replay is unchanged.
+                let dedup_key = match signed_by {
+                    Some(node) => format!("linkgit:serve_dedup:{}:{}:{}:{}", epoch, repo_id, node, requester_hash),
+                    None => format!("linkgit:serve_dedup:{}:{}:{}", epoch, repo_id, requester_hash),
+                };
                 if self.store.state_get(&dedup_key).is_some() {
                     return Ok(());
                 }

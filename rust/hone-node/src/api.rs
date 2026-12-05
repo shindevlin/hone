@@ -8435,15 +8435,25 @@ async fn git_upload_pack(
                         .state_get(&format!("linkgit:repo:{}", repo_id))
                         .and_then(|b| serde_json::from_slice(&b).ok());
                     if let Some(owner_acct) = repo_json.and_then(|v| v["owner"].as_str().map(str::to_owned)) {
+                        // From SIGNED_SERVE_HEARTBEAT_EPOCH the serving node signs it with its
+                        // node key; before, it stays unsigned so un-upgraded peers hash and
+                        // count it exactly as they do today.
+                        let signed = epoch >= crate::tx::signed_serve_heartbeat_epoch();
                         let entry = LedgerEntry::LinkGitServeHeartbeat {
                             repo_id: repo_id.clone(),
                             owner: owner_acct,
                             requester_hash: hash,
                             epoch,
+                            signed_by: signed.then(|| s.node_account.as_str().to_owned()),
                         };
                         // Queued for seal on every node (was applied here only; it feeds
                         // the LinkGit serve-reward pool, so a local apply forked balances).
-                        if s.peer_count.load(std::sync::atomic::Ordering::Relaxed) > 0
+                        if signed {
+                            match crate::local_submit::queue_own(&s.chain, &entry, true) {
+                                Ok((_, sig)) => { let _ = s.tx_broadcast.send((entry, sig)); }
+                                Err(e) => tracing::warn!("linkgit serve heartbeat not queued: {}", e),
+                            }
+                        } else if s.peer_count.load(std::sync::atomic::Ordering::Relaxed) > 0
                             && s.chain.push_pending(entry.clone(), None)
                         {
                             let _ = s.tx_broadcast.send((entry, None));

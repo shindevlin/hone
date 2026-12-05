@@ -163,6 +163,17 @@ fn clock_key_signed(chain: &Chain, account: &str, entry: &LedgerEntry, sig_hex: 
         .unwrap_or(false)
 }
 
+/// SIGNED_SERVE_HEARTBEAT_EPOCH (test-overridable).
+pub fn signed_serve_heartbeat_epoch() -> u64 {
+    #[cfg(test)]
+    if let Some(v) = TEST_SERVE_EPOCH.with(|c| c.get()) { return v; }
+    hone_types::SIGNED_SERVE_HEARTBEAT_EPOCH
+}
+#[cfg(test)]
+thread_local! {
+    pub static TEST_SERVE_EPOCH: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 /// The `decide` device-seat gate (test-overridable).
 pub fn decide_device_seats_epoch() -> u64 {
     #[cfg(test)]
@@ -724,6 +735,25 @@ pub fn validate_and_apply(
             check_sensor_signature(chain, sensor_id, owner, entry, sig_hex)?;
             chain.apply_entry(entry)?;
         }
+        // LinkGitServeHeartbeat drives the serve-reward split (follow-up B). Any
+        // signed_by present must be a registered node that signed it (so nobody can
+        // multiply the per-node dedup with made-up node names); from
+        // SIGNED_SERVE_HEARTBEAT_EPOCH it is required. Old unsigned history: unchanged.
+        LedgerEntry::LinkGitServeHeartbeat { signed_by, .. } => {
+            match signed_by {
+                Some(node) => {
+                    if chain.store.state_get(&format!("clock_reg:{}", node)).is_none() {
+                        bail!("LinkGitServeHeartbeat: signer '{}' is not a registered node", node);
+                    }
+                    check_node_signature(chain, node, entry, sig_hex)?;
+                }
+                None if chain.current_epoch() >= signed_serve_heartbeat_epoch() =>
+                    bail!("LinkGitServeHeartbeat: unsigned heartbeats are rejected from epoch {}",
+                          signed_serve_heartbeat_epoch()),
+                None => {}
+            }
+            chain.apply_entry(entry)?;
+        }
         // StorageHeartbeat reward is attributed to `node_id` (storage_beat:… →
         // StorageReward). (Also gated by verify_storage_proof, but bind anyway.)
         LedgerEntry::StorageHeartbeat { node_id, signed_by, .. } => {
@@ -834,10 +864,6 @@ pub fn validate_and_apply(
         | LedgerEntry::EscrowRelease { .. }
         // LinkGit serve/build rewards are is_system_entry (blocked from user
         // submission — see is_system_entry), so not user-forgeable here.
-        // LinkGitServeHeartbeat has NO signed_by field and drives the serve-
-        // reward pool — a separate reward-farming hole tracked as its own
-        // schema-change follow-up (needs signed_by added, like SensorReading).
-        | LedgerEntry::LinkGitServeHeartbeat { .. }
         | LedgerEntry::LinkGitServeReward { .. }
         | LedgerEntry::LinkGitBuildReward { .. }
         // BLE Tracker — inert (sighting/routing/hint gossip; no money)
@@ -3424,6 +3450,12 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "sensor_id": sensor_id, "owner": owner, "batch_hash": batch_hash,
                 "reading_count": reading_count, "sensor_type": sensor_type, "signed_by": signed_by,
             }),
+        LedgerEntry::LinkGitServeHeartbeat { repo_id, owner, requester_hash, epoch, signed_by } =>
+            serde_json::json!({
+                "chain_id": chain_id, "type": "LINKGIT_SERVE_HEARTBEAT",
+                "repo_id": repo_id, "owner": owner, "requester_hash": requester_hash,
+                "epoch": epoch, "signed_by": signed_by,
+            }),
         LedgerEntry::StorageHeartbeat { node_id, bytes_proven, query_count, signed_by, .. } =>
             serde_json::json!({
                 "chain_id": chain_id, "type": "STORAGE_HEARTBEAT",
@@ -4246,6 +4278,89 @@ mod tests {
             software_hash: None, model_hash: None,
         };
         assert!(validate_and_apply(&chain, &mine, None).is_err());
+    }
+
+    // ── LinkGit serve heartbeats (SIGNED_SERVE_HEARTBEAT_EPOCH, follow-up B) ─────
+
+    fn serve_hb(epoch: u64, requester: &str, signed_by: Option<&str>) -> LedgerEntry {
+        LedgerEntry::LinkGitServeHeartbeat {
+            repo_id: "repo1".into(), owner: "farmer".into(), requester_hash: requester.into(),
+            epoch, signed_by: signed_by.map(str::to_owned),
+        }
+    }
+    fn serve_count(chain: &Chain, epoch: u64) -> u64 {
+        chain.store.state_get(&format!("linkgit:serve_count:{}:repo1", epoch))
+            .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
+            .map(u64::from_le_bytes).unwrap_or(0)
+    }
+    fn seal_to(chain: &Chain, epoch: u64) {
+        chain.apply_entry(&LedgerEntry::EpochSeal {
+            node_id: "test-node".into(), epoch, timestamp: 0, seal_hash: "h".into(),
+            signature: None, node_version: None,
+        }).unwrap();
+    }
+
+    /// Flag OFF (the default): old unsigned heartbeats serialize, hash, dedup and count
+    /// exactly as before the schema change, so replaying existing history is unchanged.
+    #[test]
+    fn serve_heartbeat_unsigned_history_replays_identically_when_flag_off() {
+        assert_eq!(hone_types::SIGNED_SERVE_HEARTBEAT_EPOCH, u64::MAX, "must ship OFF");
+        // An entry as stored before signed_by existed round-trips byte-for-byte.
+        let legacy = r#"{"type":"LINK_GIT_SERVE_HEARTBEAT","repo_id":"repo1","owner":"farmer","requester_hash":"aa","epoch":7}"#;
+        let e: LedgerEntry = serde_json::from_str(legacy).expect("legacy entry parses");
+        assert_eq!(serde_json::to_string(&e).unwrap(), legacy, "hash input unchanged");
+
+        let (chain, _d) = make_chain();
+        seal_to(&chain, 7);
+        validate_and_apply(&chain, &serve_hb(7, "aa", None), None).unwrap();
+        assert!(validate_and_apply(&chain, &serve_hb(7, "aa", None), None).is_err()); // replay: already committed
+        validate_and_apply(&chain, &serve_hb(7, "bb", None), None).unwrap();
+        assert_eq!(serve_count(&chain, 7), 2);
+        assert!(chain.store.state_get("linkgit:serve_dedup:7:repo1:aa").is_some(), "legacy dedup key");
+    }
+
+    /// Flag ON: unsigned and forged heartbeats are rejected; a registered serving node's
+    /// signed heartbeat counts once per (repo, requester, epoch, node).
+    #[test]
+    fn serve_heartbeat_must_be_signed_by_registered_node_when_flag_on() {
+        let act = hone_types::NODE_ENTRY_CLOCK_SIG_EPOCH;
+        TEST_SERVE_EPOCH.with(|c| c.set(Some(act)));
+        let (chain, _d) = make_chain();
+        fund(&chain, "server", 1_000_000_000_000);
+        fund(&chain, "farmer", 1_000_000_000_000);
+        let node_key = SigningKey::from_bytes(&[0x51; 32]);
+        chain.store.state_set("clock_reg:server",
+            &serde_json::to_vec(&serde_json::json!({ "pubkey": pk(&node_key) })).unwrap()).unwrap();
+        seal_to(&chain, act);
+
+        // Attacker floods heartbeats for their own repo with varied requester hashes.
+        for i in 0..20 {
+            let r = format!("fake{i}");
+            // unsigned
+            assert!(validate_and_apply(&chain, &serve_hb(act, &r, None), None).is_err());
+            // claims a real node but cannot sign as it
+            let forged = serve_hb(act, &r, Some("server"));
+            let bad_sig = sg(&SigningKey::from_bytes(&[0x66; 32]), &forged);
+            assert!(validate_and_apply(&chain, &forged, Some(&bad_sig)).is_err());
+            // signs with own posting key but is not a registered node
+            let own = serve_hb(act, &r, Some("farmer"));
+            let farmer_posting = SigningKey::from_bytes(&[b'f'; 32]);
+            assert!(validate_and_apply(&chain, &own, Some(&sg(&farmer_posting, &own))).is_err());
+        }
+        assert_eq!(serve_count(&chain, act), 0, "attacker could not inflate serve_count");
+
+        // The real serving node's signed heartbeat counts, once per requester.
+        let ok = serve_hb(act, "client1", Some("server"));
+        validate_and_apply(&chain, &ok, Some(&sg(&node_key, &ok))).unwrap();
+        assert!(validate_and_apply(&chain, &ok, Some(&sg(&node_key, &ok))).is_err(), "replay");
+        // Same (repo, requester, epoch, node) reaching apply again is a no-op.
+        chain.apply_entry(&ok).unwrap();
+        assert_eq!(serve_count(&chain, act), 1);
+        assert!(chain.store.state_get(&format!("linkgit:serve_dedup:{act}:repo1:server:client1")).is_some());
+        // Signature covers the epoch: a replay re-labelled to another epoch fails.
+        let moved = serve_hb(act + 1, "client1", Some("server"));
+        assert!(validate_and_apply(&chain, &moved, Some(&sg(&node_key, &ok))).is_err());
+        TEST_SERVE_EPOCH.with(|c| c.set(None));
     }
 
     // ── Memory service signing (MEMORY_SIGNING_ACTIVATION_EPOCH) ─────────────
