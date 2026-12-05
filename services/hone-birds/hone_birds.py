@@ -652,7 +652,8 @@ def add_sighting(body):
         # whichever app collected it. Only a *different* collector merges: the first row owns the
         # sighting and later collectors just add their via. A collector re-sending the same bird
         # with other evidence still gets its own row. Every via is kept in sighting_vias.
-        insert_rows, insert_vias = [], []
+        # sightings.via holds the first collector (NULL = Hone); sighting_vias holds only the extra ones.
+        insert_rows = []
         deduped = 0
         for r in rows:
             owner = db.execute(
@@ -663,7 +664,6 @@ def add_sighting(body):
                 deduped += 1
                 continue
             insert_rows.append(r)
-            insert_vias.append((r[0], colls[r[0]]))
         for r in insert_rows:
             if r[11] not in (1, 4):
                 continue
@@ -674,7 +674,6 @@ def add_sighting(body):
                 first.append(r[4])
         db.executemany("INSERT OR IGNORE INTO sightings(sid,window,cell,res,latin,conf_q8,frames,model,account,pub,received,"
                        "verified,show_name,source,tier,station,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", insert_rows)
-        db.executemany("INSERT OR IGNORE INTO sighting_vias(sid, via) VALUES(?,?)", insert_vias)
         db.executemany("UPDATE sightings SET level=?, taxon=?, t_first=?, playback_q8=?, fp_match=?, flock=?, hold=?, "
                        "earn_class=?, via=?, src=? WHERE sid=?", [(*e, k) for k, e in extra.items()])
         # Occupancy: phones from v8 send their evidence as listening windows ("occ": 1); older

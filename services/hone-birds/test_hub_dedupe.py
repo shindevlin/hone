@@ -45,11 +45,19 @@ n = B.db.execute("SELECT COUNT(*) FROM sightings WHERE account='a1' AND latin='T
 check("same account/minute/name/cell counted once", n == 1)
 check("first response stores one row", r1["stored"] == 1)
 check("second response is a dedupe merge", r2["stored"] == 0 and r2["deduped"] == 1)
-vias = [r[0] for r in B.db.execute("SELECT via FROM sighting_vias ORDER BY via").fetchall()]
-check("every via kept", vias == ["birderlands", "hone"])
-# Hone's own row keeps a NULL column via (as on main); sighting_vias records it as 'hone' (checked above).
+def all_vias(sid):
+    """Every collector on a row: the sightings.via column (NULL = Hone) plus the extra sighting_vias."""
+    col = B.db.execute("SELECT COALESCE(via,'hone') FROM sightings WHERE sid=?", (sid,)).fetchone()[0]
+    extra = [r[0] for r in B.db.execute("SELECT via FROM sighting_vias WHERE sid=?", (sid,)).fetchall()]
+    return sorted([col] + extra)
+
+
+# Hone's own row is the owner (column NULL); the Birderlands row adds only its extra via.
+check("every via kept", all_vias("h1:0") == ["birderlands", "hone"])
+check("extra via stored in sighting_vias only", [r[0] for r in B.db.execute(
+    "SELECT via FROM sighting_vias WHERE sid='h1:0'").fetchall()] == ["birderlands"])
 check("first via on the row is Hone's own (NULL)",
-      B.db.execute("SELECT via FROM sightings WHERE account='a1' AND latin='Turdus grayi'").fetchone()[0] is None)
+      B.db.execute("SELECT via FROM sightings WHERE sid='h1:0'").fetchone()[0] is None)
 
 # 2. Fieldwork Scout then Birderlands also merge onto one row.
 sighting("a2", [{"name": "Turdus grayi", "conf_q8": 200, "via": "fieldwork_scout"}], sid="f1")
@@ -57,8 +65,7 @@ sighting("a2", [{"name": "Turdus grayi", "conf_q8": 200, "via": "birderlands"}],
 n = B.db.execute("SELECT COUNT(*) FROM sightings WHERE account='a2' AND latin='Turdus grayi' AND cell=?", (cell,)).fetchone()[0]
 check("two partners merge to one row", n == 1)
 sid_a2 = B.db.execute("SELECT sid FROM sightings WHERE account='a2' AND latin='Turdus grayi'").fetchone()[0]
-vias = [r[0] for r in B.db.execute("SELECT via FROM sighting_vias WHERE sid=? ORDER BY via", (sid_a2,)).fetchall()]
-check("both partner vias kept on one row", vias == ["birderlands", "fieldwork_scout"])
+check("both partner vias kept on one row", all_vias(sid_a2) == ["birderlands", "fieldwork_scout"])
 
 # 3. A different minute counts again (the dedupe key is per minute).
 sighting("a3", [{"name": "Turdus grayi", "conf_q8": 200}], sid="m1", window=now_w)
