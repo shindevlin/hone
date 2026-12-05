@@ -40,7 +40,8 @@ def test_quiet_interval_still_commits(env):
     body = env.sent[0]
     assert body["reading_count"] == 1 and "value" not in body
     batch = json.loads((env.dir / "batches" / f"{body['batch_hash']}.json").read_text())
-    assert batch["readings"] == [{"t": NOW, "quiet": True}]
+    q = batch["readings"][0]
+    assert q["t"] == NOW and q["quiet"] is True and q["observed_at"] == NOW * 1000 and q["no_fix"] is True
     msg = wire.sensor_data_commit_message("hone-testnet", "josh/grouchly-gps", "josh",
                                           body["batch_hash"], 1, "sampled")
     verify(env.signer.public_key_hex, msg, body["signature"])
@@ -216,3 +217,53 @@ def test_mesh_test_command(monkeypatch, capsys, ack_from, delivered, code):
     out = json.loads(capsys.readouterr().out)
     assert rc == code and out["message"]["delivered"] is delivered
     assert out["from"] == "!a35ac7e4" and out["traceroute"]["ok"]
+
+
+# ── observation: every reading says when, through what, and where ───────────
+
+def test_reading_carries_observed_at_device_and_no_fix(env):
+    env.core.declare("josh/sdr", "sdr", "sdr")
+    env.core.record("josh/sdr", {"k": "scan", "t": NOW - 5})
+    r = env.core.sensors["josh/sdr"].readings[0]
+    assert r["observed_at"] == (NOW - 5) * 1000
+    assert r["device"] == {"id": env.signer.public_key_hex[:16], "model": "hone-meshtastic", "transport": "sdr"}
+    assert r["no_fix"] is True and r["last_fix_age_s"] is None
+
+
+def test_gpsd_fix_is_attached_then_ages_out(env):
+    env.core.declare("josh/gps", "gps", "gps")
+    env.core.declare("josh/sdr", "sdr", "sdr")
+    env.core.record("josh/gps", {"k": "tpv", "mode": 3, "lat": 1.5, "lon": 2.5, "epx": 4, "epy": 6, "t": NOW})
+    env.core.record("josh/sdr", {"t": NOW + 60})
+    env.core.record("josh/sdr", {"t": NOW + 3600})
+    fresh, old = env.core.sensors["josh/sdr"].readings
+    assert fresh["fix"] == {"lat": 1.5, "lon": 2.5, "acc_m": 6.0, "src": "gpsd", "age_s": 60}
+    assert old["no_fix"] is True and old["last_fix_age_s"] == 3600
+
+
+def test_fixed_station_and_quiet_readings(env):
+    env.core.cfg.fixed_fix = (10.0, 20.0, 50.0)
+    env.core.declare("josh/q", "gps", "gps", always=True)
+    env.core.flush()
+    batch = json.loads((env.dir / "batches" / f"{env.held[0]['batch_hash']}.json").read_text())
+    q = batch["readings"][0]
+    assert q["quiet"] and q["observed_at"] == NOW * 1000 and q["fix"]["src"] == "fixed"
+
+
+def test_refuses_reading_without_time_or_device(env):
+    from hone_meshtastic.core import MissingObservation
+    env.core.declare("josh/x", "sdr", "sdr", device={"id": "", "model": "m", "transport": "t"})
+    with pytest.raises(MissingObservation):
+        env.core.record("josh/x", {"t": NOW})
+    env.core.declare("josh/y", "sdr", "sdr")
+    with pytest.raises(MissingObservation):
+        env.core.record("josh/y", {"t": 0})
+    assert env.core.sensors["josh/x"].readings == [] and env.core.sensors["josh/y"].readings == []
+
+
+def test_mesh_readings_name_the_board(env):
+    h = mesh.MeshHandler(env.core, "!a35ac7e4", now=lambda: NOW)
+    h.on_packet({"from": 1, "id": 9, "rxTime": NOW - 30, "decoded": {"portnum": "NODEINFO_APP"}})
+    r = env.core.sensors[h.heard_sensor].readings[0]
+    assert r["device"] == {"id": "!a35ac7e4", "model": "meshtastic", "transport": "lora+tcp"}
+    assert r["observed_at"] == (NOW - 30) * 1000

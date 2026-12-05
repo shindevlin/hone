@@ -7,6 +7,12 @@ when nothing arrived, so silence is recorded too.
 
 Commits for sensors not yet enrolled to the bridge key are held on disk and
 released by `enroll`, so nothing recorded before the owner signs is lost.
+
+Every reading carries (Josh 2026-12-05) `observed_at` (ms, when it was taken: the reader's `t`),
+the relaying `device` {id, model, transport} and a GPS fix at that time: the newest gpsd fix or a
+fixed station position (CoreConfig.fixed_fix), else `no_fix: true` with the last fix's age.
+`record` refuses a reading it cannot say this for. Batches stay on this host (only the hash goes
+on chain), so the exact fix is kept in clear here.
 """
 
 from __future__ import annotations
@@ -18,13 +24,18 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import wire
 
 log = logging.getLogger("hone-meshtastic")
 
 COMMIT_SENSOR_TYPE = "sampled"
+FIX_FRESH_S = 600  # an older fix is reported as no_fix with its age
+
+
+class MissingObservation(ValueError):
+    """A reading without observed time or relaying device is never recorded."""
 
 
 def jsonable(obj: Any) -> Any:
@@ -65,6 +76,8 @@ class CoreConfig:
     chain_id: str
     data_dir: Path
     gateway_account: Optional[str] = None
+    # Fixed station position (lat, lon, acc_m) from HONE_FIXED_LAT / HONE_FIXED_LON.
+    fixed_fix: Optional[Tuple[float, float, float]] = None
 
 
 @dataclass
@@ -73,6 +86,7 @@ class _Sensor:
     kind: str
     register_type: str
     always: bool
+    device: Optional[Dict[str, str]] = None
     readings: List[Dict[str, Any]] = field(default_factory=list)
     values: List[float] = field(default_factory=list)
 
@@ -94,18 +108,57 @@ class Core:
         self.sensors: Dict[str, _Sensor] = {}
         self.stats = {"readings": 0, "commits": 0, "held": 0, "relayed": 0}
         self._lock = threading.RLock()
+        self.last_fix: Optional[Dict[str, Any]] = None  # newest gpsd fix seen by any reader
         (Path(cfg.data_dir) / "batches").mkdir(parents=True, exist_ok=True)
 
     def sensor_id(self, name: str) -> str:
         return f"{self.cfg.owner}/{name}"
 
-    def declare(self, sensor_id: str, kind: str, register_type: str, always: bool = True) -> None:
+    def declare(self, sensor_id: str, kind: str, register_type: str, always: bool = True,
+                device: Optional[Dict[str, str]] = None) -> None:
+        """`device`: what relays this sensor's readings (default: this bridge host, over `kind`)."""
         with self._lock:
             s = self.sensors.get(sensor_id)
             if s is None:
-                self.sensors[sensor_id] = _Sensor(sensor_id, kind, register_type, always)
-            elif always:
-                s.always = True
+                self.sensors[sensor_id] = _Sensor(sensor_id, kind, register_type, always, device)
+            else:
+                s.always = s.always or always
+                s.device = device or s.device
+
+    def _device(self, s: "_Sensor") -> Dict[str, str]:
+        if s.device is not None:
+            return s.device
+        pub = getattr(self.signer, "public_key_hex", "") or ""
+        return {"id": pub[:16], "model": "hone-meshtastic", "transport": s.kind}
+
+    def _note_fix(self, r: Dict[str, Any], observed_s: float) -> None:
+        if r.get("k") == "tpv" and (r.get("mode") or 0) >= 2 and "lat" in r and "lon" in r:
+            acc = max(float(r.get("epx") or 0), float(r.get("epy") or 0)) or None
+            self.last_fix = {"lat": r["lat"], "lon": r["lon"], "acc_m": acc, "src": "gpsd",
+                             "t": observed_s}
+
+    def observe(self, s: "_Sensor", r: Dict[str, Any]) -> Dict[str, Any]:
+        """Add observed_at, device and fix (or no_fix) to a reading; refuse if it cannot."""
+        t = r.get("t")
+        if not isinstance(t, (int, float)) or isinstance(t, bool) or t <= 0:
+            raise MissingObservation("reading refused: no observed_at")
+        dev = self._device(s)
+        if not all(str(dev.get(k) or "") for k in ("id", "model", "transport")):
+            raise MissingObservation("reading refused: no relaying device")
+        self._note_fix(r, t)
+        r["observed_at"] = int(t * 1000)
+        r["device"] = dict(dev)
+        if self.cfg.fixed_fix:
+            lat, lon, acc = self.cfg.fixed_fix
+            r["fix"] = {"lat": lat, "lon": lon, "acc_m": acc, "src": "fixed"}
+            return r
+        f = self.last_fix
+        if f and abs(t - f["t"]) <= FIX_FRESH_S:
+            r["fix"] = {k: f[k] for k in ("lat", "lon", "acc_m", "src")} | {"age_s": int(abs(t - f["t"]))}
+        else:
+            r["no_fix"] = True
+            r["last_fix_age_s"] = int(t - f["t"]) if f else None
+        return r
 
     def record(self, sensor_id: str, reading: Dict[str, Any], value: Optional[float] = None) -> None:
         r = jsonable(dict(reading))
@@ -114,7 +167,7 @@ class Core:
             s = self.sensors.get(sensor_id)
             if s is None:
                 raise KeyError(f"sensor {sensor_id} was not declared")
-            s.readings.append(r)
+            s.readings.append(self.observe(s, r))
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 s.values.append(float(value))
             self.stats["readings"] += 1
@@ -132,7 +185,7 @@ class Core:
                 if not s.readings:
                     if not s.always:
                         continue
-                    s.readings.append({"t": int(self.now()), "quiet": True})
+                    s.readings.append(self.observe(s, {"t": int(self.now()), "quiet": True}))
                 readings, values = s.readings, s.values
                 s.readings, s.values = [], []
                 batch = {"v": 1, "sensor_id": s.sensor_id, "owner": self.cfg.owner,

@@ -23,6 +23,15 @@ from .readers import mesh
 log = logging.getLogger("hone-meshtastic")
 
 
+
+def _fixed_fix():
+    """HONE_FIXED_LAT / HONE_FIXED_LON (/ HONE_FIXED_ACC_M): a station that does not move."""
+    try:
+        return (float(os.environ["HONE_FIXED_LAT"]), float(os.environ["HONE_FIXED_LON"]),
+                float(os.environ.get("HONE_FIXED_ACC_M", "50")))
+    except (KeyError, ValueError):
+        return None
+
 def default_data_dir() -> Path:
     env = os.environ.get("HONE_MESH_DATA")
     return Path(env) if env else Path.home() / ".hone-meshtastic"
@@ -236,7 +245,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             spool.hold(path, body)
 
     core = Core(CoreConfig(owner=owner, chain_id=chain_id, data_dir=data_dir,
-                           gateway_account=args.gateway or owner),
+                           gateway_account=args.gateway or owner, fixed_fix=_fixed_fix()),
                 signer, Registry(data_dir), send, hold)
     stop = threading.Event()
     for s in (signal.SIGINT, signal.SIGTERM):

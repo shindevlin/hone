@@ -70,7 +70,9 @@ class MeshHandler:
         self.channel_index = channel_index
         self.now = now
         self.heard_sensor = core.sensor_id(sensor_name(self.board_id, "heard"))
-        core.declare(self.heard_sensor, "heard", REGISTER_TYPES["heard"], always=True)
+        self.device = {"id": self.board_id, "model": "meshtastic", "transport": "lora+tcp"}
+        core.declare(self.heard_sensor, "heard", REGISTER_TYPES["heard"], always=True,
+                     device=self.device)
         self._recent: "OrderedDict[Tuple[Any, Any], None]" = OrderedDict()
         self._hinted: Dict[str, float] = {}
         self.stats = {"packets": 0, "bad_hone_packets": 0}
@@ -138,7 +140,7 @@ class MeshHandler:
                          kind, node, self.heard_sensor, node, kind)
                 self._hinted[sid] = self.now()
             return
-        self.core.declare(sid, kind, REGISTER_TYPES[kind], always=False)
+        self.core.declare(sid, kind, REGISTER_TYPES[kind], always=False, device=self.device)
         reading = dict(metrics)
         reading["t"] = int(t) if t else int(self.now())
         reading["via"] = self.board_id
