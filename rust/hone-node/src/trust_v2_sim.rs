@@ -6,8 +6,8 @@
 //!   one witness per 15-minute window (place links are same-window only);
 //! - N colluding, independent-looking witnesses void a claim that has fewer than N
 //!   independent corroborators (a collusion pattern is only ever recorded);
-//! - no misconduct is struck yet (`AUTO_STRIKES` is off until summaries carry a signed
-//!   per-device sequence): misbehaving reports earn nothing, but seats are never blocked;
+//! - equivocation, out-of-range values, GPS against the fingerprint and collusion are flags
+//!   only (see `STRIKE_KINDS`): a seat doing only those earns nothing but is never blocked;
 //! - the phone model (`dev.model:*`) and the Wi-Fi fingerprint are the phone's own claims.
 use crate::trust_v2::*;
 use crate::trust_v2_tests::{chain, m, rich, spread, st, status, win, cell_at, sydney, nstrikes, flag_kinds, C, PM, V2};
@@ -71,11 +71,12 @@ fn gps_spoofer_touring_the_world_earns_at_most_its_first_place() {
     for (i, cell) in tour.iter().enumerate() {
         pts += sc(&c, &s, cell, w + i as u64, &m(&[(PM, 40 + i as i64 * 30)]), V2 + i as u64).1;
     }
-    assert_eq!(nstrikes(&c, &s), 0, "record-only");
-    assert!(flag_kinds(&c, "spoofer").iter().filter(|k| *k == "impossible_travel").count() >= 4);
-    // Bound today: at most two claims (the first place, and a jump the distance bound
-    // cannot prove impossible).
-    assert!(pts <= 2 * NOVEL_POINTS, "spoofer earned {pts}");
+    // Each impossible jump is a strike: three block the seat, and the rest of the tour earns nothing.
+    assert_eq!(nstrikes(&c, &s), 3, "blocked after three jumps");
+    assert!(blocked(&c, &s, V2 + 4));
+    assert!(flag_kinds(&c, "spoofer").is_empty(), "travel is a strike, not a flag");
+    // Bound: at most the first place (its claim pays only if later corroborated).
+    assert!(pts <= NOVEL_POINTS, "spoofer earned {pts}");
 }
 
 #[test]
@@ -97,9 +98,16 @@ fn replay_ring_earns_nothing() {
         ring_pts += sc(&c, &seat, &cells[1 + i % 3], w + 20 + i as u64, r, V2 + 300 + i as u64).1;
     }
     assert_eq!(ring_pts, 0);
-    for i in 0..3 { assert_eq!(flag_kinds(&c, &format!("ring{i}")), ["copy"; 3]); }
-    assert!(c.store.state_scan_prefix("v2strike:").is_empty());
+    // Each ordered copy is a strike: three per ring seat, so each is blocked; nothing is flagged.
+    for i in 0..3 {
+        let seat = st(&format!("ring{i}"), 1);
+        assert_eq!(nstrikes(&c, &seat), 3);
+        assert!(strikes_of(&c, &seat).iter().all(|k| k["kinds"] == serde_json::json!(["copy"])));
+        assert!(blocked(&c, &seat, V2 + 400));
+        assert!(flag_kinds(&c, &format!("ring{i}")).is_empty());
+    }
     assert!(flag_kinds(&c, "honest").is_empty());
+    assert!(nstrikes(&c, &honest) == 0);
 }
 
 #[test]

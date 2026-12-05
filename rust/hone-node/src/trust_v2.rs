@@ -26,18 +26,19 @@
 //!    witnesses). Votes linked to the claimant never count. A void costs no trust.
 //!    One novel claim per (cell, metric, window) exists already (`uclaim:`); a report linked
 //!    to the current estimate's witness gets coverage credit (`v2cov:<owner>`), no pay.
-//! 2. **Misconduct, record-only.** Equivocation, copies of another seat's report, impossible
-//!    values and impossible travel are written as flags with their evidence, and the flagged
-//!    report pays nothing and votes nothing. GPS against the report's own fingerprint and
-//!    collusion patterns are flags only (the report still counts). No rule writes a strike
-//!    while `AUTO_STRIKES` is false. The strike machinery (3 in 30 days block one seat,
-//!    expiry, owner appeal, founder ruling, records kept) is in place for when it turns on.
+//! 2. **Misconduct.** A copy of another seat's report ordered in time (`COPY_MIN_LAG_EPOCHS`)
+//!    and a physically impossible move between cells (`impossible_travel`) are strikes on the
+//!    seat, with their evidence kept; the report pays nothing and votes nothing. Three active
+//!    strikes (30 days each) block that seat only; an owner appeal can be removed by a founder,
+//!    and the record stays. Equivocation, out-of-range values and unordered copies are flags:
+//!    the report pays nothing and votes nothing. GPS against the report's own fingerprint and
+//!    collusion patterns are flags only (the report still counts). See `STRIKE_KINDS`.
 //!    Invalid signatures never reach this module and never count against the seat they name.
-//! 3. **Calibration, recorded only.** Comparisons between independent witnesses with trust > 0
-//!    on different phone models (`dev.model:<token>`) are recorded as per (metric, model)
-//!    disagreement statistics, capped per day. No offset is applied in consensus (offset 0
-//!    everywhere) until reference anchors exist (reference stations / HONE Max, a later
-//!    order): the model is self-declared and trust is cheap, so learned offsets can be steered.
+//! 3. **Calibration.** Disagreements between independent witnesses with trust > 0 on different
+//!    phone models (`dev.model:<token>`) are recorded per (metric, model pair) as signed
+//!    differences, capped per day. Once `CAL_MIN_SAMPLES` are on record, the pair's mean
+//!    difference is the learned offset, applied in `same` and clamped to `CAL_MAX_BANDS` bands,
+//!    so a steered offset can never move a comparison by more than that.
 //! 4. **Fresh start.** At the first release at or after the epoch, every owner's trust goes to
 //!    0, recorded under `utrust_reset_v2:<owner>` (earlier reset records are never touched).
 use crate::chain::Chain;
@@ -52,10 +53,14 @@ pub const TRUST_V2_FROM_EPOCH: u64 = u64::MAX;
 pub fn v2_epoch() -> u64 { if cfg!(test) { 400_000 } else { TRUST_V2_FROM_EPOCH } }
 pub fn active(epoch: u64) -> bool { epoch >= v2_epoch() }
 
-/// Strikes are written automatically only once summaries carry a signed per-device sequence
-/// (`seq` / `prev_head`), which makes equivocation provable and replays and honest re-sends
-/// distinguishable. Until then every misconduct rule is record-only. Not built yet.
-pub const AUTO_STRIKES: bool = false;
+/// Misconduct kinds that strike the seat; every other kind is a flag. Only what signed data
+/// proves and honest phones never produce: an ordered copy, and a move no sensor could make.
+/// Not strikes, and why: equivocation (honest phones send several rows per window today),
+/// out-of-range values (the shipped app still sends Android sentinels such as RSSI 127),
+/// unordered copies (cannot tell copier from original), GPS against the phone's own fingerprint
+/// (the fingerprint is the phone's claim) and collusion (indistinguishable from honest
+/// agreement with the outvoted side).
+pub const STRIKE_KINDS: &[&str] = &["copy", "impossible_travel"];
 
 pub const MIN_CONTRA_WITNESSES: usize = 2;
 /// Home and fingerprint links reach this many windows (any two votes on one claim).
@@ -84,12 +89,13 @@ pub const COLLUDE_SHARE_PCT: u64 = 90;
 pub const SPOOF_MIN_FAR_TOKENS: usize = 3;
 pub const FP_KNOWN_OWNERS: u64 = 2;
 pub const SPOOF_RINGS: i32 = 2;
-/// Calibration statistics: comparisons within `CAL_MAX_BANDS` bands are recorded, at most
-/// `CAL_MAX_PER_DAY` per (metric, model) per day, for at most `CAL_MAX_PAIRS` distinct
-/// (metric, model) pairs. Never applied (see `same`).
+/// Calibration: comparisons within `CAL_MAX_BANDS` bands are recorded, at most `CAL_MAX_PER_DAY`
+/// per (metric, model pair) per day, for at most `CAL_MAX_PAIRS` pairs. An offset is learned
+/// from `CAL_MIN_SAMPLES` records and is never larger than `CAL_MAX_BANDS` bands.
 const CAL_MAX_BANDS: i64 = 3;
 pub const CAL_MAX_PER_DAY: u64 = 8;
 pub const CAL_MAX_PAIRS: u64 = 256;
+pub const CAL_MIN_SAMPLES: u64 = 8;
 /// A model name: 1..=MODEL_MAX_LEN of [a-z0-9_.]; anything else counts as no model.
 pub const MODEL_MAX_LEN: usize = 24;
 /// Voters (one per owner) stored and considered per side of one claim, in cast order.
@@ -397,7 +403,7 @@ pub fn min_distance_m(a: &str, b: &str) -> Option<u64> {
     None
 }
 
-// ── strikes (machinery; no rule writes one while AUTO_STRIKES is false) ────────────
+// ── strikes ──────────────────────────────────────────────────────────────────────
 
 /// Record a strike with its evidence. Returns its id.
 pub fn strike(chain: &Chain, seat: &str, kinds: &[&str], evidence: Value, epoch: u64) -> String {
@@ -552,7 +558,7 @@ pub fn begin(chain: &Chain, sensor_id: &str, seat: &str, cell: &str, window: u64
     if !kinds.is_empty() {
         ev.insert("kinds".into(), json!(kinds));
         ev.insert("report".into(), json!({ "sensor_id": sensor_id, "cell": cell, "window": window, "epoch": epoch }));
-        if AUTO_STRIKES { strike(chain, seat, &kinds, Value::Object(ev), epoch); }
+        if kinds.iter().any(|k| STRIKE_KINDS.contains(k)) { strike(chain, seat, &kinds, Value::Object(ev), epoch); }
         else { flag(chain, seat, "misconduct", Value::Object(ev), epoch); }
         return Begin::Withheld;
     }
@@ -571,39 +577,59 @@ pub fn coverage_credit(chain: &Chain, owner: &str) { bump(chain, &format!("v2cov
 
 // ── calibration ──────────────────────────────────────────────────────────────────
 
-/// Calibrated "the same value within `band`". Offset 0 everywhere: learned offsets apply
-/// only once reference anchors exist (reference stations / HONE Max, a later order).
-pub fn same(_chain: &Chain, _m: &str, v: i64, _vm: &str, ev: i64, _em: &str, band: i64) -> bool {
-    v.abs_diff(ev) <= band.unsigned_abs()
-}
+fn pair_key(m: &str, a: &str, b: &str) -> String { format!("v2calpair:{m}:{a}|{b}") }
 
 /// Record one disagreement between two independent witnesses (different owners, both with
-/// trust > 0: the caller checks) on different self-declared models, per (metric, model):
-/// count and sum of the difference in milli-units (each within CAL_MAX_BANDS bands), at most
-/// CAL_MAX_PER_DAY per model a day, for at most CAL_MAX_PAIRS pairs (existing pairs keep
-/// updating). One key per pair. Statistics only, never applied.
+/// trust > 0: the caller checks) on different self-declared models. Stored per (metric, model
+/// pair) as the signed difference `vm - em` in milli-units, lower-named model first; at most
+/// CAL_MAX_PER_DAY a pair a day, at most CAL_MAX_PAIRS pairs (existing pairs keep updating).
+/// Only differences within CAL_MAX_BANDS bands are kept, so a far-off pair never shifts an offset.
 #[allow(clippy::too_many_arguments)]
 pub fn record_disagreement(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64, epoch: u64) {
     if vm.is_empty() || em.is_empty() || vm == em { return; }
     let lim = CAL_MAX_BANDS * band.clamp(1, 1_000_000) * 1000;
     let r = v.saturating_sub(ev).saturating_mul(1000);
     if r.unsigned_abs() > lim.unsigned_abs() { return; }
-    let day = epoch / DAY_EPOCHS;
-    let key = |model: &str| format!("v2calstat:{m}:{model}");
-    let (sv, se) = (get_json(chain, &key(vm)), get_json(chain, &key(em)));
-    let new = sv.is_none() as u64 + se.is_none() as u64;
+    let (lo, hi, d) = if vm < em { (vm, em, r) } else { (em, vm, r.saturating_neg()) };
+    let key = pair_key(m, lo, hi);
+    let st = get_json(chain, &key);
     let pairs = read_u64(chain, "v2calpairs");
-    if pairs + new > CAL_MAX_PAIRS { return; }
-    let today = |st: &Option<Value>| st.as_ref().filter(|x| x["day"].as_u64() == Some(day)).and_then(|x| x["day_n"].as_u64()).unwrap_or(0);
-    if today(&sv) >= CAL_MAX_PER_DAY || today(&se) >= CAL_MAX_PER_DAY { return; }
-    if new > 0 { put(chain, "v2calpairs", pairs + new); }
-    for (model, st, d) in [(vm, &sv, r), (em, &se, -r)] {
-        let n = st.as_ref().and_then(|x| x["n"].as_u64()).unwrap_or(0);
-        let sum = st.as_ref().and_then(|x| x["sum_milli"].as_i64()).unwrap_or(0);
-        set_json(chain, &key(model), &json!({ "n": n + 1, "sum_milli": sum.saturating_add(d), "day": day, "day_n": today(st) + 1 }));
-    }
+    if st.is_none() && pairs >= CAL_MAX_PAIRS { return; }
+    let day = epoch / DAY_EPOCHS;
+    let today = st.as_ref().filter(|x| x["day"].as_u64() == Some(day)).and_then(|x| x["day_n"].as_u64()).unwrap_or(0);
+    if today >= CAL_MAX_PER_DAY { return; }
+    if st.is_none() { put(chain, "v2calpairs", pairs + 1); }
+    let n = st.as_ref().and_then(|x| x["n"].as_u64()).unwrap_or(0);
+    let sum = st.as_ref().and_then(|x| x["sum_milli"].as_i64()).unwrap_or(0);
+    set_json(chain, &key, &json!({ "n": n + 1, "sum_milli": sum.saturating_add(d), "day": day, "day_n": today + 1 }));
 }
-pub fn cal_stats(chain: &Chain, m: &str, model: &str) -> Option<Value> { get_json(chain, &format!("v2calstat:{m}:{model}")) }
+
+/// The signed record of a model pair (either order): n, sum_milli of (lower - higher).
+pub fn cal_pair(chain: &Chain, m: &str, a: &str, b: &str) -> Option<Value> {
+    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    get_json(chain, &pair_key(m, lo, hi))
+}
+
+/// The learned offset of model `a` relative to model `b`, in value units: the mean recorded
+/// difference, once CAL_MIN_SAMPLES are on record. Integer arithmetic (truncated toward zero).
+pub fn cal_offset(chain: &Chain, m: &str, a: &str, b: &str) -> i64 {
+    let Some(st) = cal_pair(chain, m, a, b) else { return 0 };
+    let n = st["n"].as_u64().unwrap_or(0);
+    if n < CAL_MIN_SAMPLES { return 0; }
+    let mean_milli = st["sum_milli"].as_i64().unwrap_or(0) / n as i64;
+    let off = mean_milli / 1000;
+    // Stored lower-first: the offset of the higher-named model is the opposite sign.
+    if a <= b { off } else { -off }
+}
+
+/// Calibrated "the same value within `band`": `v` from model `vm` against `ev` from `em`, after
+/// the learned offset of `vm` relative to `em`, clamped to CAL_MAX_BANDS bands so that no
+/// steered record can move a comparison further than that.
+pub fn same(chain: &Chain, m: &str, v: i64, vm: &str, ev: i64, em: &str, band: i64) -> bool {
+    let b = band.max(0);
+    let off = if vm == em { 0 } else { cal_offset(chain, m, vm, em).clamp(-CAL_MAX_BANDS * b, CAL_MAX_BANDS * b) };
+    v.saturating_sub(ev).saturating_sub(off).unsigned_abs() <= b.unsigned_abs()
+}
 
 // ── verdict ──────────────────────────────────────────────────────────────────────
 
@@ -746,7 +772,7 @@ pub fn view(chain: &Chain, owner: &str, epoch: u64) -> Value {
         .filter_map(|(k, _)| get_json(chain, &format!("v2strike:{}", &k[pre.len()..]))).collect();
     let seats: BTreeSet<&str> = strikes.iter().filter_map(|s| s["seat"].as_str()).collect();
     let blocked: Vec<&str> = seats.into_iter().filter(|s| blocked(chain, s, epoch)).collect();
-    json!({ "from_epoch": v2_epoch(), "active": active(epoch), "auto_strikes": AUTO_STRIKES, "strikes": strikes,
+    json!({ "from_epoch": v2_epoch(), "active": active(epoch), "strike_kinds": STRIKE_KINDS, "strikes": strikes,
         "blocked_seats": blocked, "flags": flags_of(chain, owner), "coverage_credit": read_u64(chain, &format!("v2cov:{owner}")),
         "reset": get_json(chain, &format!("utrust_reset_v2:{owner}")),
         "strikes_to_block": STRIKES_TO_BLOCK, "strike_window_epochs": STRIKE_WINDOW_EPOCHS })

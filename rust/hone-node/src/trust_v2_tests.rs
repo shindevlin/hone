@@ -60,10 +60,10 @@ fn rep(o: &str, w: u64, fp: &[&str]) -> Rep {
 
 /// The full pre-v2 state comparison against e578fe02 is `trust_golden.rs`.
 #[test]
-fn the_gate_is_a_placeholder_and_strikes_are_off() {
+fn the_gate_is_a_placeholder_and_strike_kinds_are_fixed() {
     assert!(!active(V2 - 1) && active(V2));
     assert_eq!(TRUST_V2_FROM_EPOCH, u64::MAX, "the real constant is a placeholder");
-    assert!(!AUTO_STRIKES, "no automatic strikes until summaries carry a signed sequence");
+    assert_eq!(STRIKE_KINDS, &["copy", "impossible_travel"], "only provable kinds strike");
     assert!(u::scored_metric_at("dev.model:pixel7", V2 - 1) && !u::scored_metric_at("dev.model:pixel7", V2));
 }
 
@@ -501,11 +501,10 @@ fn calibration_statistics_are_bounded() {
     assert_eq!(model_of(&m(&[("dev.model:abcdefghijklmnopqrstuvwxyz", 1)])), "", "too long");
     for i in 0..400u64 { record_disagreement(&c, PM, 55, &format!("m{i}"), 50, "base", 10, V2 + i * 2_880); }
     assert_eq!(u::read_u64(&c, "v2calpairs"), CAL_MAX_PAIRS);
-    assert_eq!(c.store.state_scan_prefix("v2calstat:").len() as u64, CAL_MAX_PAIRS);
-    assert!(c.store.state_scan_prefix("v2calday").is_empty(), "no per-day keys");
-    let before = cal_stats(&c, PM, "m0").unwrap()["n"].as_u64().unwrap();
+    assert_eq!(c.store.state_scan_prefix("v2calpair:").len() as u64, CAL_MAX_PAIRS);
+    let before = cal_pair(&c, PM, "m0", "base").unwrap()["n"].as_u64().unwrap();
     record_disagreement(&c, PM, 55, "m0", 50, "base", 10, V2 + 401 * 2_880);
-    assert_eq!(cal_stats(&c, PM, "m0").unwrap()["n"].as_u64(), Some(before + 1), "existing pairs keep updating");
+    assert_eq!(cal_pair(&c, PM, "m0", "base").unwrap()["n"].as_u64(), Some(before + 1), "existing pairs keep updating");
 }
 
 #[test]
@@ -555,11 +554,13 @@ fn a_copied_report_is_flagged_when_its_order_is_certain() {
     let (v, _) = score(&c, "b", &st("bob", 1), &cells[1], w, &rich(), V2 + 5);
     assert_ne!(verdict(&v, PM), Verdict::Withheld);
     assert_eq!(flag_kinds(&c, "bob"), ["copy_unordered"]);
-    // A replay well after the original: flagged and withheld, never a strike.
+    // A replay well after the original: withheld, and a strike on the copier's seat with its evidence.
     let (v, p) = score(&c, "c", &st("carl", 1), &cells[2], w + 10, &rich(), V2 + 40);
     assert_eq!((verdict(&v, PM), p), (Verdict::Withheld, 0));
-    assert_eq!(flags_of(&c, "carl")[0]["evidence"]["copy"]["original_seat"], st("ann", 1));
-    assert_eq!(nstrikes(&c, &st("carl", 1)), 0);
+    assert_eq!(strikes_of(&c, &st("carl", 1))[0]["kinds"], serde_json::json!(["copy"]));
+    assert_eq!(strikes_of(&c, &st("carl", 1))[0]["evidence"]["copy"]["original_seat"], st("ann", 1));
+    assert_eq!(nstrikes(&c, &st("carl", 1)), 1);
+    assert!(flags_of(&c, "carl").is_empty(), "a strike, not a flag");
     // The owner's own second device, and an ordinary sparse report, are never copies.
     score(&c, "a2", &st("ann", 2), &cells[3], w + 20, &rich(), V2 + 80);
     score(&c, "d", &st("dan", 1), &cells[3], w + 30, &m(&[(PM, 7), ("lora.count", 3)]), V2 + 90);
@@ -567,10 +568,11 @@ fn a_copied_report_is_flagged_when_its_order_is_certain() {
     assert!(flags_of(&c, "ann").is_empty() && flags_of(&c, "eve").is_empty());
 }
 
-/// B3: Android sentinels and one bad location fix must never strike, and a bad fix costs
-/// exactly one report.
+/// B3: Android sentinels are record-only (the shipped app still sends them, so they never
+/// strike). A bad location fix costs exactly one report and one strike (a move no sensor
+/// makes), and the phone recovers at once.
 #[test]
-fn impossible_values_and_travel_are_record_only_and_recover() {
+fn impossible_values_are_record_only_and_a_bad_fix_costs_one_strike() {
     let (c, _d) = chain();
     let w = win(V2);
     for (i, bad) in [("wifi.rssi_p50", 127i64), ("ble.count", -1), ("wifi.rssi_max", i32::MAX as i64)].iter().enumerate() {
@@ -587,9 +589,11 @@ fn impossible_values_and_travel_are_record_only_and_recover() {
     for k in 1..6u64 { out.push(score(&c, "b", &s, C, w + k, &m(&[(PM, 50 << k)]), V2 + k)); }
     assert_eq!(verdict(&out[0].0, PM), Verdict::Withheld, "the first true report after the bad fix");
     assert!(out[1..].iter().all(|(v, p)| verdict(v, PM) == Verdict::Novel && *p == NOVEL_POINTS), "recovered at once: {out:?}");
-    assert_eq!(flag_kinds(&c, "bob"), ["impossible_travel"]);
-    assert!(flags_of(&c, "bob")[0]["evidence"]["speed"]["min_distance_m"].as_u64().unwrap() > 300_000);
-    assert_eq!(nstrikes(&c, &s), 0);
+    assert!(flag_kinds(&c, "bob").is_empty(), "travel is a strike, not a flag");
+    assert_eq!(strikes_of(&c, &s)[0]["kinds"], serde_json::json!(["impossible_travel"]));
+    assert!(strikes_of(&c, &s)[0]["evidence"]["speed"]["min_distance_m"].as_u64().unwrap() > 300_000);
+    assert_eq!(nstrikes(&c, &s), 1, "one bad fix, one strike; not blocked");
+    assert!(!blocked(&c, &s, V2 + 6));
     // Ordinary movement is fine.
     let t = st("carl", 1);
     score(&c, "c", &t, C, w, &m(&[(PM, 50)]), V2);
@@ -620,7 +624,7 @@ fn distance_bound_is_never_above_the_real_distance() {
     assert!(min_distance_m(C, &sydney()).is_some());
 }
 
-/// The strike machinery, driven directly (no rule writes strikes while AUTO_STRIKES is off).
+/// The strike machinery, driven directly (the copy and travel rules write through the same path).
 #[test]
 fn three_strikes_in_thirty_days_block_one_seat_then_expire_and_appeal() {
     let (c, _d) = chain();
@@ -680,9 +684,10 @@ fn sybils_outvoting_honest_contradictors_never_strike_them() {
     }
 }
 
-/// Revision 3, item 2: disagreements are recorded per (metric, model), never applied.
+/// Order section 5: two phone models with a fixed offset (moto reads 15 above pixel, band 10)
+/// disagree until CAL_MIN_SAMPLES disagreements are learned, then agree.
 #[test]
-fn calibration_is_recorded_never_applied() {
+fn two_models_with_a_fixed_offset_stop_disagreeing_after_learning() {
     let (c, _d) = chain();
     u::release_due(&c, V2);
     u::add_trust(&c, "ann", 1);
@@ -696,10 +701,28 @@ fn calibration_is_recorded_never_applied() {
         let (v, _) = score(&c, "a", "ann", cell, w + 1, &m(&[(PM, 65), ("dev.model:moto", 1)]), e);
         seen.push(verdict(&v, PM));
     }
-    assert!(seen.iter().all(|v| *v == Verdict::Contradict), "no offset is applied: {seen:?}");
-    let st = cal_stats(&c, PM, "moto").unwrap();
-    assert!(st["n"].as_u64().unwrap() >= 8 && st["sum_milli"].as_i64().unwrap() == 15_000 * st["n"].as_i64().unwrap());
-    assert!(c.store.state_scan_prefix("v2cal:").is_empty(), "no offsets exist");
+    let n = CAL_MIN_SAMPLES as usize;
+    assert!(seen[..n].iter().all(|v| *v == Verdict::Contradict), "before learning: {seen:?}");
+    assert!(seen[n..].iter().all(|v| *v == Verdict::Verify), "after learning: {seen:?}");
+    assert_eq!(cal_offset(&c, PM, "moto", "pixel"), 15);
+    assert_eq!(cal_offset(&c, PM, "pixel", "moto"), -15, "the other way round");
+    // Eight on the first day (the daily cap), four on the next: the twelve cells cross a day.
+    assert_eq!(cal_pair(&c, PM, "moto", "pixel").unwrap()["n"].as_u64(), Some(12));
+}
+
+/// A learned offset never moves a comparison by more than CAL_MAX_BANDS bands of the band in
+/// force, and a model pair with fewer than CAL_MIN_SAMPLES records has no offset at all.
+#[test]
+fn learned_offsets_are_clamped_to_a_few_bands() {
+    let (c, _d) = chain();
+    assert!(!same(&c, PM, 65, "a", 50, "b", 10), "no record: 15 apart is a contradiction");
+    for k in 0..CAL_MIN_SAMPLES - 1 { record_disagreement(&c, PM, 75, "a", 50, "b", 10, V2 + k * 2_880); }
+    assert_eq!(cal_offset(&c, PM, "a", "b"), 0, "one sample short");
+    record_disagreement(&c, PM, 75, "a", 50, "b", 10, V2 + 7 * 2_880);
+    assert_eq!(cal_offset(&c, PM, "a", "b"), 25, "learned");
+    assert!(same(&c, PM, 75, "a", 50, "b", 10), "25 apart with the learned 25 offset, band 10");
+    assert!(!same(&c, PM, 75, "a", 50, "b", 5), "band 5: offset clamped to 15, so 10 apart is a contradiction");
+    assert!(same(&c, PM, 65, "a", 50, "b", 5), "band 5, clamped offset 15: 65 agrees");
 }
 
 /// Owners with no trust are not even recorded, and recording is capped per model per day.
@@ -711,14 +734,14 @@ fn calibration_statistics_are_capped() {
         score(&c, &format!("b{k}"), &format!("sy{k}"), cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
         score(&c, &format!("a{k}"), &format!("sz{k}"), cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
     }
-    assert!(cal_stats(&c, PM, "moto").is_none(), "trust 0 on both sides: nothing recorded");
+    assert!(cal_pair(&c, PM, "moto", "pixel").is_none(), "trust 0 on both sides: nothing recorded");
     for o in ["p", "q"] { u::add_trust(&c, o, 5); }
     for (k, cell) in spread(40)[20..].iter().enumerate() {
         let w = win(V2);
         score(&c, &format!("pb{k}"), "p", cell, w, &m(&[(PM, 50), ("dev.model:pixel", 1)]), V2);
         score(&c, &format!("qa{k}"), "q", cell, w + 1, &m(&[(PM, 70), ("dev.model:moto", 1)]), V2);
     }
-    assert_eq!(cal_stats(&c, PM, "moto").unwrap()["n"].as_u64(), Some(CAL_MAX_PER_DAY), "capped per day");
+    assert_eq!(cal_pair(&c, PM, "moto", "pixel").unwrap()["n"].as_u64(), Some(CAL_MAX_PER_DAY), "capped per day");
 }
 
 #[test]
