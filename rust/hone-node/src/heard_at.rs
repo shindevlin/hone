@@ -109,6 +109,10 @@ pub fn check(chain: &Chain, stamp: &Value, sensor_id: &str, batch_hash: &str, se
         "delayed": observed.is_some_and(|o| posted.saturating_sub(o) > DELAY_MS),
         "device": p["device"], "no_fix": no_fix, "last_fix_age_s": p["last_fix_age_s"],
         "fix_enc": p["fix_enc"], "fix_key_id": p["fix_key_id"], "reveal_after": p["reveal_after"],
+        // Clocks (Josh 2026-12-05): the device's own time, when the relayer received it, the device's
+        // clock offset/drift as the relayer measures it, and the relayer's own time source.
+        "device_time": p["device_time"], "received_at": p["received_at"],
+        "clock": p["clock"], "phone_time": p["phone_time"],
     }))
 }
 

@@ -73,6 +73,18 @@
       : escHtml(fmtDate(observed));
   }
 
+  function fmtOffset(ms) {
+    const a = Math.abs(ms), sign = ms < 0 ? "−" : "+";
+    return a < 1000 ? `${sign}${a} ms` : a < 120000 ? `${sign}${fmt(a / 1000, 1)} s` : `${sign}${fmtSpan(a)}`;
+  }
+  // How far the device's own clock is from the relaying phone's (time zone split off for Flipper local RTCs).
+  function clockLabel(h) {
+    const c = h.clock;
+    if (!c) return h.device_time != null && h.received_at ? `${fmtOffset(h.device_time - h.received_at)} (one reading)` : null;
+    return `${fmtOffset(c.error_ms ?? c.offset_ms)}${c.tz_min != null ? ` (local time, UTC${c.tz_min < 0 ? "−" : "+"}${Math.abs(c.tz_min / 60)})` : ""}` +
+      `${c.drift_ms_day != null ? `, drifts ${fmtOffset(c.drift_ms_day)}/day` : ""} · ${fmtInt(c.samples)} samples`;
+  }
+
   // Where the last relaying device heard it. The exact spot is public only once its key is
   // revealed (24 h after it was taken, never inside the owner's home zone); until then the
   // coarse cell is all anyone can read.
@@ -95,6 +107,9 @@
           ["Relayed by", h.gw ? escHtml(h.gw) : null],
           ["Area", h.cell ? `<span class="mono">${escHtml(h.cell)}</span>` : null],
           ["Exact spot", place],
+          ["Device clock", clockLabel(h)],
+          ["Phone clock", h.phone_time ? `${escHtml(h.phone_time.src || "")}${h.phone_time.gnss_offset_ms != null
+            ? `, ${fmtOffset(h.phone_time.gnss_offset_ms)} vs GPS` : ""}` : null],
         ])}
       </div>`;
   }
