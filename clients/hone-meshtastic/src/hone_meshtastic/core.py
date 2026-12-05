@@ -11,8 +11,10 @@ released by `enroll`, so nothing recorded before the owner signs is lost.
 Every reading carries (Josh 2026-12-05) `observed_at` (ms, when it was taken: the reader's `t`),
 the relaying `device` {id, model, transport} and a GPS fix at that time: the newest gpsd fix or a
 fixed station position (CoreConfig.fixed_fix), else `no_fix: true` with the last fix's age.
-`record` refuses a reading it cannot say this for. Batches stay on this host (only the hash goes
-on chain), so the exact fix is kept in clear here.
+`record` refuses a reading it cannot say this for. The fix added here is blurred to 0.01 degrees
+(about 1 km): a node with HONE_SENSOR_BATCH_DIR serves these batches publicly, and a fixed recorder
+sits in its owner's home zone, which stays blurred for good.
+ponytail: always blurred; a roaming recorder would need the phone's encrypted fix + 24 h reveal.
 """
 
 from __future__ import annotations
@@ -32,6 +34,10 @@ log = logging.getLogger("hone-meshtastic")
 
 COMMIT_SENSOR_TYPE = "sampled"
 FIX_FRESH_S = 600  # an older fix is reported as no_fix with its age
+
+
+def blur(lat: float, lon: float) -> Tuple[float, float]:
+    return round(float(lat), 2), round(float(lon), 2)
 
 
 class MissingObservation(ValueError):
@@ -150,11 +156,14 @@ class Core:
         r["device"] = dict(dev)
         if self.cfg.fixed_fix:
             lat, lon, acc = self.cfg.fixed_fix
-            r["fix"] = {"lat": lat, "lon": lon, "acc_m": acc, "src": "fixed"}
+            blat, blon = blur(lat, lon)
+            r["fix"] = {"lat": blat, "lon": blon, "blurred_deg": 0.01, "acc_m": acc, "src": "fixed"}
             return r
         f = self.last_fix
         if f and abs(t - f["t"]) <= FIX_FRESH_S:
-            r["fix"] = {k: f[k] for k in ("lat", "lon", "acc_m", "src")} | {"age_s": int(abs(t - f["t"]))}
+            blat, blon = blur(f["lat"], f["lon"])
+            r["fix"] = {"lat": blat, "lon": blon, "blurred_deg": 0.01, "acc_m": f["acc_m"], "src": f["src"],
+                        "age_s": int(abs(t - f["t"]))}
         else:
             r["no_fix"] = True
             r["last_fix_age_s"] = int(t - f["t"]) if f else None

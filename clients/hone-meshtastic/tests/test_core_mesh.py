@@ -233,21 +233,22 @@ def test_reading_carries_observed_at_device_and_no_fix(env):
 def test_gpsd_fix_is_attached_then_ages_out(env):
     env.core.declare("josh/gps", "gps", "gps")
     env.core.declare("josh/sdr", "sdr", "sdr")
-    env.core.record("josh/gps", {"k": "tpv", "mode": 3, "lat": 1.5, "lon": 2.5, "epx": 4, "epy": 6, "t": NOW})
+    env.core.record("josh/gps", {"k": "tpv", "mode": 3, "lat": 1.23456, "lon": 2.34567, "epx": 4, "epy": 6, "t": NOW})
     env.core.record("josh/sdr", {"t": NOW + 60})
     env.core.record("josh/sdr", {"t": NOW + 3600})
     fresh, old = env.core.sensors["josh/sdr"].readings
-    assert fresh["fix"] == {"lat": 1.5, "lon": 2.5, "acc_m": 6.0, "src": "gpsd", "age_s": 60}
+    assert fresh["fix"] == {"lat": 1.23, "lon": 2.35, "blurred_deg": 0.01, "acc_m": 6.0, "src": "gpsd", "age_s": 60}
     assert old["no_fix"] is True and old["last_fix_age_s"] == 3600
 
 
 def test_fixed_station_and_quiet_readings(env):
-    env.core.cfg.fixed_fix = (10.0, 20.0, 50.0)
+    env.core.cfg.fixed_fix = (10.123456, 20.987654, 50.0)
     env.core.declare("josh/q", "gps", "gps", always=True)
     env.core.flush()
     batch = json.loads((env.dir / "batches" / f"{env.held[0]['batch_hash']}.json").read_text())
     q = batch["readings"][0]
     assert q["quiet"] and q["observed_at"] == NOW * 1000 and q["fix"]["src"] == "fixed"
+    assert (q["fix"]["lat"], q["fix"]["lon"]) == (10.12, 20.99)  # never the exact spot
 
 
 def test_refuses_reading_without_time_or_device(env):
