@@ -284,6 +284,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/bird/:bird_id", get(|State(s): State<AppState>, axum::extract::Path(x): axum::extract::Path<String>| async move { Json(crate::bird_cards::bird_view(&s.chain, &x)) }))
         .route("/api/sensor/:id", get(get_sensor))
         .route("/api/sensor/heard/:entry", get(get_heard_at))
+        .route("/api/sensor/heard/reveal", post(post_heard_reveal))
         .route("/api/sensors/:sensor_id/consensus/:epoch", get(get_sensor_consensus))
         .route("/api/sensors/:sensor_id/strikes", get(get_sensor_strikes))
         .route("/api/gateway/heartbeat", post(post_gateway_heartbeat))
@@ -4635,6 +4636,11 @@ async fn post_sensor_commit(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(body): Json<SensorCommitBody>,
 ) -> (StatusCode, Json<serde_json::Value>) {
+    if crate::heard_at::gate_on() {
+        if let Err(why) = crate::heard_at::observed_ok(body.heard_at.as_ref()) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "accepted": false, "error": format!("reading refused: {why}") })));
+        }
+    }
     let epoch = s.chain.current_epoch();
 
     // ── Phase 1: Extract submitter /24 network prefix ─────────────────────────
@@ -11963,6 +11969,15 @@ mod partition_tests {
         let store = crate::store::Store::open(dir.path()).expect("store open");
         let chain = Chain::new(store, format!("node-{}", label), "hone-testnet".to_string());
         (chain, dir)
+    }
+}
+
+/// POST /api/sensor/heard/reveal {key_id, key}: publish a reading's fix key once its reveal_after has
+/// passed (heard_at.rs). 404 unknown, 425 too early, 403 home zone (never), 400 wrong key.
+async fn post_heard_reveal(State(s): State<AppState>, Json(b): Json<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
+    match crate::heard_at::reveal(&s.chain, b["key_id"].as_str().unwrap_or(""), b["key"].as_str().unwrap_or("")) {
+        Ok(fix) => (StatusCode::OK, Json(serde_json::json!({ "ok": true, "fix": fix }))),
+        Err((code, why)) => (StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST), Json(serde_json::json!({ "ok": false, "error": why }))),
     }
 }
 

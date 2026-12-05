@@ -63,6 +63,42 @@
     return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
   }
 
+  // Readings posted more than 5 minutes after they were taken are marked, so a backlog never looks live.
+  const DELAY_MS = 5 * 60 * 1000;
+  function hhmm(ms) { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  function takenLabel(observed, posted) {
+    if (!observed) return "—";
+    return posted && posted - observed > DELAY_MS
+      ? `${escHtml(fmtDate(observed))} <span class="dev-bad">delayed (heard ${hhmm(observed)})</span>`
+      : escHtml(fmtDate(observed));
+  }
+
+  // Where the last relaying device heard it. The exact spot is public only once its key is
+  // revealed (24 h after it was taken, never inside the owner's home zone); until then the
+  // coarse cell is all anyone can read.
+  function heardCard(h) {
+    if (!h) return "";
+    const dev = h.device || {};
+    let place;
+    if (h.fix) place = `${fmt(h.fix.lat, 5)}, ${fmt(h.fix.lon, 5)} (revealed)`;
+    else if (h.no_fix) place = `no GPS fix${h.last_fix_age_s != null ? ` (last fix ${fmtSpan(h.last_fix_age_s * 1000)} earlier)` : ""}`;
+    else if (h.fix_enc && h.reveal_after == null) place = "home zone: exact spot never shown";
+    else if (h.fix_enc) place = `exact spot shown after ${escHtml(fmtDate(h.reveal_after))}`;
+    else place = "area only";
+    return `
+      <div class="card">
+        <div class="card-title">Last heard</div>
+        ${kv([
+          ["Taken", takenLabel(h.observed_at, h.posted_at)],
+          ["Posted", h.posted_at ? escHtml(fmtDate(h.posted_at)) : null],
+          ["Through", dev.id ? `${escHtml(dev.model || "")} <span class="mono">${escHtml(dev.id)}</span> over ${escHtml(dev.transport || "")}` : null],
+          ["Relayed by", h.gw ? escHtml(h.gw) : null],
+          ["Area", h.cell ? `<span class="mono">${escHtml(h.cell)}</span>` : null],
+          ["Exact spot", place],
+        ])}
+      </div>`;
+  }
+
   async function sha256Hex(buf) {
     if (!(window.crypto && crypto.subtle)) return null;
     const d = await crypto.subtle.digest("SHA-256", buf);
@@ -227,6 +263,7 @@
     const k = kindOf(s);
     const { owner, name } = nameOf(id);
     const commits = (d && d.commits) || [];
+    state.meta = d;
     const live = d ? liveness(commits, d) : { cls: "dev-off", text: "Timeline needs a newer node" };
     const span = RANGES[state.range];
     const inRange = d ? commits.filter(c => commitTime(c, d) >= Date.now() - span) : [];
@@ -254,6 +291,7 @@
         <div class="stat-card"><div class="stat-label">Owner</div>
           <div class="stat-value dev-small"><a class="link" onclick="navigate('#account/${escHtml(owner || s.owner || "")}')">${escHtml(owner || s.owner || "—")}</a></div></div>
       </div>
+      ${heardCard(reg && reg.last_heard)}
 
       <div class="card">
         <div class="dev-card-title">
@@ -359,9 +397,15 @@
         : "";
     } catch (_) { view = ""; }
     const quietOnly = readings.length && readings.every(r => r.quiet);
+    const obs = readings.map(r => r.observed_at).filter(Boolean);
+    const posted = commit && state.meta ? commitTime(commit, state.meta) : null;
+    const lo = Math.min(...obs), hi = Math.max(...obs);
+    const taken = obs.length ? `<div class="dev-note">Taken ${lo === hi ? takenLabel(hi, posted)
+      : `${escHtml(fmtDate(lo))} to ${takenLabel(hi, posted)}`}</div>` : "";
     setHTML("dev-batch", `
       <div class="dev-batch-head"><span>${fmtInt(readings.length)} reading${readings.length === 1 ? "" : "s"} in batch
         <span class="mono">${escHtml(truncHash(hash, 8))}</span></span>${check}</div>
+      ${taken}
       ${quietOnly ? `<div class="dev-note">Quiet interval: the device was up and saw nothing new. Recorded anyway.</div>` : view}
       <details class="dev-raw"><summary>Raw batch</summary>
         <pre>${escHtml(JSON.stringify(b.body, null, 2).slice(0, 200000))}</pre></details>`);
