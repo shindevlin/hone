@@ -160,7 +160,8 @@ object CommitQueue {
 
     /** Stores [batch], signs its hash with the sensor's device key and queues (or holds) the commit. */
     fun commitBatch(ctx: Context, sensorId: String, owner: String, batch: JSONObject, count: Long,
-                    type: String = "sampled", value: Double? = null): String? {
+                    type: String = "sampled", value: Double? = null, transport: String = "internal",
+                    observedAtMs: Long = System.currentTimeMillis()): String? {
         if (Build.VERSION.SDK_INT < 33) return null
         val bytes = batch.toString().toByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -168,7 +169,10 @@ object CommitQueue {
         val id = AndroidSensorKeyStore().getOrCreate(sensorId)
         val rb = SensorReadingBatch(sensorId, owner, hash, count.coerceAtLeast(1), type, value)
         val sig = id.signer.sign(SensorWire.sensorDataCommit("hone", rb).toByteArray()).joinToString("") { "%02x".format(it) }
-        val body = SensorWire.commitBody(rb, sig)
+        // when, by which device and where (signed by this phone, exact fix encrypted): never left out
+        val body = JSONObject(SensorWire.commitBody(rb, sig)).apply {
+            HeardAt.stamp(ctx, sensorId, hash, null, null, transport, observedAtMs)?.let { put("heard_at", it) }
+        }.toString()
         if (deviceKeyOnChain(sensorId, id.publicKeyHex) == true) add(ctx, "/api/sensor/commit", body)
         else synchronized(this) { heldFile(ctx).appendText(item("/api/sensor/commit", body) + "\n") }
         return hash

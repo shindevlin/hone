@@ -186,6 +186,7 @@ class NodeService : Service() {
         runCatching { network.hone.app.data.HoneAnnounceScanner.start(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "scan", it) }
         runCatching { network.hone.app.data.MeshRadio.ensure(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "radio", it) }
         runCatching { network.hone.app.telemetry.AppHealth.maybeCommit(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "health", it) }
+        runCatching { network.hone.app.data.FixKeys.revealDue(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "reveal", it) }
         runCatching { network.hone.app.data.CommitQueue.drain(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "queue", it) }
     }
 

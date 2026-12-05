@@ -317,7 +317,13 @@ object MeshRadio {
     }
 
     private fun record(r: JSONObject) {
-        r.put("t", System.currentTimeMillis() / 1000)
+        val now = System.currentTimeMillis()
+        r.put("t", now / 1000)
+        // when, which device (the radio, relayed by this phone over BLE) and where: mandatory on every reading
+        appCtx?.let { c ->
+            val dev = Observation.Device(status.node ?: savedAddress(c) ?: "radio", "meshtastic", "lora+ble")
+            for ((k, v) in HeardAt.plain(c, dev, now)) r.put(k, JSONObject.wrap(v))
+        }
         synchronized(buffer) {
             buffer.add(r)
             if (buffer.size > MAX_BUFFER) buffer.removeAt(0)   // only if batches cannot be made for hours (no account)
@@ -332,7 +338,12 @@ object MeshRadio {
         val node = savedNode(ctx) ?: return                                             // never connected yet: nothing to name
         val sid = sensorId(owner, node)
         val readings = synchronized(buffer) { ArrayList(buffer).also { buffer.clear() } }
-        if (readings.isEmpty()) readings.add(JSONObject().put("t", System.currentTimeMillis() / 1000).put("quiet", true).put("link", status.link))
+        if (readings.isEmpty()) {
+            val now = System.currentTimeMillis()
+            val q = JSONObject().put("t", now / 1000).put("quiet", true).put("link", status.link)
+            for ((k, v) in HeardAt.plain(ctx, Observation.Device(node, "meshtastic", "lora+ble"), now)) q.put(k, JSONObject.wrap(v))
+            readings.add(q)
+        }
         if (prefs(ctx).getBoolean("enroll_ok", false) && !prefs(ctx).getBoolean("enrolled", false)) {
             // The owner picked this radio in Devices: register its sensor with the posting key on this phone.
             val pk = CommitQueue.devicePubkey(sid)
@@ -341,7 +352,8 @@ object MeshRadio {
         }
         val batch = JSONObject().put("v", 1).put("sensor_id", sid).put("owner", owner).put("kind", "heard")
             .put("via", "phone").put("radio", status.node ?: node).put("readings", JSONArray(readings))
-        CommitQueue.commitBatch(ctx, sid, owner, batch, readings.size.toLong())
+        CommitQueue.commitBatch(ctx, sid, owner, batch, readings.size.toLong(), transport = "lora+ble",
+            observedAtMs = readings.minOf { it.optLong("observed_at", System.currentTimeMillis()) })
         set { it.copy(lastBatchMs = System.currentTimeMillis(), sensorId = sid) }
         Log.i(TAG, "$sid: batch of ${readings.size} queued")
     }

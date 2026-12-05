@@ -1,4 +1,4 @@
-﻿package network.hone.app.data
+package network.hone.app.data
 
 import android.content.Context
 import android.location.Location
@@ -21,26 +21,62 @@ object HeardAt {
     private const val AWAY_RES = 9
     private const val HOME_RES = 7
 
-    fun stamp(ctx: Context, sensorId: String, batchHash: String, seq: Long?, rssi: Int?): JSONObject? = runCatching {
-        val fix = SightingsEngine.lastFix() ?: return null
-        val age = SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos
-        if (age < 0 || age > MAX_FIX_AGE_NS) return null
-        val acc = if (fix.hasAccuracy()) fix.accuracy else return null
-        val finest = Cells.resFor(acc) ?: return null
-        val home = HomeState.home(ctx)
-        val atHome = home != null && FloatArray(1).also {
-            Location.distanceBetween(fix.latitude, fix.longitude, home.first, home.second, it)
-        }[0] <= home.third
-        val res = minOf(if (atHome) HOME_RES else AWAY_RES, finest)
-        val cell = Cells.cell(fix.latitude, fix.longitude, res) ?: return null
+    /** This phone as the relaying device. */
+    fun device(ctx: Context, transport: String) =
+        Observation.Device(Telemetry.deviceId(ctx), android.os.Build.MODEL ?: "android", transport)
+
+    /** The phone's fix now (fresh = under 10 min old), as an Observation.Fix with its public grid cell. */
+    private fun fixNow(ctx: Context): Pair<Observation.Fix?, Observation.Fix?> {
+        val loc = SightingsEngine.lastFix() ?: return null to null
+        val ageNs = SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos
+        val acc = if (loc.hasAccuracy()) loc.accuracy else 9999f
+        val res = minOf(if (atHome(ctx, loc)) HOME_RES else AWAY_RES, Cells.resFor(acc) ?: HOME_RES)
+        val f = Observation.Fix(loc.latitude, loc.longitude, acc, ageNs / 1_000_000_000L, "phone_gnss",
+            Cells.cell(loc.latitude, loc.longitude, res))
+        return if (ageNs in 0..MAX_FIX_AGE_NS && loc.hasAccuracy()) f to f else null to f
+    }
+
+    /** Inside the owner's private home zone (centre + radius from Home, default 1 km)? */
+    private fun atHome(ctx: Context, loc: Location): Boolean {
+        val home = HomeState.home(ctx) ?: return false
+        val r = if (home.third > 0f) home.third else Observation.DEFAULT_HOME_RADIUS_M
+        return FloatArray(1).also { Location.distanceBetween(loc.latitude, loc.longitude, home.first, home.second, it) }[0] <= r
+    }
+
+    /**
+     * Observation fields for a reading kept inside a batch on this phone (only the batch hash leaves it):
+     * the exact fix in the clear, or no_fix with the last fix. Throws Observation.Missing like [stamp].
+     */
+    fun plain(ctx: Context, device: Observation.Device, observedAtMs: Long = System.currentTimeMillis()): Map<String, Any?> {
+        if (observedAtMs <= 0) throw Observation.Missing("observed_at")
+        if (device.id.isBlank() || device.model.isBlank() || device.transport.isBlank()) throw Observation.Missing("relaying device")
+        val (fresh, last) = fixNow(ctx)
+        fun m(f: Observation.Fix) = mapOf("lat" to f.lat, "lon" to f.lon, "acc_m" to f.accM.toInt(), "fix_age_s" to f.ageS, "src" to f.src)
+        return linkedMapOf("observed_at" to observedAtMs,
+            "device" to mapOf("id" to device.id, "model" to device.model, "transport" to device.transport),
+            "relay" to mapOf("id" to Telemetry.deviceId(ctx), "model" to (android.os.Build.MODEL ?: "android")),
+        ) + (if (fresh != null) mapOf("fix" to m(fresh)) else mapOf("no_fix" to true, "last_fix" to last?.let { m(it) }))
+    }
+
+    /**
+     * The signed envelope for a relayed record: when it was heard (observed_at), by which device, and where
+     * (exact fix encrypted, grid cell public, or no_fix plus the last fix's age). Always made: a reading is
+     * never relayed without them. Null only when this phone has no account to sign with.
+     */
+    fun stamp(ctx: Context, sensorId: String, batchHash: String, seq: Long?, rssi: Int?,
+              transport: String = "ble", observedAtMs: Long = System.currentTimeMillis()): JSONObject? = runCatching {
         val gw = Telemetry.account(ctx) ?: return null
+        val (fresh, last) = fixNow(ctx)
+        val home = (fresh ?: last)?.let { f -> atHome(ctx, Location("").apply { latitude = f.lat; longitude = f.lon }) } ?: true
+        val (obs, secret) = Observation.build(observedAtMs, device(ctx, transport), fresh, last, home)
+        secret?.let { FixKeys.keep(ctx, it) }
         val payload = linkedMapOf<String, Any?>(
-            "v" to 1, "kind" to "heard_at", "sensor_id" to sensorId, "batch_hash" to batchHash, "seq" to seq,
-            "cell" to cell, "loc_src" to "phone", "t" to fix.time / 1000, "acc_m" to acc.toInt(), "rssi" to rssi,
-            "gw" to gw,
-        ).filterValues { it != null }
+            "v" to 2, "kind" to "heard_at", "sensor_id" to sensorId, "batch_hash" to batchHash, "seq" to seq,
+            "loc_src" to "phone", "t" to observedAtMs / 1000, "acc_m" to fresh?.accM?.toInt(), "rssi" to rssi, "gw" to gw,
+        )
+        payload.putAll(obs)
         val s = Telemetry.signer(ctx, gw)
-        JSONObject(Canonical.envelope(Canonical.encode(payload), s.keyType, s.seed))
+        JSONObject(Canonical.envelope(Canonical.encode(payload.filterValues { it != null }), s.keyType, s.seed))
     }.getOrNull()
 }
 

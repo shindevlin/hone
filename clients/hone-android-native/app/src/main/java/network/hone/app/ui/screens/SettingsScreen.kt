@@ -175,7 +175,9 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
         }
 
         if (advanced) Section("Submit to chain") {
-            Text("Each checked sensor commits signed readings every 30 s. Location is never submitted.",
+            Text("Each checked sensor commits signed readings every 30 s. The GPS sensor itself is never submitted. " +
+                "Every reading this phone relays or makes carries when it was taken, which device heard it and where: " +
+                "the public sees only the grid cell; the exact spot is encrypted and opens 24 h later, never inside your home zone (1 km around Home).",
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             CHANNELS.forEach { (id, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

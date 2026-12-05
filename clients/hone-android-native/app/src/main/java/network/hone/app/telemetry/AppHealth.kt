@@ -94,7 +94,8 @@ object AppHealth {
             if (FlipperEnroll.enrollRawIfMissing(ctx, sid, owner, "device_health", pk) || CommitQueue.deviceKeyOnChain(sid, pk) == true)
                 prefs(ctx).edit().putBoolean("enrolled:$sid", true).apply()
         }
-        val batch = JSONObject(Canonical.encode(summary(ctx, now)))
+        val batch = JSONObject(Canonical.encode(summary(ctx, now) +
+            network.hone.app.data.HeardAt.plain(ctx, network.hone.app.data.HeardAt.device(ctx, "internal"), now)))
         CommitQueue.commitBatch(ctx, sid, owner, batch, 1, value = waiting(ctx).toDouble())
         Log.i(TAG, "$sid: heartbeat queued")
     }
