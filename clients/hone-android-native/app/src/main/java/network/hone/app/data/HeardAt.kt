@@ -47,7 +47,8 @@ object HeardAt {
      * Observation fields for a reading kept inside a batch on this phone (only the batch hash leaves it):
      * the exact fix in the clear, or no_fix with the last fix. Throws Observation.Missing like [stamp].
      */
-    fun plain(ctx: Context, device: Observation.Device, observedAtMs: Long = System.currentTimeMillis()): Map<String, Any?> {
+    fun plain(ctx: Context, device: Observation.Device, observedAtMs: Long = System.currentTimeMillis(),
+              clockId: String? = null, deviceTimeMs: Long? = null): Map<String, Any?> {
         if (observedAtMs <= 0) throw Observation.Missing("observed_at")
         if (device.id.isBlank() || device.model.isBlank() || device.transport.isBlank()) throw Observation.Missing("relaying device")
         val (fresh, last) = fixNow(ctx)
@@ -55,7 +56,8 @@ object HeardAt {
         return linkedMapOf("observed_at" to observedAtMs,
             "device" to mapOf("id" to device.id, "model" to device.model, "transport" to device.transport),
             "relay" to mapOf("id" to Telemetry.deviceId(ctx), "model" to (android.os.Build.MODEL ?: "android")),
-        ) + (if (fresh != null) mapOf("fix" to m(fresh)) else mapOf("no_fix" to true, "last_fix" to last?.let { m(it) }))
+        ) + (if (fresh != null) mapOf("fix" to m(fresh)) else mapOf("no_fix" to true, "last_fix" to last?.let { m(it) })) +
+            DeviceClock.fields(ctx, clockId, deviceTimeMs, System.currentTimeMillis())
     }
 
     /**
@@ -64,7 +66,8 @@ object HeardAt {
      * never relayed without them. Null only when this phone has no account to sign with.
      */
     fun stamp(ctx: Context, sensorId: String, batchHash: String, seq: Long?, rssi: Int?,
-              transport: String = "ble", observedAtMs: Long = System.currentTimeMillis()): JSONObject? = runCatching {
+              transport: String = "ble", observedAtMs: Long = System.currentTimeMillis(),
+              clockId: String? = null, deviceTimeMs: Long? = null): JSONObject? = runCatching {
         val gw = Telemetry.account(ctx) ?: return null
         val (fresh, last) = fixNow(ctx)
         val home = (fresh ?: last)?.let { f -> atHome(ctx, Location("").apply { latitude = f.lat; longitude = f.lon }) } ?: true
@@ -75,6 +78,7 @@ object HeardAt {
             "loc_src" to "phone", "t" to observedAtMs / 1000, "acc_m" to fresh?.accM?.toInt(), "rssi" to rssi, "gw" to gw,
         )
         payload.putAll(obs)
+        payload.putAll(DeviceClock.fields(ctx, clockId, deviceTimeMs, System.currentTimeMillis()))
         val s = Telemetry.signer(ctx, gw)
         JSONObject(Canonical.envelope(Canonical.encode(payload.filterValues { it != null }), s.keyType, s.seed))
     }.getOrNull()

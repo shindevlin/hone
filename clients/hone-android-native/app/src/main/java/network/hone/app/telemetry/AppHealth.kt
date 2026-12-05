@@ -9,6 +9,7 @@ import android.util.Log
 import network.hone.app.BuildConfig
 import network.hone.app.data.ChainHttp
 import network.hone.app.data.CommitQueue
+import network.hone.app.data.DeviceClock
 import network.hone.app.data.FlipperEnroll
 import network.hone.app.data.FlipperSync
 import network.hone.app.data.HoneAnnounceScanner
@@ -49,6 +50,8 @@ object AppHealth {
             "app" to mapOf("version" to BuildConfig.VERSION_NAME, "code" to BuildConfig.VERSION_CODE, "commit" to BuildConfig.GIT_COMMIT),
             "service_uptime_s" to ageS(Telemetry.serviceStartedMs, now),
             "bluetooth_on" to bt,
+            "phone_time" to DeviceClock.phoneTime(ctx),
+            "device_clocks" to DeviceClock.all(ctx),
             "permissions" to mapOf(
                 "bluetooth_scan" to (Build.VERSION.SDK_INT < 31 || granted(ctx, Manifest.permission.BLUETOOTH_SCAN)),
                 "bluetooth_connect" to (Build.VERSION.SDK_INT < 31 || granted(ctx, Manifest.permission.BLUETOOTH_CONNECT)),

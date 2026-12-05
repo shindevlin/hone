@@ -320,9 +320,16 @@ object MeshRadio {
         val now = System.currentTimeMillis()
         r.put("t", now / 1000)
         // when, which device (the radio, relayed by this phone over BLE) and where: mandatory on every reading
+        // rx_time is the radio's own clock: kept as device_time, sampled for the radio's clock offset, and
+        // (read back as UTC) is when the reading was taken, so a backlog the radio replays keeps its real time.
         appCtx?.let { c ->
-            val dev = Observation.Device(status.node ?: savedAddress(c) ?: "radio", "meshtastic", "lora+ble")
-            for ((k, v) in HeardAt.plain(c, dev, now)) r.put(k, JSONObject.wrap(v))
+            val node = status.node ?: savedAddress(c) ?: "radio"
+            val clockId = "mesh-${node.trimStart('!').lowercase()}"
+            val devMs = r.optLong("rx_time", 0L).takeIf { it > 0 }?.times(1000)
+            devMs?.let { DeviceClock.sample(c, clockId, it, now) }
+            val taken = devMs?.let { DeviceClock.toUtc(c, clockId, it) }?.coerceAtMost(now) ?: now
+            for ((k, v) in HeardAt.plain(c, Observation.Device(node, "meshtastic", "lora+ble"), taken, clockId, devMs))
+                r.put(k, JSONObject.wrap(v))
         }
         synchronized(buffer) {
             buffer.add(r)

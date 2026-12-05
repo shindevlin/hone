@@ -75,6 +75,8 @@ object FlipperFrames {
     data class Announce(
         val devId: ByteArray, val pubkey: ByteArray, val counter: Long, val caps: Int, val newest: Long,
         val battery: Int, val flags: Int, val owner: String, val sigOk: Boolean,
+        /** The Flipper's own RTC (local time as unix seconds, signed in the frame header). */
+        val rtcUnix: Long = 0,
     )
 
     /** Signed announce (v2 frame, type 8). null if it is not one; sigOk false if the signature fails. */
@@ -92,7 +94,8 @@ object FlipperFrames {
             devId.contentEquals(pk.copyOfRange(0, 8))
         return Announce(devId, pk, bb.getInt(12).toLong() and 0xFFFFFFFFL, b.getShort(32).toInt() and 0xFFFF,
             b.getInt(34).toLong() and 0xFFFFFFFFL, body[38].toInt() and 0xFF, body[39].toInt() and 0xFF,
-            String(body.copyOfRange(40, 56), Charsets.UTF_8).trimEnd('\u0000').trim(), sigOk)
+            String(body.copyOfRange(40, 56), Charsets.UTF_8).trimEnd('\u0000').trim(), sigOk,
+            bb.getInt(16).toLong() and 0xFFFFFFFFL)
     }
 
     data class Legacy(val devId: String, val group: Int, val count: Int, val hash: String, val sig: ByteArray) {

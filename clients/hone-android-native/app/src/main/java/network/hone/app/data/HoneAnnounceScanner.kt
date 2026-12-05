@@ -292,7 +292,7 @@ object HoneAnnounceScanner {
     private fun stampHeard(body: JSONObject, sensorId: String, hash: String, seq: Long?, rssi: Int?) {
         val ctx = appCtx ?: return
         RelayStats.add(ctx, "heard")
-        HeardAt.stamp(ctx, sensorId, hash, seq, rssi)?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
+        HeardAt.stamp(ctx, sensorId, hash, seq, rssi, clockId = sensorId.split("-").getOrNull(1)?.let { "flipper-$it" })?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
     }
 
     private fun verifyAndQueue(
@@ -498,6 +498,8 @@ object HoneAnnounceScanner {
     private fun parse(f: ByteArray, rssi: Int): HoneDevice? {
         val a = FlipperFrames.parseAnnounce(f) ?: return null
         val id = a.devId.hex()
+        // A signed announce carries the Flipper's RTC: one sample of how far its clock is from this phone's.
+        if (a.sigOk) appCtx?.let { c -> runCatching { DeviceClock.sample(c, "flipper-$id", a.rtcUnix * 1000, localClock = true) } }
         return HoneDevice(
             deviceId = id, pubkey = a.pubkey.hex(), owner = a.owner, signatureOk = a.sigOk,
             chainOwnerOk = chainChecked[id]?.first,
