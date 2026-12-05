@@ -229,7 +229,8 @@ check("birderlands group row accepted as Anatidae sp.", x["latin"] == "Anatidae 
       and x["verified"] == 1 and x["src"] == "photo")
 sighting("blacc", SS, [{"level": "group", "name": "penguins", "conf_q8": 250, "via": "birderlands", "src": "active"}], sid="bl-bad1")
 check("birderlands bad group key dropped", row("bl-bad1") == [])
-sighting("blacc", SS, [{"name": "Turdus grayi", "conf_q8": 200, "via": "other", "src": "bogus"}], sid="bl-odd1")
+# own account: same minute/species/cell as bl-sp1 would merge (counted once), which is not what this checks
+sighting("blodd", SS, [{"name": "Turdus grayi", "conf_q8": 200, "via": "other", "src": "bogus"}], sid="bl-odd1")
 x = row("bl-odd1")[0]
 check("unknown via and src stored as NULL", x["via"] is None and x["src"] is None)
 sighting("own1", SS, [{"name": "Turdus grayi", "conf_q8": 200}], sid="own-sp1")

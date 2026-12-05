@@ -47,8 +47,9 @@ check("first response stores one row", r1["stored"] == 1)
 check("second response is a dedupe merge", r2["stored"] == 0 and r2["deduped"] == 1)
 vias = [r[0] for r in B.db.execute("SELECT via FROM sighting_vias ORDER BY via").fetchall()]
 check("every via kept", vias == ["birderlands", "hone"])
-check("first via on the row is hone",
-      B.db.execute("SELECT via FROM sightings WHERE account='a1' AND latin='Turdus grayi'").fetchone()[0] == "hone")
+# Hone's own row keeps a NULL column via (as on main); sighting_vias records it as 'hone' (checked above).
+check("first via on the row is Hone's own (NULL)",
+      B.db.execute("SELECT via FROM sightings WHERE account='a1' AND latin='Turdus grayi'").fetchone()[0] is None)
 
 # 2. Fieldwork Scout then Birderlands also merge onto one row.
 sighting("a2", [{"name": "Turdus grayi", "conf_q8": 200, "via": "fieldwork_scout"}], sid="f1")
