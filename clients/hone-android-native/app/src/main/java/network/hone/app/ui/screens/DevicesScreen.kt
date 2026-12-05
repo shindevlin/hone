@@ -67,6 +67,7 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
             if (roles.isEmpty()) "Timekeeper, checking panel and sensor jobs." else "Your jobs: " + roles.joinToString(", ") + ".", onRoles)
         Spacer(Modifier.height(6.dp))
         FlipperDevicesCard(onOpen = onFlipper, title = "Flipper")
+        RadioCard()
         Spacer(Modifier.height(6.dp))
         Section("Status")
         DeviceCard("This phone", if (s.running) "Running" else "Stopped", if (s.running) HoneGreen else HoneAmber,
@@ -87,6 +88,44 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
         }
         if (others == null && acct.isNotEmpty()) Dim("Asking for your other devices…")
         NodeCard(s, onToggle = { vm.toggleNode(s) }, onNode = onNode)
+    }
+}
+
+/** The carried Meshtastic radio: pick it once from the phone's paired devices; it records in the background after that. */
+@android.annotation.SuppressLint("MissingPermission")
+@Composable
+private fun RadioCard() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    var picking by remember { mutableStateOf(false) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { tick++ }
+    LaunchedEffect(Unit) { while (true) { delay(5_000); tick++ } }
+    val saved = remember(tick) { network.hone.app.data.MeshRadio.savedName(ctx) }
+    val st = remember(tick) { network.hone.app.data.MeshRadio.status }
+    HoneBox {
+        Text("Meshtastic radio", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = HoneText)
+        if (saved == null) Dim("Pick your radio once. After that HONE records everything it hears, in the background, " +
+            "whenever it is near this phone. Pair it in Android's Bluetooth settings first (PIN on its screen, often 123456). " +
+            "Close the Meshtastic app's connection: a radio takes one phone at a time.")
+        else {
+            Dim("$saved · ${st.link}" + (st.node?.let { " · $it" } ?: ""))
+            Tech("packets ${st.packets} · errors ${st.errors}" + (st.lastError.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""))
+        }
+        when {
+            !network.hone.app.data.MeshRadio.canConnect(ctx) && android.os.Build.VERSION.SDK_INT >= 31 ->
+                LineButton("Allow Bluetooth") { ask.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+            picking -> {
+                val list = remember(tick) { network.hone.app.data.MeshRadio.bonded(ctx) }
+                if (list.isEmpty()) Dim("No paired devices. Pair the radio in Android's Bluetooth settings, then come back.")
+                list.forEach { d -> LineButton(d.name ?: d.address) { network.hone.app.data.MeshRadio.pair(ctx, d); picking = false; tick++ } }
+                LineButton("Cancel") { picking = false }
+            }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LineButton(if (saved == null) "Choose radio" else "Change") { picking = true }
+                if (saved != null) LineButton("Forget") { network.hone.app.data.MeshRadio.forget(ctx); tick++ }
+            }
+        }
     }
 }
 

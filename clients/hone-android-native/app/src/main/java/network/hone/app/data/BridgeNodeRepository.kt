@@ -24,8 +24,7 @@ object LiveChain {
         // Public seed (ferryvps, non-clock relay node): reachable from anywhere.
         "/dns4/honemesh.net/tcp/6942/p2p/12D3KooWQnJPfAYbktWXv1zFoGCQAz4v7qWthLTdrD7ey5JPDCUt",
         "/ip4/162.35.10.46/tcp/6942/p2p/12D3KooWQnJPfAYbktWXv1zFoGCQAz4v7qWthLTdrD7ey5JPDCUt",
-        // Home LAN (optional fallback; mDNS finds LAN peers anyway).
-        "/ip4/192.168.68.72/tcp/6942/p2p/12D3KooWJSS73VUJwKHRfgEZHRkkhRFs6HwqPn3BoPkEAipmDTNb",
+        // No home LAN or tailnet seeds (public routes only, 5 Dec 2026); mDNS still finds LAN peers.
     )
     const val P2P_PORT = 6943
 }

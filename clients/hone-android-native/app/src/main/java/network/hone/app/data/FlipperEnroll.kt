@@ -88,7 +88,8 @@ object FlipperEnroll {
      * another owner's key is never touched. Returns true when something was submitted.
      */
     fun enrollRawIfMissing(ctx: Context, sid: String, owner: String, type: String, devicePubkeyHex: String): Boolean {
-        val (code, _) = ChainHttp.getWithCode("/api/sensor/$sid") ?: return false
+        // ids like "josh/mesh-1ba689b0-phone" carry a slash: encode it so it stays one path segment
+        val (code, _) = ChainHttp.getWithCode("/api/sensor/" + java.net.URLEncoder.encode(sid, "UTF-8")) ?: return false
         if (code != 404) return false
         val seed = RoleKeys.get(ctx, "posting") ?: return false
         if (network.hone.app.telemetry.Telemetry.postingState(ctx, owner) == "mismatch") return false

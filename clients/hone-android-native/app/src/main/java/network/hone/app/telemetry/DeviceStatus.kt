@@ -194,6 +194,7 @@ object DeviceStatus {
             "app_account" to mapOf("signed_in" to network.hone.app.account.AccountStore.signedIn(ctx),
                 "verified" to network.hone.app.account.AccountStore.verified(ctx),
                 "referrer" to network.hone.app.account.AccountStore.referrer(ctx)),
+            "carry" to runCatching { AppHealth.summary(ctx, now) }.getOrNull(),
             "battery" to mapOf("pct" to pct, "charging" to plugged, "optimization_exempt" to optExempt),
             "permissions" to perms,
             "last_crash" to Telemetry.lastCrash(ctx, now),

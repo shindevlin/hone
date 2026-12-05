@@ -22,15 +22,18 @@ import java.net.URL
  */
 object ChainHttp {
     const val PUBLIC_BASE = "https://honemesh.net/chain"
+    // Public routes only (Josh, 5 Dec 2026): a phone reaches the chain the way any outside user's
+    // phone does, never through home LAN or tailnet addresses. Only one public node API exists today;
+    // add more public bases here as they come up.
     val NODES = listOf(
         // Public node API (ferryvps, allowlisted): works for anyone, anywhere.
         PUBLIC_BASE,
-        // Home LAN nodes: optional fallbacks for Josh's own devices at home only.
-        "http://192.168.68.72:4242",
-        "http://192.168.68.79:4242",
-        "http://192.168.68.75:4242",
     )
     @Volatile private var preferred = 0
+
+    /** Last answer per route: base -> (HTTP status or 0 = no answer, error text, at ms). For the health report. */
+    val routes = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, String, Long>>()
+    private fun note(base: String, code: Int, err: String) { routes[base] = Triple(code, err.take(160), System.currentTimeMillis()) }
 
     fun get(path: String): String? {
         for (i in NODES.indices) {
@@ -66,7 +69,8 @@ object ChainHttp {
                     val stream = if (code in 200..299) c.inputStream else c.errorStream
                     code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
                 } finally { c.disconnect() }
-            }.getOrNull()
+            }.onFailure { note(NODES[idx], 0, "POST $path: ${it.javaClass.simpleName} ${it.message ?: ""}") }.getOrNull()
+            if (res != null) note(NODES[idx], res.first, if (res.first in 200..299) "" else "POST $path: ${res.second}")
             if (res != null && res.first < 500) { preferred = idx; return res }
         }
         return null
@@ -107,7 +111,8 @@ object ChainHttp {
                     val code = c.responseCode
                     code to (if (code in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null)
                 } finally { c.disconnect() }
-            }.getOrNull()
+            }.onFailure { note(NODES[idx], 0, "GET: ${it.javaClass.simpleName} ${it.message ?: ""}") }.getOrNull()
+            if (res != null && res.first >= 500) note(NODES[idx], res.first, "GET: HTTP ${res.first}")
             if (res != null && res.first < 500) { preferred = idx; return res }
         }
         return null

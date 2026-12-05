@@ -101,6 +101,17 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             }
         }
 
+        Section("Health report") {
+            var health by remember { mutableStateOf(network.hone.app.telemetry.AppHealth.chainOn(ctx)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Post a health heartbeat to the chain", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(health, { health = it; network.hone.app.telemetry.AppHealth.setChainOn(ctx, it) })
+            }
+            Text("Every 15 minutes: app version, Flipper and radio links, queued readings and the last upload errors. " +
+                "No location, no messages, no keys. Lets us see from afar why something isn't recording.",
+                style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+        }
+
         Section("Updates") {
             val up = network.hone.app.update.AppUpdate
             var auto by remember { mutableStateOf(up.auto(ctx)) }

@@ -75,10 +75,12 @@ object HoneAnnounceScanner {
     @SuppressLint("MissingPermission")
     @Synchronized
     fun start(ctx: Context) {
+        // The queue (and its flush loop) runs even without Bluetooth: commits heard earlier still go out.
+        if (appCtx == null) { loadPending(ctx); watchBluetooth(ctx) }
         if (running || !hasPermission(ctx)) return
-        if (appCtx == null) loadPending(ctx)
         val scanner = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
-        if (scanner == null) { Log.w(TAG, "no BLE scanner (Bluetooth off?)"); return }
+        if (scanner == null) { if (!btOffLogged) Log.w(TAG, "no BLE scanner (Bluetooth off?)"); btOffLogged = true; return }
+        btOffLogged = false
         // 'HA' = announce, 'HC' = signed batch commit. One exact 2-byte filter each:
         // a 1-byte prefix filter is silently never matched on some phones (moto g).
         fun f(k: Char) = ScanFilter.Builder()
@@ -92,6 +94,22 @@ object HoneAnnounceScanner {
         runCatching { scanner.startScan(listOf(f('A'), f('C'), f('S')), settings, callback) }
             .onSuccess { running = true; scanMode = mode; Log.i(TAG, "scanning for HONE announces (mode $mode)") }
             .onFailure { Log.e(TAG, "startScan failed", it) }
+    }
+
+    @Volatile private var btOffLogged = false
+
+    /** Android stops every scan when Bluetooth goes off and never restarts it: scan again when it comes back. */
+    private fun watchBluetooth(ctx: Context) {
+        val app = ctx.applicationContext
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                    android.bluetooth.BluetoothAdapter.STATE_OFF -> { running = false; Log.i(TAG, "Bluetooth off: scan stopped") }
+                    android.bluetooth.BluetoothAdapter.STATE_ON -> { Log.i(TAG, "Bluetooth on: scanning again"); start(app) }
+                }
+            }
+        }
+        runCatching { app.registerReceiver(r, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) }
     }
 
     // Battery (22 Nov): the scan ran BALANCED all day. With the screen off and no HONE device heard
@@ -233,6 +251,7 @@ object HoneAnnounceScanner {
             if (!seenBatches.add("${c.hash}/${c.seq}")) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
             pending.add(body)
+            capPending()
             savePending()
         }
         val group = FlipperSync.GROUPS[c.group]
@@ -298,6 +317,7 @@ object HoneAnnounceScanner {
             if (!seenBatches.add(hash)) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
             pending.add(body)
+            capPending()
             savePending()
         }
         appCtx?.let { c ->
@@ -378,6 +398,7 @@ object HoneAnnounceScanner {
                 true -> {}
             }
             val res = ChainHttp.postJson("/api/sensor/commit", b.toString()) ?: break // offline
+            if (res.first == 429) break                                              // rate limited: keep, try later
             val devId = sid.split("-").getOrNull(1) ?: ""
             if (res.first in 400..499 && isEnrollmentRefusal(res.second)) {
                 synchronized(regCache) { regCache.remove(sid) }
@@ -401,12 +422,28 @@ object HoneAnnounceScanner {
                     else FlipperSync.onRelayRefused(c, devId, b.optString("owner"), res.second)
                 }
                 if (res.first in 200..299) relayedBy[devId] = (relayedBy[devId] ?: 0) + 1
-                else Log.w(TAG, "commit ${b.optString("sensor_id")} refused ${res.first}: ${res.second.take(160)}")
+                else {
+                    // a permanent refusal is kept for inspection (relay_rejected.jsonl), never silently lost
+                    Log.w(TAG, "commit ${b.optString("sensor_id")} refused ${res.first}: ${res.second.take(160)}")
+                    runCatching { appCtx?.filesDir?.resolve("hone-node/relay_rejected.jsonl")
+                        ?.appendText(JSONObject(b.toString()).put("status", res.first).put("answer", res.second.take(400)).toString() + "\n") }
+                }
                 appCtx?.let { c -> RelayStats.add(c, if (res.first in 200..299) "accepted" else "refused") }
                 updateCounts(devId)
             }
         }
     }
+
+    /** At most [MAX_PENDING] queued commits (about 25 MB on disk); the oldest go first, logged. */
+    private fun capPending() {
+        val over = pending.size - MAX_PENDING
+        if (over > 0) { repeat(over) { pending.removeAt(0) }; Log.w(TAG, "relay queue full: dropped the $over oldest commits") }
+    }
+    private const val MAX_PENDING = 50_000
+
+    /** Queued and held commit counts (health report). */
+    fun queueCounts(): Pair<Int, Int> = synchronized(this) { pending.size to held.size }
+    val scanning: Boolean get() = running
 
     private fun updateCounts(devId: String) {
         val q = synchronized(this) { (pending + held).count { it.optString("sensor_id").contains(devId) } }
