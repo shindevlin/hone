@@ -267,4 +267,14 @@ def test_mesh_readings_name_the_board(env):
     h.on_packet({"from": 1, "id": 9, "rxTime": NOW - 30, "decoded": {"portnum": "NODEINFO_APP"}})
     r = env.core.sensors[h.heard_sensor].readings[0]
     assert r["device"] == {"id": "!a35ac7e4", "model": "meshtastic", "transport": "lora+tcp"}
-    assert r["observed_at"] == (NOW - 30) * 1000
+    assert r["observed_at"] == NOW * 1000 and r["device_time"] == (NOW - 30) * 1000
+
+
+def test_mesh_packet_keeps_board_time_and_offset(env):
+    h = mesh.MeshHandler(env.core, "!a35ac7e4", now=lambda: NOW)
+    h.on_packet({"from": 1, "id": 10, "rxTime": NOW - 30, "decoded": {"portnum": "NODEINFO_APP"}})
+    h.on_packet({"from": 1, "id": 11, "decoded": {"portnum": "NODEINFO_APP"}})
+    a, b = env.core.sensors[h.heard_sensor].readings
+    assert a["device_time"] == (NOW - 30) * 1000 and a["received_at"] == NOW * 1000
+    assert a["clock_offset_ms"] == -30_000 and a["observed_at"] == NOW * 1000
+    assert b["device_time"] is None and "clock_offset_ms" not in b

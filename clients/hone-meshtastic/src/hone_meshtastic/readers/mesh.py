@@ -60,6 +60,17 @@ def node_summary(nodes: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def clock_fields(device_s, now_s: float) -> Dict[str, Any]:
+    """The board's own clock (rxTime, when it heard the packet) next to this host's receive time, and the
+    difference. Taken time stays this host's (NTP) clock; a board with no clock (rxTime 0/None) says so.
+    ponytail: per-reading offset only; the phone keeps a running estimate and drift."""
+    received = int(now_s * 1000)
+    if not device_s:
+        return {"device_time": None, "received_at": received}
+    dev = int(device_s) * 1000
+    return {"device_time": dev, "received_at": received, "clock_offset_ms": dev - received}
+
+
 class MeshHandler:
     """Packet logic for one board. No radio, no network: tested directly."""
 
@@ -92,8 +103,8 @@ class MeshHandler:
         if self._duplicate(packet):
             return
         self.stats["packets"] += 1
-        self.core.record(self.heard_sensor, {"packet": packet,
-                                             "t": packet.get("rxTime") or int(self.now())})
+        self.core.record(self.heard_sensor, {"packet": packet, "t": int(self.now()),
+                                             **clock_fields(packet.get("rxTime"), self.now())})
         decoded = packet.get("decoded") or {}
         port = decoded.get("portnum")
         node = packet.get("fromId") or ("!%08x" % int(packet.get("from", 0)))
