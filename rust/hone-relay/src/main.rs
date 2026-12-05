@@ -97,15 +97,20 @@ struct Relay {
 
 /// Where a fixed relay (no GPS) hears from: HONE_RELAY_CELL (res 7 at home), stamped on each
 /// commit as `heard_at` and signed with this relay's own key (HONE_RELAY_KEY, made on first
-/// run), the same shape a phone sends with its GPS cell. No cell set, no stamp.
-struct Here { cell: String, src: String, kind: String, key: ed25519_dalek::SigningKey }
+/// run), the same shape a phone sends. Every stamp carries observed_at (when this relay heard the
+/// record, not when it posts it) and the relaying device; no cell set = `no_fix: true`.
+/// ponytail: a fixed relay is a home station, so its exact spot is never sent (never revealed
+/// anyway); a roaming relay with GPS would need the phone's fix_enc + 24 h key reveal.
+struct Here { cell: Option<String>, src: String, kind: String, key: ed25519_dalek::SigningKey }
 
 fn load_here() -> Option<Here> {
     use std::io::{Read, Write};
     use std::os::unix::fs::OpenOptionsExt;
-    let cell = env("HONE_RELAY_CELL")?;
-    if cell.len() != 15 || !cell.chars().all(|c| c.is_ascii_hexdigit()) {
-        log("HONE_RELAY_CELL is not an H3 cell: no heard_at"); return None;
+    let cell = env("HONE_RELAY_CELL");
+    if let Some(c) = &cell {
+        if c.len() != 15 || !c.chars().all(|x| x.is_ascii_hexdigit()) {
+            log("HONE_RELAY_CELL is not an H3 cell: no heard_at"); return None;
+        }
     }
     let path = env("HONE_RELAY_KEY").unwrap_or_else(|| "/var/lib/hone-relay/relay.key".into());
     let seed: [u8; 32] = match std::fs::read(&path) {
@@ -120,21 +125,29 @@ fn load_here() -> Option<Here> {
         }
     };
     let key = ed25519_dalek::SigningKey::from_bytes(&seed);
-    log(&format!("heard_at: cell {cell}, relay key {}", hex::encode(key.verifying_key().to_bytes())));
+    log(&format!("heard_at: cell {}, relay key {}", cell.as_deref().unwrap_or("none (no_fix)"), hex::encode(key.verifying_key().to_bytes())));
     Some(Here { cell, src: env("HONE_RELAY_LOC_SRC").unwrap_or_else(|| "fixed".into()),
         kind: env("HONE_RELAY_KEY_KIND").unwrap_or_else(|| "relay".into()), key })
 }
 
 impl Here {
     /// Signed envelope {payload, key, pub, sig}; payload is canonical JSON (sorted keys).
-    fn stamp(&self, body: &serde_json::Value, gw: &str) -> serde_json::Value {
+    /// `heard_s`: when this relay first stored the record (unix seconds).
+    fn stamp(&self, body: &serde_json::Value, gw: &str, heard_s: u64) -> serde_json::Value {
         use ed25519_dalek::Signer;
         let mut p = std::collections::BTreeMap::<&str, serde_json::Value>::new();
-        p.insert("v", 1.into()); p.insert("kind", "heard_at".into());
+        p.insert("v", 2.into()); p.insert("kind", "heard_at".into());
         p.insert("sensor_id", body["sensor_id"].clone()); p.insert("batch_hash", body["batch_hash"].clone());
         if !body["seq"].is_null() { p.insert("seq", body["seq"].clone()); }
-        p.insert("cell", self.cell.clone().into()); p.insert("loc_src", self.src.clone().into());
+        match &self.cell {
+            Some(c) => { p.insert("cell", c.clone().into()); }
+            None => { p.insert("no_fix", true.into()); }
+        }
+        p.insert("loc_src", self.src.clone().into());
         p.insert("t", now().into()); p.insert("gw", gw.into());
+        p.insert("observed_at", (heard_s * 1000).into());
+        p.insert("device", serde_json::json!({ "id": hex::encode(&self.key.verifying_key().to_bytes()[..8]),
+            "model": "hone-relay", "transport": "ble" }));
         let payload = serde_json::to_string(&p).unwrap_or_default();
         let sig = self.key.sign(payload.as_bytes());
         serde_json::json!({ "payload": payload, "key": self.kind,
@@ -355,7 +368,10 @@ impl Relay {
         let rec = e.open().ok()?;
         let c = rec.commit.as_ref()?;
         let mut v = c.post_body(&rec.sig_hex(), e.hops.first().map(String::as_str));
-        if let (Some(h), Some(a)) = (&self.here, &self.account) { v["heard_at"] = h.stamp(&v, a); }
+        if let (Some(h), Some(a)) = (&self.here, &self.account) { 
+            let heard = self.store.get(&rec.hash).map_or_else(now, |i| i.since);
+            v["heard_at"] = h.stamp(&v, a, heard);
+        }
         let b = v.to_string();
         match self.http.post(&format!("{u}/api/sensor/commit")).set("content-type", "application/json").send_string(&b) {
             Ok(r) => r.into_string().ok().and_then(|s| serde_json::from_str(&s).ok()),
@@ -678,6 +694,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stamp_carries_heard_time_device_and_no_fix() {
+        let h = Here { cell: None, src: "fixed".into(), kind: "relay".into(), key: ed25519_dalek::SigningKey::from_bytes(&[3; 32]) };
+        let st = h.stamp(&serde_json::json!({"sensor_id": "s", "batch_hash": "b"}), "gw", 1_700_000_000);
+        let p: serde_json::Value = serde_json::from_str(st["payload"].as_str().unwrap()).unwrap();
+        assert_eq!(p["observed_at"], 1_700_000_000_000u64);
+        assert_eq!(p["no_fix"], true);
+        assert!(p["cell"].is_null());
+        assert_eq!(p["device"]["model"], "hone-relay");
+        assert_eq!(p["device"]["id"].as_str().unwrap().len(), 16);
+    }
 
     fn c(v: serde_json::Value) -> &'static str {
         match Relay::classify(&v) { Outcome::Delivered(_) => "delivered", Outcome::Duplicate => "duplicate", Outcome::Held(_) => "held", Outcome::Retry(_) => "retry", Outcome::Rejected(_) => "rejected" }
