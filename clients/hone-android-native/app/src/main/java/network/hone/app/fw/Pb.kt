@@ -13,6 +13,10 @@ object Pb {
         fun bytes(f: Int, v: ByteArray): W { tag(f, 2); varint(v.size.toLong()); o.write(v); return this }
         fun str(f: Int, v: String): W = if (v.isEmpty()) this else bytes(f, v.toByteArray(Charsets.UTF_8))
         fun msg(f: Int, m: W): W = bytes(f, m.toBytes())
+        /** Always written, even when zero (a oneof member). */
+        fun uAlways(f: Int, v: Long): W { tag(f, 0); varint(v); return this }
+        /** fixed32 / sfixed32 / float bits, little-endian; skipped when zero like [u]. */
+        fun fx32(f: Int, v: Long): W { if (v != 0L) { tag(f, 5); for (k in 0 until 4) o.write(((v ushr (8 * k)) and 0xFF).toInt()) }; return this }
         fun toBytes(): ByteArray = o.toByteArray()
     }
 
