@@ -34,9 +34,6 @@ object MeshProto {
         12 to "xmodem", 13 to "metadata", 14 to "mqtt_proxy", 15 to "file_info", 16 to "client_notification",
         17 to "device_ui_config", 18 to "lockdown_status", 19 to "region_presets", 21 to "display_frame", 22 to "display_palette")
 
-    /** Variants whose bytes can hold channel keys, private keys or passwords (§6): recorded by hash only. */
-    private val SECRET_VARIANTS = setOf(5, 9, 10)
-
     fun nodeId(num: Long): String = "!%08x".format(num and 0xFFFFFFFFL)
     fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
     fun sha256(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
@@ -84,7 +81,43 @@ object MeshProto {
     private val LOCAL_STATS = S("1 uptime_seconds v,2 channel_utilization f,3 air_util_tx f,4 num_packets_tx v,5 num_packets_rx v," +
         "6 num_packets_rx_bad v,7 num_online_nodes v,8 num_total_nodes v,9 num_rx_dupe v,10 num_tx_relay v," +
         "11 num_tx_relay_canceled v,12 heap_total_bytes v,13 heap_free_bytes v,14 num_tx_dropped v,15 noise_floor i")
-    private val TELEMETRY = S("1 time x,2 device_metrics m:DEVICE_METRICS,3 environment_metrics m:ENV,6 local_stats m:LOCAL_STATS")
+    private val SOIL = S("1 soil_ph f,2 ph f,3 electrical_conductivity f,4 salinity f,5 nitrogen f,6 phosphorus f,7 potassium f," +
+        "8 dissolved_oxygen f,9 orp f,10 chemical_oxygen_demand f,11 turbidity f,12 nitrate f,13 ammonium f," +
+        "14 biochemical_oxygen_demand f,15 solar_irradiance f")
+    private val POWER = S((1..8).joinToString(",") { "${2 * it - 1} ch${it}_voltage f,${2 * it} ch${it}_current f" })
+    private val AIR = S("1 pm10_standard v,2 pm25_standard v,3 pm100_standard v,4 pm10_environmental v,5 pm25_environmental v," +
+        "6 pm100_environmental v,7 particles_03um v,8 particles_05um v,9 particles_10um v,10 particles_25um v,11 particles_50um v," +
+        "12 particles_100um v,13 co2 v,14 co2_temperature f,15 co2_humidity f,16 form_formaldehyde f,17 form_humidity f," +
+        "18 form_temperature f,19 pm40_standard v,20 particles_40um v,21 pm_temperature f,22 pm_humidity f,23 pm_voc_idx f," +
+        "24 pm_nox_idx f,25 particles_tps f,26 pm_status_flags v")
+    private val TRAFFIC = S("1 packets_inspected v,2 position_dedup_drops v,3 nodeinfo_cache_hits v,4 rate_limit_drops v," +
+        "5 unknown_packet_drops v,6 hop_exhausted_packets v,7 router_hops_preserved v")
+    private val HEALTH = S("1 heart_bpm v,2 spO2 v,3 temperature f")
+    private val HOST = S("1 uptime_seconds v,2 freemem_bytes u64,3 diskfree1_bytes u64,4 diskfree2_bytes u64,5 diskfree3_bytes u64," +
+        "6 load1 v,7 load5 v,8 load15 v,9 user_string str")
+    private val TELEMETRY = S("1 time x,2 device_metrics m:DEVICE_METRICS,3 environment_metrics m:ENV,4 air_quality_metrics m:AIR," +
+        "5 power_metrics m:POWER,6 local_stats m:LOCAL_STATS,7 health_metrics m:HEALTH,8 host_metrics m:HOST," +
+        "9 traffic_management_stats m:TRAFFIC,11 soil_water_metrics m:SOIL")
+    private val WAYPOINT = S("1 id v,2 latitude_i sx,3 longitude_i sx,4 expire v,5 locked_to v,6 name str,7 description str,8 icon x," +
+        "9 geofence_radius v,10 bounding_box ?,11 notify_on_enter b,12 notify_on_exit b,13 notify_favorites_only b")
+    private val KEY_VERIFICATION = S("1 nonce u64,2 hash1 by,3 hash2 by")
+    private val REMOTE_SHELL = S("1 op v,2 session_id v,3 seq v,4 ack_seq v,5 payload by,6 cols v,7 rows v")
+    private val SFPP = S("1 sfpp_message_type v,2 message_hash by,3 commit_hash by,4 root_hash by,5 message by,6 encapsulated_id v," +
+        "7 encapsulated_to v,8 encapsulated_from v,9 encapsulated_rxtime v,10 chain_count v")
+    private val STATUS_MESSAGE = S("1 status str")
+    private val CHANNEL_SETTINGS = S("1 channel_num v,2 psk by,3 name str,4 id x,5 uplink_enabled b,6 downlink_enabled b," +
+        "7 module_settings ?,8 use_aead b")
+    private val MESH_BEACON = S("1 message str,2 offer_channel m:CHANNEL_SETTINGS,3 offer_region v,4 offer_preset v,5 offer_frequency_slot v")
+    private val SF_STATS = S("1 messages_total v,2 messages_saved v,3 messages_max v,4 up_time v,5 requests v,6 requests_history v," +
+        "7 heartbeat b,8 return_max v,9 return_window v")
+    private val SF_HISTORY = S("1 history_messages v,2 window v,3 last_request v")
+    private val SF_HEARTBEAT = S("1 period v,2 secondary v")
+    private val STORE_FORWARD = S("1 rr v,2 stats m:SF_STATS,3 history m:SF_HISTORY,4 heartbeat m:SF_HEARTBEAT,5 text by,6 original_id v")
+    private val NEIGHBOR = S("1 node_id v,2 snr f,3 last_rx_time x,4 node_broadcast_interval_secs v")
+    private val NEIGHBOR_INFO = S("1 node_id v,2 last_sent_by_id v,3 node_broadcast_interval_secs v,4 neighbors m:NEIGHBOR")
+    private val MAP_REPORT = S("1 long_name str,2 short_name str,3 role v,4 hw_model v,5 firmware_version str,6 region v," +
+        "7 modem_preset v,8 has_default_channel b,9 latitude_i sx,10 longitude_i sx,11 altitude i,12 position_precision v," +
+        "13 num_online_local_nodes v,14 has_opted_report_location b")
     private val PAXCOUNT = S("1 wifi v,2 ble v,3 uptime v")
     private val MY_INFO = S("1 my_node_num v,8 reboot_count v,11 min_app_version v,12 device_id by,13 pio_env str," +
         "14 firmware_edition v,15 nodedb_count v")
@@ -98,10 +131,16 @@ object MeshProto {
         "14 has_xeddsa b,17 ble_address str,19 bootloader_version v")
     private val FILE_INFO = S("1 file_name str,2 size_bytes v")
     private val SCHEMAS = mapOf("ROUTE" to ROUTE, "DEVICE_METRICS" to DEVICE_METRICS, "ENV" to ENV, "LOCAL_STATS" to LOCAL_STATS,
-        "USER" to USER, "POSITION" to POSITION)
+        "USER" to USER, "POSITION" to POSITION, "AIR" to AIR, "POWER" to POWER, "HEALTH" to HEALTH, "HOST" to HOST,
+        "TRAFFIC" to TRAFFIC, "SOIL" to SOIL, "CHANNEL_SETTINGS" to CHANNEL_SETTINGS, "SF_STATS" to SF_STATS,
+        "SF_HISTORY" to SF_HISTORY, "SF_HEARTBEAT" to SF_HEARTBEAT, "NEIGHBOR" to NEIGHBOR)
 
-    /** Port -> payload schema, only where spec 05/05a names the payload message (others: raw only, see questions file). */
-    private val PORT_SCHEMA = mapOf(3 to POSITION, 4 to USER, 5 to ROUTING, 34 to PAXCOUNT, 67 to TELEMETRY, 70 to ROUTE)
+    /** Port -> payload schema (spec 06 §1). Ports not listed are kept raw only; raw bytes are always kept too. */
+    private val PORT_SCHEMA = mapOf(3 to POSITION, 4 to USER, 5 to ROUTING, 8 to WAYPOINT, 12 to KEY_VERIFICATION,
+        13 to REMOTE_SHELL, 34 to PAXCOUNT, 35 to SFPP, 36 to STATUS_MESSAGE, 37 to MESH_BEACON, 65 to STORE_FORWARD,
+        67 to TELEMETRY, 70 to ROUTE, 71 to NEIGHBOR_INFO, 73 to MAP_REPORT)
+    /** Ports whose payload is plain UTF-8 text (spec 06 §1). */
+    private val TEXT_PORTS = setOf(1, 10, 11, 66)
     private val VARIANT_SCHEMA = mapOf(3 to MY_INFO, 4 to NODE_INFO, 6 to LOG, 11 to QUEUE, 13 to METADATA, 15 to FILE_INFO)
 
     private fun scalar(t: String, v: Long): Any = when (t) {
@@ -110,6 +149,7 @@ object MeshProto {
         "b" -> v != 0L
         "f" -> java.lang.Float.intBitsToFloat(v.toInt()).toDouble()
         "sx" -> v.toInt()
+        "u64" -> v
         else -> v and 0xFFFFFFFFL   // v / x: uint32
     }
 
@@ -177,6 +217,8 @@ object MeshProto {
         val payload get() = data?.get(2)?.firstOrNull() as? ByteArray
         /** §4: hops only when hop_start >= hop_limit and (hop_start != 0 or the sender set Data.bitfield). */
         val hops: Long? get() = if (hopStart >= hopLimit && (hopStart != 0L || data?.containsKey(9) == true)) hopStart - hopLimit else null
+        /** Spec 06 §3: stored history the radio replays has transport LoRa (field 21 = 1) and no rx_rssi, whenever it arrives. */
+        val isReplay: Boolean get() = l(21) == 1L && (rxRssi ?: 0) == 0
     }
 
     fun packet(b: ByteArray): Packet { val m = Pb.read(b); return Packet(m, (m[4]?.firstOrNull() as? ByteArray)?.let(Pb::read)) }
@@ -221,23 +263,39 @@ object MeshProto {
         for ((f, n) in listOf(3 to "want_response", 4 to "dest", 5 to "source", 6 to "request_id", 7 to "reply_id", 8 to "emoji", 9 to "bitfield"))
             (d[f]?.firstOrNull() as? Long)?.let { o.put(n, if (f == 3) it != 0L else it) }
         val pl = p.payload ?: ByteArray(0)
-        if (port == PORT_ADMIN) return o.put("payload_sha256", sha256(pl)).put("payload_len", pl.size)   // session passkey, keys
+        if (port == PORT_ADMIN) {   // spec 06 §4: passkeys, whole channels and configs: hash, length and admin variant only
+            o.put("payload_sha256", sha256(pl)).put("payload_len", pl.size)
+            runCatching { Pb.read(pl).keys.firstOrNull { it != 101 } }.getOrNull()?.let { o.put("admin_variant", it) }
+            return o
+        }
         o.put("payload", b64(pl))
+        if (port in TEXT_PORTS) o.put("text", pl.toString(Charsets.UTF_8))
         PORT_SCHEMA[port]?.let { s -> runCatching { decode(pl, s) }.getOrNull()?.let { o.put("decoded", it) } }
         return o
     }
 
-    /** A fix in time: from the radio's own Position or the phone's GNSS. */
-    data class Fix(val lat: Double, val lon: Double, val accM: Double?, val atMs: Long, val src: String)
+    /**
+     * A fix in time: from the radio's own Position or the phone's GNSS. [fixed] = a set position, never a fresh fix;
+     * [ageUnknown] = the position had no time of its own (spec 06 §6).
+     */
+    data class Fix(val lat: Double, val lon: Double, val accM: Double?, val atMs: Long, val src: String,
+                   val fixed: Boolean = false, val ageUnknown: Boolean = false)
 
-    /** Position payload -> fix, timed by its own time field when set (radio clock) else [rxMs]. Null with no lat/lon. */
-    fun positionFix(payload: ByteArray, rxMs: Long): Fix? = runCatching {
+    /**
+     * Position -> fix (spec 06 §6). Position.time is satellite time: no clock offset applied. location_source 1 (manual) or
+     * a radio with a fixed position gives a fixed position. No time: phone receive time for a live packet, age marked
+     * unknown; a replay with no time gives nothing fresh (atMs 0). Null with no lat/lon.
+     */
+    fun positionFix(payload: ByteArray, rxMs: Long, replay: Boolean = false, fixedConfig: Boolean = false): Fix? = runCatching {
         val m = Pb.read(payload)
         val lat = (m[1]?.firstOrNull() as? Long)?.toInt() ?: return null
         val lon = (m[2]?.firstOrNull() as? Long)?.toInt() ?: return null
         if (lat == 0 && lon == 0) return null
-        val t = (m[4]?.firstOrNull() as? Long)?.takeIf { it > 0 }?.times(1000) ?: rxMs
-        Fix(lat * 1e-7, lon * 1e-7, null, t, "radio")
+        val src = (m[5]?.firstOrNull() as? Long) ?: 0L
+        val t = (m[4]?.firstOrNull() as? Long)?.takeIf { it > 0 }?.times(1000)
+        val fixed = src == 1L || fixedConfig
+        Fix(lat * 1e-7, lon * 1e-7, null, t ?: if (replay) 0L else rxMs, if (fixed) "fixed" else "radio",
+            fixed = fixed, ageUnknown = t == null)
     }.getOrNull()
 
     const val FIX_FRESH_MS = 15_000L
@@ -245,25 +303,85 @@ object MeshProto {
     /** §8: the radio's fix if under 15 s old, else the phone's, else no_fix with the last known fix and its age. */
     fun gps(radio: Fix?, phone: Fix?, nowMs: Long): JSONObject {
         fun j(f: Fix) = JSONObject().put("lat", f.lat).put("lon", f.lon).put("acc_m", f.accM ?: JSONObject.NULL)
-            .put("age_s", (nowMs - f.atMs) / 1000).put("src", f.src)
-        val fresh = listOfNotNull(radio, phone).firstOrNull { nowMs - it.atMs in 0..FIX_FRESH_MS }
+            .put("age_s", if (f.atMs > 0) (nowMs - f.atMs) / 1000 else JSONObject.NULL).put("src", f.src)
+            .apply { if (f.ageUnknown) put("age_upper_bound_unknown", true) }
+        val fresh = listOfNotNull(radio, phone).firstOrNull { !it.fixed && it.atMs > 0 && nowMs - it.atMs in 0..FIX_FRESH_MS }
         if (fresh != null) return JSONObject().put("fix", j(fresh))
         val last = listOfNotNull(radio, phone).maxByOrNull { it.atMs }
         return JSONObject().put("no_fix", true).put("last_fix", last?.let(::j) ?: JSONObject.NULL)
-            .put("last_fix_age_s", last?.let { (nowMs - it.atMs) / 1000 } ?: JSONObject.NULL)
+            .put("last_fix_age_s", last?.takeIf { it.atMs > 0 }?.let { (nowMs - it.atMs) / 1000 } ?: JSONObject.NULL)
     }
 
-    /** Frame fields for the record (raw bytes unless the frame can hold secrets). */
+    // ── Secrets (spec 06 §4): strip these fields, keep the rest of the frame raw ─────────────
+    /** (FromRadio variant, section field) -> fields to strip inside that section, with their names. */
+    private val STRIP: Map<Pair<Int, Int>, Map<Int, String>> = mapOf(
+        (5 to 4) to mapOf(3 to "wifi_ssid", 4 to "wifi_psk"),
+        (5 to 7) to mapOf(3 to "fixed_pin"),
+        (5 to 8) to mapOf(2 to "private_key", 3 to "admin_key"),
+        (9 to 1) to mapOf(2 to "address", 3 to "username", 4 to "password", 8 to "root"),
+        (10 to 2) to mapOf(2 to "psk"),
+    )
+
+    /** One field's place in a message: number, wire type, and the bytes of its tag+value. */
+    private class Field(val num: Int, val wt: Int, val start: Int, val valueStart: Int, val end: Int)
+
+    private fun fields(b: ByteArray): List<Field> {
+        val out = ArrayList<Field>(); var i = 0
+        fun vr(): Long { var s = 0; var r = 0L; while (true) { val x = b[i++].toInt() and 0xFF; r = r or ((x and 0x7F).toLong() shl s); if (x < 0x80) return r; s += 7 } }
+        while (i < b.size) {
+            val start = i; val t = vr(); val wt = (t and 7).toInt()
+            val vs = i
+            when (wt) { 0 -> vr(); 1 -> i += 8; 5 -> i += 4; 2 -> { val n = vr().toInt(); i += n }; else -> error("wire type $wt") }
+            if (i > b.size) error("truncated")
+            out.add(Field((t ushr 3).toInt(), wt, start, vs, i))
+        }
+        return out
+    }
+
+    /** [b] with [drop] removed from the message at [path] (a chain of length-delimited field numbers). Other bytes unchanged. */
+    fun strip(b: ByteArray, path: List<Int>, drop: Set<Int>, found: MutableSet<Int> = HashSet()): ByteArray {
+        val o = java.io.ByteArrayOutputStream()
+        for (f in fields(b)) {
+            if (path.isEmpty() && f.num in drop) { found.add(f.num); continue }
+            if (path.isNotEmpty() && f.num == path[0] && f.wt == 2) {
+                var j = f.valueStart; while (b[j].toInt() and 0x80 != 0) j++; j++   // past the length varint
+                val inner = strip(b.copyOfRange(j, f.end), path.drop(1), drop, found)
+                o.write(b, f.start, f.valueStart - f.start)
+                o.write(Pb.W().varint(inner.size.toLong()).toBytes()); o.write(inner)
+            } else o.write(b, f.start, f.end - f.start)
+        }
+        return o.toByteArray()
+    }
+
+    /** Frame fields for the record: raw bytes, secret fields stripped (config, module config, channel), ADMIN by hash only. */
     fun frameJson(f: Frame): JSONObject {
         val o = JSONObject().put("variant", f.variant).put("kind", f.kind)
         f.id?.let { o.put("frame_id", it) }
-        val secret = f.variant in SECRET_VARIANTS || f.packet?.port == PORT_ADMIN
-        if (secret) o.put("redacted", true).put("raw_sha256", sha256(f.raw)).put("raw_len", f.raw.size)
-        else o.put("raw", b64(f.raw))
+        // config / module config: the oneof section; channel: its settings (field 2) hold the psk
+        val section = (f.body as? ByteArray)?.let { b -> when (f.variant) {
+            5, 9 -> runCatching { fields(b).firstOrNull()?.num }.getOrNull()
+            10 -> 2
+            else -> null
+        } }
+        val rule = section?.let { STRIP[f.variant to it] }
+        when {
+            f.packet?.port == PORT_ADMIN -> o.put("redacted", true).put("raw_sha256", sha256(f.raw)).put("raw_len", f.raw.size)
+            rule != null -> {
+                val found = HashSet<Int>()
+                val kept = runCatching { strip(f.raw, listOf(f.variant, section), rule.keys, found) }.getOrNull()
+                if (kept == null) o.put("redacted", true).put("raw_sha256", sha256(f.raw)).put("raw_len", f.raw.size)
+                else {
+                    o.put("raw", b64(kept))
+                    if (found.isNotEmpty()) o.put("stripped", JSONArray(found.sorted().map { rule[it] })).put("orig_sha256", sha256(f.raw))
+                }
+            }
+            else -> o.put("raw", b64(f.raw))
+        }
+        if (f.variant == 5 || f.variant == 9) section?.let { o.put("section", it) }
         when (val b = f.body) {
             is ByteArray -> when {
                 f.variant == 2 -> o.put("packet", packetJson(f.packet!!))
-                f.variant in SECRET_VARIANTS -> Pb.read(b).keys.firstOrNull()?.let { o.put("section", it) }
+                f.variant in setOf(5, 9, 10) -> {}
                 else -> o.put(f.kind, runCatching { decode(b, VARIANT_SCHEMA[f.variant] ?: S("0 _ v")) }.getOrElse { JSONObject() })
             }
             is Long -> o.put(f.kind, if (f.variant == 8) b != 0L else b)

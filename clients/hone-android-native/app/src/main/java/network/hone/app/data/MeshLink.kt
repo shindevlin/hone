@@ -35,8 +35,7 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
     private var nextHeartbeatMs = 0L
     private var nonce = 0L
     private var packetId = (seed and 0x7FFFFFFF) or 1L      // §5: random start, counts up
-    private var replayOpen = false
-    private var replayUntilMs = 0L
+    private var fixedPosition = false
     private val timed = ArrayList<Pair<Long, Act>>()
     private var gotMyInfo = false
 
@@ -45,11 +44,10 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         return listOf(Act.Drain)                         // §1.1: drain once (old-session frames) before want_config
     }
 
-    fun onDisconnected() { state = State.DISCONNECTED; timed.clear(); replayOpen = false }
+    fun onDisconnected() { state = State.DISCONNECTED; timed.clear() }
 
-    /** The radio's queue came back empty. In CONNECTED that starts stage 1; after stage 2 it ends the replay. */
+    /** The radio's queue came back empty. In CONNECTED that starts stage 1. */
     fun onDrained(now: Long): List<Act> {
-        if (state == State.READY) replayOpen = false
         if (state != State.CONNECTED) return emptyList()
         state = State.STAGE1; stageStartMs = now; lastFrameMs = now
         return listOf(Act.Send(MeshProto.wantConfig(MeshProto.STAGE1_NONCE), "want_config 69420"))
@@ -95,11 +93,18 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             lastFrameMs = phoneRxMs
             when (f.variant) {
                 3 -> { gotMyInfo = true; (rec.optJSONObject("my_info")?.optLong("my_node_num", 0L))?.takeIf { it != 0L }?.let { ownNode = it; known.add(it) } }
-                4 -> rec.optJSONObject("node_info")?.let { ni ->
-                    ni.optLong("num", 0L).takeIf { it != 0L }?.let { n ->
+                4 -> (f.body as? ByteArray)?.let { ni ->
+                    val m = network.hone.app.fw.Pb.read(ni)
+                    (m[1]?.firstOrNull() as? Long)?.takeIf { it != 0L }?.let { n ->
                         known.add(n)
-                        if (n == ownNode) ni.optJSONObject("position")?.let { positionFix(it, phoneRxMs) }?.let { radioFix = it }
+                        // the radio's stored position: aged by its own time, never fresh without one
+                        if (n == ownNode) (m[3]?.firstOrNull() as? ByteArray)
+                            ?.let { MeshProto.positionFix(it, phoneRxMs, replay = true, fixedConfig = fixedPosition) }?.let { radioFix = it }
                     }
+                }
+                5 -> (f.body as? ByteArray)?.let { c ->   // position config: fixed_position (field 3) makes every own position "fixed"
+                    val pos = network.hone.app.fw.Pb.read(c)[2]?.firstOrNull() as? ByteArray
+                    if (pos != null) fixedPosition = (network.hone.app.fw.Pb.read(pos)[3]?.firstOrNull() as? Long ?: 0L) != 0L
                 }
                 7 -> acts += onComplete(f.body as Long, phoneRxMs)
                 8 -> if (f.body == 1L && !(stateAt == State.STAGE1 && !gotMyInfo)) {   // pre-2.8: early rebooted is the old boot's
@@ -108,7 +113,8 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             }
             f.packet?.let { p ->
                 if (p.from != 0L) known.add(p.from)
-                if (p.from == ownNode && p.port == 3) p.payload?.let { MeshProto.positionFix(it, phoneRxMs) }?.let { radioFix = it }
+                if (p.from == ownNode && p.port == 3) p.payload
+                    ?.let { MeshProto.positionFix(it, phoneRxMs, replay = p.isReplay, fixedConfig = fixedPosition) }?.let { radioFix = it }
             }
         }
         rec.put("dir", "in").put("transport", transport).put("phone_rx_ms", phoneRxMs).put("stage", stateAt.name.lowercase())
@@ -117,17 +123,10 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         rec.put("device_time_s", p?.rxTime ?: rec.optJSONObject("log_record")?.optLong("time")?.takeIf { it > 0 } ?: JSONObject.NULL)
         if (p != null) {
             rec.put("relayed_by", MeshProto.relayedBy(p, known))
-            // §3 step 5: history replayed right after stage 2 carries no rx_rssi
-            rec.put("replay", stateAt == State.READY && replayOpen && phoneRxMs <= replayUntilMs && p.rxRssi == null)
+            rec.put("replay", p.isReplay)   // spec 06 §3: LoRa transport with no rx_rssi, at any time
         } else rec.put("relayed_by", JSONObject.NULL).put("replay", false)
         rec.put("gps", MeshProto.gps(radioFix, phoneFix, phoneRxMs))
         return Ingest(rec, acts)
-    }
-
-    private fun positionFix(pos: JSONObject, rxMs: Long): MeshProto.Fix? {
-        if (!pos.has("latitude_i") || !pos.has("longitude_i")) return null
-        val t = pos.optLong("time", 0L).takeIf { it > 0 }?.times(1000) ?: rxMs
-        return MeshProto.Fix(pos.getInt("latitude_i") * 1e-7, pos.getInt("longitude_i") * 1e-7, null, t, "radio")
     }
 
     private fun onComplete(id: Long, now: Long): List<Act> = when {
@@ -139,7 +138,7 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             emptyList()
         }
         state == State.STAGE2 && id == MeshProto.STAGE2_NONCE -> {
-            state = State.READY; replayOpen = true; replayUntilMs = now + REPLAY_MAX_MS; nextHeartbeatMs = now + HEARTBEAT_MS
+            state = State.READY; nextHeartbeatMs = now + HEARTBEAT_MS
             ownNode?.let { listOf(Act.Send(MeshProto.getOwner(it, nextPacketId()), "admin get_owner")) } ?: emptyList()
         }
         else -> emptyList()
@@ -157,7 +156,6 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
 
     companion object {
         const val HEARTBEAT_MS = 30_000L
-        const val REPLAY_MAX_MS = 30_000L
 
         /** Reconnect wait after [failures] failed links: 2 s doubling to 5 min. */
         fun backoffMs(failures: Int): Long = (2_000L shl failures.coerceIn(0, 8)).coerceAtMost(300_000L)

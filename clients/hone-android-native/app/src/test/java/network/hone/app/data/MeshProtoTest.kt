@@ -73,6 +73,7 @@ class MeshProtoTest {
         assertEquals(-338_000_000, pj.getInt("latitude_i")); assertEquals(32L, pj.getLong("precision_bits"))
         val fix = MeshProto.positionFix(pos, 1L)!!
         assertEquals(-33.8, fix.lat, 1e-9); assertEquals(151.2, fix.lon, 1e-9); assertEquals(1796500000_000L, fix.atMs)
+        assertFalse(fix.ageUnknown)
     }
 
     @Test fun packedRepeatedAndSint() {
@@ -91,14 +92,54 @@ class MeshProtoTest {
         assertFalse(p.has("port"))
     }
 
-    @Test fun secretsAreRedacted() {
-        for (v in listOf(5, 9, 10)) {
-            val j = MeshProto.frameJson(MeshProto.fromRadio(fr(v, Pb.W().bytes(2, byteArrayOf(1, 2)).toBytes())))
-            assertTrue(j.getBoolean("redacted")); assertFalse(j.has("raw")); assertEquals(64, j.getString("raw_sha256").length)
-            assertEquals(2, j.getInt("section"))
-        }
-        val admin = MeshProto.frameJson(MeshProto.fromRadio(fr(2, packet(port = 6, payload = byteArrayOf(0x22, 1, 1)))))
-        assertTrue(admin.getBoolean("redacted")); assertFalse(admin.getJSONObject("packet").has("payload"))
+    private fun has(hay: ByteArray, needle: ByteArray) = (0..hay.size - needle.size).any { i -> needle.indices.all { hay[i + it] == needle[it] } }
+    private fun rawOf(j: org.json.JSONObject) = java.util.Base64.getDecoder().decode(j.getString("raw"))
+
+    @Test fun secretFieldsStrippedRestKeptRaw() {
+        val psk = "hunter2-wifi".toByteArray()
+        val net = Pb.W().b(1, true).bytes(3, "homenet".toByteArray()).bytes(4, psk).bytes(5, "pool.ntp.org".toByteArray())
+        val j = MeshProto.frameJson(MeshProto.fromRadio(fr(5, Pb.W().msg(4, net).toBytes())))
+        assertEquals(4, j.getInt("section"))
+        assertEquals(listOf("wifi_ssid", "wifi_psk"), (0 until j.getJSONArray("stripped").length()).map { j.getJSONArray("stripped").getString(it) })
+        val kept = rawOf(j)
+        assertFalse(has(kept, psk)); assertFalse(has(kept, "homenet".toByteArray())); assertTrue(has(kept, "pool.ntp.org".toByteArray()))
+        val inner = Pb.read(Pb.read(Pb.read(kept)[5]!!.single() as ByteArray)[4]!!.single() as ByteArray)
+        assertEquals(1L, inner[1]!!.single()); assertFalse(inner.containsKey(4))                            // still a valid message
+        assertEquals(64, j.getString("orig_sha256").length)
+
+        val sec = MeshProto.frameJson(MeshProto.fromRadio(fr(5, Pb.W().msg(8, Pb.W().bytes(1, byteArrayOf(1)).bytes(2, byteArrayOf(2, 2))
+            .bytes(3, byteArrayOf(3)).bytes(3, byteArrayOf(4))).toBytes())))
+        assertEquals(2, sec.getJSONArray("stripped").length())
+        assertTrue(Pb.read(Pb.read(Pb.read(rawOf(sec))[5]!!.single() as ByteArray)[8]!!.single() as ByteArray).keys == setOf(1))
+
+        val chPsk = ByteArray(16) { 7 }
+        val ch = MeshProto.frameJson(MeshProto.fromRadio(fr(10, Pb.W().u(1, 1).msg(2, Pb.W().bytes(2, chPsk).str(3, "Hone")).u(3, 2).toBytes())))
+        assertFalse(has(rawOf(ch), chPsk)); assertTrue(has(rawOf(ch), "Hone".toByteArray()))
+        val mqtt = MeshProto.frameJson(MeshProto.fromRadio(fr(9, Pb.W().msg(1, Pb.W().b(1, true).str(4, "pw").str(8, "msh")).toBytes())))
+        assertEquals(2, mqtt.getJSONArray("stripped").length())
+
+        val lora = fr(5, Pb.W().msg(6, Pb.W().u(1, 1)).toBytes())                                           // nothing secret: raw as is
+        val lj = MeshProto.frameJson(MeshProto.fromRadio(lora))
+        assertArrayEquals(lora, rawOf(lj)); assertFalse(lj.has("stripped"))
+
+        val admin = MeshProto.frameJson(MeshProto.fromRadio(fr(2, packet(port = 6, payload = Pb.W().bytes(101, ByteArray(8)).msg(4, Pb.W().str(2, "x")).toBytes()))))
+        assertTrue(admin.getBoolean("redacted")); assertFalse(admin.has("raw")); assertFalse(admin.getJSONObject("packet").has("payload"))
+        assertEquals(4, admin.getJSONObject("packet").getInt("admin_variant"))
+    }
+
+    @Test fun portPayloadsFromSpec06() {
+        assertEquals("hello", MeshProto.packetJson(MeshProto.packet(packet(port = 1, payload = "hello".toByteArray()))).getString("text"))
+        val ni = Pb.W().u(1, 0xa35ac7e4L).msg(4, Pb.W().u(1, 0x1ba689b0L).fx32(2, f32(-7.5f))).toBytes()
+        val n = MeshProto.packetJson(MeshProto.packet(packet(port = 71, payload = ni))).getJSONObject("decoded")
+        assertEquals(-7.5, n.getJSONObject("neighbors").getDouble("snr"), 1e-6)
+        val air = Pb.W().msg(4, Pb.W().u(2, 12).u(13, 420)).toBytes()
+        val a = MeshProto.packetJson(MeshProto.packet(packet(port = 67, payload = air))).getJSONObject("decoded").getJSONObject("air_quality_metrics")
+        assertEquals(12L, a.getLong("pm25_standard")); assertEquals(420L, a.getLong("co2"))
+        val host = Pb.W().msg(8, Pb.W().u(2, 8_000_000_000L)).toBytes()                                     // uint64 kept whole
+        assertEquals(8_000_000_000L, MeshProto.packetJson(MeshProto.packet(packet(port = 67, payload = host)))
+            .getJSONObject("decoded").getJSONObject("host_metrics").getLong("freemem_bytes"))
+        assertEquals("ok", MeshProto.packetJson(MeshProto.packet(packet(port = 36, payload = Pb.W().str(1, "ok").toBytes())))
+            .getJSONObject("decoded").getString("status"))
     }
 
     @Test fun otherVariantsDecodeOrStayRaw() {
@@ -136,6 +177,9 @@ class MeshProtoTest {
         val none = MeshProto.gps(radio.copy(atMs = now - 60_000), phone.copy(atMs = now - 30_000), now)
         assertTrue(none.getBoolean("no_fix")); assertEquals("phone", none.getJSONObject("last_fix").getString("src"))
         assertEquals(30L, none.getLong("last_fix_age_s"))
+        assertTrue(MeshProto.gps(radio.copy(fixed = true, src = "fixed"), null, now).getBoolean("no_fix"))          // fixed: never fresh
+        val noTime = MeshProto.gps(radio.copy(ageUnknown = true), null, now).getJSONObject("fix")
+        assertTrue(noTime.getBoolean("age_upper_bound_unknown"))
         val never = MeshProto.gps(null, null, now)
         assertTrue(never.getBoolean("no_fix")); assertTrue(never.has("last_fix")); assertTrue(never.isNull("last_fix"))
     }

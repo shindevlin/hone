@@ -13,8 +13,8 @@ class MeshLinkTest {
     private fun complete(n: Long) = Pb.W().uAlways(7, n).toBytes()
     private fun myInfo() = fr(3, Pb.W().u(1, own).toBytes())
     private fun nodeInfo(n: Long) = fr(4, Pb.W().u(1, n).toBytes())
-    private fun pkt(rssi: Boolean, from: Long = 0x1ba689b0L) = fr(2, Pb.W().fx32(1, from).fx32(2, 0xffffffffL)
-        .msg(4, Pb.W().u(1, 67).bytes(2, byteArrayOf(1))).fx32(7, 1796500000L).u(9, 2).u(15, 3).u(19, 0xe0)
+    private fun pkt(rssi: Boolean, from: Long = 0x1ba689b0L, transport: Long = 1) = fr(2, Pb.W().fx32(1, from).fx32(2, 0xffffffffL)
+        .msg(4, Pb.W().u(1, 67).bytes(2, byteArrayOf(1))).fx32(7, 1796500000L).u(9, 2).u(15, 3).u(19, 0xe0).u(21, transport)
         .also { if (rssi) it.u(12, -80) }.toBytes())
     private fun sends(a: List<MeshLink.Act>) = a.filterIsInstance<MeshLink.Act.Send>().map { it.what }
 
@@ -78,12 +78,31 @@ class MeshLinkTest {
         assertFalse(a.bytes.contentEquals(b.bytes))   // the radio drops a write identical to the last one
     }
 
-    @Test fun replayFlagAfterStage2() {
+    @Test fun replayIsLoRaWithoutRssiAtAnyTime() {
         val (l, t) = ready()
         assertTrue(l.ingest(pkt(rssi = false), t + 10, null).record.getBoolean("replay"))
         assertFalse(l.ingest(pkt(rssi = true), t + 20, null).record.getBoolean("replay"))
         l.onDrained(t + 30)
-        assertFalse(l.ingest(pkt(rssi = false), t + 40, null).record.getBoolean("replay"))   // live, from own node etc.
+        assertTrue(l.ingest(pkt(rssi = false), t + 3_600_000, null).record.getBoolean("replay"))          // no time window
+        assertFalse(l.ingest(pkt(rssi = false, from = own, transport = 0), t + 40, null).record.getBoolean("replay")) // own, internal
+    }
+
+    @Test fun ownPositionTimingAndFixedPosition() {
+        val (l, t0) = ready()
+        val t = 1_796_500_000_000L + t0   // a real wall-clock time, so Position.time is non-zero
+        fun pos(time: Long, src: Long) = Pb.W().fx32(1, 450_000_000L).fx32(2, (-930_000_000L) and 0xFFFFFFFFL).u(5, src).fx32(4, time).toBytes()
+        fun ownPos(time: Long, src: Long, rssi: Boolean) = fr(2, Pb.W().fx32(1, own).msg(4, Pb.W().u(1, 3).bytes(2, pos(time, src)))
+            .u(21, if (rssi) 0 else 1).toBytes())
+        val gps = l.ingest(ownPos((t - 5_000) / 1000, 2, rssi = true), t, null).record.getJSONObject("gps")
+        assertEquals("radio", gps.getJSONObject("fix").getString("src"))                                     // satellite time, 5 s old
+        // a replayed position with no time of its own is never fresh
+        assertTrue(l.ingest(ownPos(0, 2, rssi = false), t + 1, null).record.getJSONObject("gps").getBoolean("no_fix"))
+        // a manual position is "fixed", never a fresh fix
+        val manual = l.ingest(ownPos(t / 1000, 1, rssi = true), t + 2, null).record.getJSONObject("gps")
+        assertTrue(manual.getBoolean("no_fix")); assertEquals("fixed", manual.getJSONObject("last_fix").getString("src"))
+        // a radio set to a fixed position (position config field 3) makes even GPS-sourced positions fixed
+        l.ingest(fr(5, Pb.W().msg(2, Pb.W().b(3, true)).toBytes()), t + 3, null)
+        assertTrue(l.ingest(ownPos(t / 1000, 2, rssi = true), t + 4, null).record.getJSONObject("gps").getBoolean("no_fix"))
     }
 
     @Test fun everyRecordCarriesProvenance() {
