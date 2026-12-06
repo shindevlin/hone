@@ -62,7 +62,7 @@ fn h3_res(cell: &str) -> Option<u32> {
     Some(((v >> 52) & 0xF) as u32)
 }
 
-fn key_ok(chain: &Chain, gw: &str, kind: &str, pk: &str) -> bool {
+fn key_ok(chain: &Chain, sensor_id: &str, gw: &str, kind: &str, pk: &str) -> bool {
     match kind {
         "posting" => chain.store.get_account(gw).ok().flatten()
             .and_then(|a| a["keys"]["posting"].as_str().map(|k| k.eq_ignore_ascii_case(pk))).unwrap_or(false),
@@ -70,9 +70,18 @@ fn key_ok(chain: &Chain, gw: &str, kind: &str, pk: &str) -> bool {
             || crate::sensor_seat::seat_for_pubkey(chain, pk).is_some_and(|seat|
                 crate::sensor_seat::get(chain, &seat).is_some_and(|r|
                     ["owner", "account", "seat_account"].iter().any(|f| r[*f].as_str() == Some(gw)))),
+        // A bridge that holds the sensor's enrolled device key (nebra's mesh bridge) stamps for its owner.
+        "device" => chain.store.state_get(&format!("sensor_devkey:{sensor_id}"))
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|d| d["device_pubkey"].as_str().is_some_and(|k| !k.is_empty() && k.eq_ignore_ascii_case(pk))
+                && d["owner"].as_str() == Some(gw)),
+        // A phone with no account (app AnonRelayKey): its name is its key, nothing more is claimed.
+        "anon" => gw == anon_gw(pk),
         _ => false,
     }
 }
+
+fn anon_gw(pk: &str) -> String { format!("anon-{}", pk.get(..16).unwrap_or(pk).to_ascii_lowercase()) }
 
 /// Check a stamp against the commit it rides on. Ok(record to store) or Err(why it was ignored).
 pub fn check(chain: &Chain, stamp: &Value, sensor_id: &str, batch_hash: &str, seq: Option<u64>,
@@ -87,9 +96,10 @@ pub fn check(chain: &Chain, stamp: &Value, sensor_id: &str, batch_hash: &str, se
         return Err("stamp is for another record".into());
     }
     if let (Some(a), Some(b)) = (seq, p["seq"].as_u64()) { if a != b { return Err("seq differs".into()); } }
-    let gw = p["gw"].as_str().ok_or("no gw")?;
+    let anon = (kind == "anon").then(|| anon_gw(pk));
+    let gw = p["gw"].as_str().or(anon.as_deref()).ok_or("no gw")?;
     if let Some(g) = gateway { if g != gw { return Err("gw is not the gateway".into()); } }
-    if !key_ok(chain, gw, kind, pk) { return Err(format!("{kind} key is not {gw}'s")); }
+    if !key_ok(chain, sensor_id, gw, kind, pk) { return Err(format!("{kind} key is not {gw}'s")); }
     let no_fix = p["no_fix"] == true;
     let (cell, res) = match p["cell"].as_str() {
         Some(c) => {
@@ -103,6 +113,7 @@ pub fn check(chain: &Chain, stamp: &Value, sensor_id: &str, batch_hash: &str, se
     let posted = now_ms();
     let observed = p["observed_at"].as_u64();
     Ok(json!({
+        "batch_hash": batch_hash,
         "cell": cell, "res": res, "loc_src": p["loc_src"], "t": p["t"], "gw": gw, "key": kind,
         "acc_m": p["acc_m"], "rssi": p["rssi"],
         "observed_at": observed, "posted_at": posted,
@@ -121,21 +132,63 @@ fn when(r: &Value) -> u64 {
     r["observed_at"].as_u64().or_else(|| r["t"].as_u64().map(|t| if t < 100_000_000_000 { t * 1000 } else { t })).unwrap_or(0)
 }
 
-pub fn store(chain: &Chain, entry_hash: &str, sensor_id: &str, rec: &Value) {
+/// Keep one relayer's stamp. `entry_hash` is the entry it rode on; None for a duplicate of a batch the
+/// chain already has (a second relayer heard the same signed reading): the stamp is kept by sensor + batch
+/// only, the entry is not applied again. Side records only, nothing on chain changes.
+pub fn store(chain: &Chain, entry_hash: Option<&str>, sensor_id: &str, rec: &Value) {
     let gw = rec["gw"].as_str().unwrap_or("");
+    let bh = rec["batch_hash"].as_str().unwrap_or("");
     let mut r = rec.clone();
-    r["entry"] = entry_hash.into();
+    if let Some(h) = entry_hash { r["entry"] = h.into(); }
     r["sensor_id"] = sensor_id.into();
     let b = serde_json::to_vec(&r).unwrap_or_default();
-    let at = format!("heard_at:{entry_hash}:{gw}");
+    let at = match entry_hash {
+        Some(h) => format!("heard_at:{h}:{gw}"),
+        None => format!("heard_batch:{sensor_id}:{bh}:{gw}"),
+    };
     let _ = chain.store.set_meta(&at, &b);
+    if entry_hash.is_some() { let _ = chain.store.set_meta(&format!("heard_batch:{sensor_id}:{bh}:{gw}"), &b); }
     if let Some(id) = rec["fix_key_id"].as_str() {
         let _ = chain.store.set_meta(&format!("heard_key:{id}"), at.as_bytes());
     }
+    let _ = chain.store.set_meta(&format!("heard_recent:{:010}:{sensor_id}:{bh}:{gw}", when(rec) / HOUR_MS),
+                                 &serde_json::to_vec(&public(&r)).unwrap_or_default());
     // A backlog posted late must not replace a newer observation as "last heard".
     if last(chain, sensor_id).map_or(true, |old| when(rec) >= when(&old)) {
         let _ = chain.store.set_meta(&format!("heard_last:{sensor_id}"), &b);
     }
+}
+
+const HOUR_MS: u64 = 3_600_000;
+
+/// What /live may show: the relayer's public cell and times, never the encrypted fix or its key.
+fn public(r: &Value) -> Value {
+    let mut o = serde_json::Map::new();
+    for k in ["sensor_id", "batch_hash", "entry", "cell", "res", "observed_at", "posted_at", "delayed", "gw", "key",
+              "device", "no_fix", "last_fix_age_s"] {
+        if !r[k].is_null() { o.insert(k.into(), r[k].clone()); }
+    }
+    Value::Object(o)
+}
+
+/// The chain already holds this batch (chain.rs `sensor_batch:` key).
+pub fn committed(chain: &Chain, sensor_id: &str, batch_hash: &str) -> bool {
+    chain.store.state_get(&format!("sensor_batch:{sensor_id}:{batch_hash}")).is_some()
+}
+
+/// Every relayer stamp heard since `since_ms` (observed time, hour buckets), newest buckets first, at most `limit`.
+pub fn recent(chain: &Chain, since_ms: u64, limit: usize) -> Vec<Value> {
+    let (from, to) = (since_ms / HOUR_MS, now_ms() / HOUR_MS + 1);
+    let mut out = vec![];
+    for h in (from..=to).rev() {
+        if out.len() >= limit { break; }
+        chain.store.for_each_meta_prefix(&format!("heard_recent:{h:010}:"), |_, v| {
+            if out.len() < limit {
+                if let Ok(x) = serde_json::from_slice::<Value>(v) { if when(&x) >= since_ms { out.push(x) } }
+            }
+        });
+    }
+    out
 }
 
 /// The phone publishes a reading's fix key once reveal_after has passed. Anyone may post it: the key
@@ -166,10 +219,18 @@ pub fn reveal(chain: &Chain, key_id_in: &str, key_b64: &str) -> Result<Value, (u
 
 /// Every stamp kept for one entry (first relayer and any witnesses).
 pub fn for_entry(chain: &Chain, entry_hash: &str) -> Vec<Value> {
-    let mut out = vec![];
+    let mut out: Vec<Value> = vec![];
     chain.store.for_each_meta_prefix(&format!("heard_at:{entry_hash}:"), |_, v| {
         if let Ok(x) = serde_json::from_slice(v) { out.push(x) }
     });
+    // Witnesses: other relayers of the same signed batch (their own entries were duplicates).
+    if let Some((sid, bh)) = out.first().and_then(|r| Some((r["sensor_id"].as_str()?.to_string(), r["batch_hash"].as_str()?.to_string()))) {
+        let mut more = vec![];
+        chain.store.for_each_meta_prefix(&format!("heard_batch:{sid}:{bh}:"), |_, v| {
+            if let Ok(x) = serde_json::from_slice::<Value>(v) { more.push(x) }
+        });
+        for m in more { if !out.iter().any(|o| o["gw"] == m["gw"]) { out.push(m) } }
+    }
     out
 }
 
@@ -219,5 +280,45 @@ mod tests {
     fn when_prefers_observed_at() {
         assert_eq!(when(&json!({"observed_at": 5, "t": 9})), 5);
         assert_eq!(when(&json!({"t": 1_700_000_000})), 1_700_000_000_000);
+    }
+
+    fn signed(sk: &ed25519_dalek::SigningKey, kind: &str, p: Value) -> Value {
+        use ed25519_dalek::Signer;
+        let payload = p.to_string();
+        json!({ "payload": payload, "key": kind, "pub": hex::encode(sk.verifying_key().to_bytes()),
+                "sig": hex::encode(sk.sign(payload.as_bytes()).to_bytes()) })
+    }
+
+    #[test]
+    fn second_relayer_and_bridge_stamps_are_kept_by_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let chain = Chain::new(crate::store::Store::open(dir.path()).unwrap(), "n".into(), "t".into());
+        let now = now_ms();
+        let base = json!({"kind": "heard_at", "sensor_id": "mesh-a35ac7e4", "batch_hash": "bh1", "observed_at": now,
+                          "device": {"id": "x"}, "cell": "876d75d96ffffff"});
+        // Phone with no account: anon key, no gw.
+        let phone = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let r1 = check(&chain, &signed(&phone, "anon", base.clone()), "mesh-a35ac7e4", "bh1", None, None).unwrap();
+        assert!(r1["gw"].as_str().unwrap().starts_with("anon-"));
+        // An anon key cannot claim an account.
+        let mut claim = base.clone(); claim["gw"] = "josh".into();
+        assert!(check(&chain, &signed(&phone, "anon", claim), "mesh-a35ac7e4", "bh1", None, None).is_err());
+        // nebra's bridge holds the sensor's enrolled device key and stamps for the owner.
+        let bridge = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        chain.store.state_set("sensor_devkey:mesh-a35ac7e4", &serde_json::to_vec(&json!({
+            "device_pubkey": hex::encode(bridge.verifying_key().to_bytes()), "owner": "josh"})).unwrap()).unwrap();
+        let mut b = base.clone(); b["gw"] = "josh".into();
+        let r2 = check(&chain, &signed(&bridge, "device", b.clone()), "mesh-a35ac7e4", "bh1", None, Some("josh")).unwrap();
+        b["gw"] = "shin".into();
+        assert!(check(&chain, &signed(&bridge, "device", b), "mesh-a35ac7e4", "bh1", None, None).is_err());
+        // First relayer's entry is applied; the second is a duplicate kept by batch only.
+        store(&chain, Some("h1"), "mesh-a35ac7e4", &r2);
+        store(&chain, None, "mesh-a35ac7e4", &r1);
+        let all = for_entry(&chain, "h1");
+        assert_eq!(all.len(), 2, "{all:?}");
+        let rec = recent(&chain, now - 1000, 10);
+        assert_eq!(rec.len(), 2);
+        assert!(rec.iter().all(|r| r["fix_enc"].is_null() && r["cell"] == "876d75d96ffffff"));
+        assert!(recent(&chain, now + 10_000, 10).is_empty());
     }
 }
