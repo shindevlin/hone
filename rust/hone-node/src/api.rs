@@ -283,6 +283,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/bird/card/:card", get(|State(s): State<AppState>, axum::extract::Path(x): axum::extract::Path<String>| async move { Json(crate::bird_cards::card_view(&s.chain, &x)) }))
         .route("/api/bird/:bird_id", get(|State(s): State<AppState>, axum::extract::Path(x): axum::extract::Path<String>| async move { Json(crate::bird_cards::bird_view(&s.chain, &x)) }))
         .route("/api/sensor/:id", get(get_sensor))
+        .route("/api/sensor/heard/recent", get(get_heard_recent))
         .route("/api/sensor/heard/:entry", get(get_heard_at))
         .route("/api/sensor/heard/reveal", post(post_heard_reveal))
         .route("/api/sensors/:sensor_id/consensus/:epoch", get(get_sensor_consensus))
@@ -4641,6 +4642,17 @@ async fn post_sensor_commit(
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "accepted": false, "error": format!("reading refused: {why}") })));
         }
     }
+    // A second relayer of a batch the chain already holds: keep its heard_at stamp (where and when this
+    // relayer heard the same signed reading) and stop. The entry is not applied again; no side state moves.
+    if crate::heard_at::committed(&s.chain, &body.sensor_id, &body.batch_hash) {
+        let heard = match body.heard_at.as_ref().map(|st| crate::heard_at::check(&s.chain, st, &body.sensor_id, &body.batch_hash, None,
+                                     body.gateway_account.as_deref().filter(|g| !g.is_empty()))) {
+            Some(Ok(rec)) => { crate::heard_at::store(&s.chain, None, &body.sensor_id, &rec); "stored".to_string() }
+            Some(Err(why)) => why,
+            None => "no stamp".to_string(),
+        };
+        return (StatusCode::OK, Json(serde_json::json!({ "accepted": true, "duplicate": true, "hash": null, "heard": heard })));
+    }
     let epoch = s.chain.current_epoch();
 
     // ── Phase 1: Extract submitter /24 network prefix ─────────────────────────
@@ -4701,7 +4713,7 @@ async fn post_sensor_commit(
     if let (Some(stamp), Some(h)) = (body.heard_at.as_ref(), result.0["hash"].as_str()) {
         match crate::heard_at::check(&s.chain, stamp, &body.sensor_id, &body.batch_hash, None,
                                      body.gateway_account.as_deref().filter(|g| !g.is_empty())) {
-            Ok(rec) => crate::heard_at::store(&s.chain, h, &body.sensor_id, &rec),
+            Ok(rec) => crate::heard_at::store(&s.chain, Some(h), &body.sensor_id, &rec),
             Err(why) => tracing::info!("heard_at ignored for {} {}: {}", body.sensor_id, h, why),
         }
     }
@@ -11979,6 +11991,16 @@ async fn post_heard_reveal(State(s): State<AppState>, Json(b): Json<serde_json::
         Ok(fix) => (StatusCode::OK, Json(serde_json::json!({ "ok": true, "fix": fix }))),
         Err((code, why)) => (StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST), Json(serde_json::json!({ "ok": false, "error": why }))),
     }
+}
+
+/// GET /api/sensor/heard/recent?since=<ms>&limit=<n>: every relayer stamp observed since `since` (default the
+/// last hour, at most 24 h back, limit 2000): public cell, times, relayer and device. For /live.
+async fn get_heard_recent(State(s): State<AppState>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Json<serde_json::Value> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let since = q.get("since").and_then(|v| v.parse::<u64>().ok()).unwrap_or(now.saturating_sub(3_600_000))
+        .max(now.saturating_sub(86_400_000));
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(2000).min(2000);
+    Json(serde_json::json!({ "since": since, "heard": crate::heard_at::recent(&s.chain, since, limit) }))
 }
 
 /// GET /api/sensor/heard/:entry: where the relaying devices heard this entry (heard_at.rs).
