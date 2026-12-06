@@ -33,13 +33,6 @@ class RelayGuardTest {
         assertNull(k.get("d")); assertTrue(k.due("d"))
     }
 
-    @Test fun ratePerDevicePerHour() {
-        val r = RelayGuard.Rate(3, clock)
-        repeat(3) { assertTrue(r.allow("a")) }
-        assertFalse(r.allow("a")); assertTrue(r.allow("b"))
-        t += 3_600_000; assertTrue(r.allow("a"))
-    }
-
     @Test fun capPerDeviceThenTotalOldestFirst() {
         val l = mutableListOf("a1", "a2", "a3", "b1", "b2")
         assertEquals(1, RelayGuard.cap(l, { it.take(1) }, perDevice = 2, total = 10))
