@@ -63,12 +63,13 @@ object HeardAt {
     /**
      * The signed envelope for a relayed record: when it was heard (observed_at), by which device, and where
      * (exact fix encrypted, grid cell public, or no_fix plus the last fix's age). Always made: a reading is
-     * never relayed without them. Null only when this phone has no account to sign with.
+     * never relayed without them. A phone with no account signs with its anonymous relay key ([AnonRelayKey]) and
+     * leaves gw out. Null only when signing fails.
      */
     fun stamp(ctx: Context, sensorId: String, batchHash: String, seq: Long?, rssi: Int?,
               transport: String = "ble", observedAtMs: Long = System.currentTimeMillis(),
               clockId: String? = null, deviceTimeMs: Long? = null): JSONObject? = runCatching {
-        val gw = Telemetry.account(ctx) ?: return null
+        val gw = Telemetry.account(ctx)
         val (fresh, last) = fixNow(ctx)
         val home = (fresh ?: last)?.let { f -> atHome(ctx, Location("").apply { latitude = f.lat; longitude = f.lon }) } ?: true
         val (obs, secret) = Observation.build(observedAtMs, device(ctx, transport), fresh, last, home)
@@ -79,9 +80,32 @@ object HeardAt {
         )
         payload.putAll(obs)
         payload.putAll(DeviceClock.fields(ctx, clockId, deviceTimeMs, System.currentTimeMillis()))
-        val s = Telemetry.signer(ctx, gw)
-        JSONObject(Canonical.envelope(Canonical.encode(payload.filterValues { it != null }), s.keyType, s.seed))
+        JSONObject(envelope(payload, gw?.let { Telemetry.signer(ctx, it) } ?: Telemetry.Signer("anon", AnonRelayKey.seed(ctx))))
     }.getOrNull()
+
+    /** The signed heard_at envelope; key "posting"/"seat" for an account's phone, "anon" for a phone without one. */
+    fun envelope(payload: Map<String, Any?>, s: Telemetry.Signer): Map<String, Any> =
+        Canonical.envelope(Canonical.encode(payload.filterValues { it != null }), s.keyType, s.seed)
+}
+
+/**
+ * Per-install anonymous relay key (Q25, 6 Dec): lets a phone with no Hone account still sign where and when it heard a
+ * board. Ed25519, made on first use, sealed by a non-exportable Keystore key (hone-node/anon_relay.sealed). Never tied
+ * to an account, never logged or exported; only its public key leaves the phone, inside heard_at.
+ */
+object AnonRelayKey {
+    private const val ALIAS = "hone.anonrelay.wrap"
+
+    @Synchronized
+    fun seed(ctx: Context): ByteArray {
+        val f = java.io.File(ctx.filesDir, "hone-node/anon_relay.sealed")
+        if (f.exists()) return network.hone.app.telemetry.Vault.open(ALIAS, f.readBytes()) ?: error("anonymous relay key unwrap failed")
+        val sk = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        f.parentFile?.mkdirs()
+        val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+        tmp.writeBytes(network.hone.app.telemetry.Vault.seal(ALIAS, sk)); tmp.renameTo(f)
+        return sk
+    }
 }
 
 /** Per-day relay counts, sent with device status so what each phone carried can be seen remotely. */

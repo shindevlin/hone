@@ -54,4 +54,23 @@ class BoardRelayTest {
         assertTrue(r.take("b", 20))                                                                // another board is not slowed
         assertTrue(r.take("a", 1000))                                                              // window moved on
     }
+
+    @Test fun aPhoneWithoutAnAccountStampsWithItsAnonymousKey() {
+        val seed = ByteArray(32) { it.toByte() }
+        val payload = linkedMapOf<String, Any?>("v" to 2, "kind" to "heard_at", "sensor_id" to "s", "batch_hash" to "h", "gw" to null)
+        val e = HeardAt.envelope(payload, network.hone.app.telemetry.Telemetry.Signer("anon", seed))
+        assertEquals("anon", e["key"])
+        val p = e["payload"] as String
+        assertFalse("\"gw\"" in p)
+        val pub = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
+        assertEquals(pub.joinToString("") { "%02x".format(it) }, e["pub"])
+        assertTrue(FlipperFrames.verify(pub, p.toByteArray(), FlipperSync.unhex(e["sig"] as String)))
+    }
+
+    @Test fun oneRateConstant() {
+        val r = Pure.Rate()
+        repeat(BoardRelay.BOARD_RATE_LIMIT) { assertTrue(r.take("a", 0)) }
+        assertFalse(r.take("a", 1))
+        assertTrue(r.take("a", BoardRelay.BOARD_RATE_WINDOW_MS))
+    }
 }

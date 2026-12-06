@@ -10,20 +10,22 @@ import java.io.File
  * Flipper or mesh radio submits through any nearby phone running Hone, no pairing to the owner).
  *
  * - The board's SENSOR_DATA_COMMIT and its signature go to POST /api/sensor/commit unchanged; the phone never re-signs.
- * - The phone adds only the relayer stamp: gateway_account (this phone's account) and heard_at (signed by this
- *   phone: received_at, relaying device, transport, GPS cell or no_fix). Without an account here there is no stamp;
- *   the reading still goes in.
+ * - The phone adds only the relayer stamp: gateway_account (this phone's account, if any) and heard_at (signed by this
+ *   phone: received_at, relaying device, transport, GPS cell or no_fix). A phone with no account signs heard_at with
+ *   its anonymous relay key (AnonRelayKey) and sends no gateway_account; a reading is never held for another phone.
  * - Only verified readings leave: the signature must check against the device key the chain has enrolled for the
  *   sensor, under the same owner. No key enrolled = record-only (the raw packet is already in the radio record).
- * - No drop: a reading waits in board_held.jsonl while no node answers the key lookup or the board is over its rate,
+ * - No drop: a reading waits in board_held.jsonl while no node answers the key lookup or the board is over
+ *   [BOARD_RATE_LIMIT] readings per [BOARD_RATE_WINDOW_MS],
  *   then goes to CommitQueue (durable). De-duplicated by sensor + batch hash.
  *
  * Callers: MeshRadio (port 256). The Flipper relay can hand its verified-message form in through [offer] too.
  */
 object BoardRelay {
     private const val TAG = "HoneBoardRelay"
-    const val PER_DEVICE = 30                 // readings per board per window
-    const val WINDOW_MS = 10 * 60_000L
+    /** Readings one board may submit through this phone per [BOARD_RATE_WINDOW_MS] (Q26, default 30 per 10 min). */
+    const val BOARD_RATE_LIMIT = 30
+    const val BOARD_RATE_WINDOW_MS = 10 * 60_000L
     const val HELD_CAP_BYTES = 5L * 1024 * 1024
 
     /** One reading as the board signed it: its SENSOR_DATA_COMMIT fields and signature (the message is rebuilt from
@@ -50,7 +52,7 @@ object BoardRelay {
         }
 
         /** Per-board sliding window. */
-        class Rate(private val limit: Int = PER_DEVICE, private val windowMs: Long = WINDOW_MS) {
+        class Rate(private val limit: Int = BOARD_RATE_LIMIT, private val windowMs: Long = BOARD_RATE_WINDOW_MS) {
             private val seen = HashMap<String, ArrayDeque<Long>>()
             @Synchronized fun take(id: String, now: Long): Boolean {
                 val q = seen.getOrPut(id) { ArrayDeque() }
