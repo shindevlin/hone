@@ -73,4 +73,14 @@ class BoardRelayTest {
         assertFalse(r.take("a", 1))
         assertTrue(r.take("a", BoardRelay.BOARD_RATE_WINDOW_MS))
     }
+
+    @Test fun aStampForAnotherRecordDoesNotRide() {
+        val s = Pure.fromMesh(reading())!!
+        fun st(sid: String, bh: String) = JSONObject().put("payload", JSONObject().put("sensor_id", sid).put("batch_hash", bh).toString())
+        assertTrue(Pure.stampFits(st(s.sensorId, s.batchHash), s))
+        assertFalse(Pure.stampFits(st(s.sensorId, "other"), s))
+        assertFalse(Pure.stampFits(st("other", s.batchHash), s))
+        assertFalse(Pure.stampFits(JSONObject().put("payload", "not json"), s))
+        assertFalse(Pure.stampFits(null, s))
+    }
 }

@@ -233,6 +233,13 @@ object HoneAnnounceScanner {
     private const val PARK_PER_DEVICE = 500
     private const val PARK_TOTAL = 5_000
 
+    /** A Flipper was just enrolled or came back after a silence: look its key up again now, not after the back-off. */
+    fun fresh(ctx: Context, devId: String) {
+        keys.forget(devId)
+        BoardRelay.fresh(ctx, "flipper-$devId-")
+        scope.launch { releaseParked() }
+    }
+
     /** Relay other people's Hone devices too (Settings, default on). Own devices are always relayed. */
     fun relayNearby(ctx: Context) = ctx.getSharedPreferences("hone_relay", Context.MODE_PRIVATE).getBoolean("nearby", true)
     fun setRelayNearby(ctx: Context, on: Boolean) =
@@ -248,8 +255,10 @@ object HoneAnnounceScanner {
         synchronized(this) {
             if (parked.any { it.optString("frame") == o.optString("frame") }) return
             parked.add(o)
-            val dropped = RelayGuard.cap(parked, { it.optString("dev") }, PARK_PER_DEVICE, PARK_TOTAL)
-            if (dropped > 0) Log.w(TAG, "unverified frames full: dropped $dropped oldest")
+            // Own devices (by their announce) are never dropped here; unknown third-party ones are bounded.
+            val mine = { o: JSONObject -> account.isNotEmpty() && _devices.value[o.optString("dev")]?.owner == account }
+            val dropped = RelayGuard.capUnprotected(parked, { it.optString("dev") }, mine, PARK_PER_DEVICE, PARK_TOTAL)
+            if (dropped > 0) { Log.w(TAG, "unverified frames full: dropped $dropped oldest"); appCtx?.let { RelayStats.add(it, "unverified_dropped", dropped) } }
             saveParked()
         }
         scope.launch { releaseParked() }
@@ -564,6 +573,8 @@ object HoneAnnounceScanner {
 
     private fun publish(d0: HoneDevice, address: String) {
         val prev = _devices.value[d0.deviceId]
+        if (d0.signatureOk && (prev == null || System.currentTimeMillis() - prev.lastSeenMs > BoardRelay.FRESH_AFTER_MS))
+            appCtx?.let { c -> fresh(c, d0.deviceId) }
         val d = d0.copy(relayed = relayedBy[d0.deviceId] ?: 0, queued = prev?.queued ?: 0)
         _devices.value = _devices.value + (d.deviceId to d)
         appCtx?.let { c -> runCatching { FlipperLog.seen(c, d) } }
@@ -576,6 +587,7 @@ object HoneAnnounceScanner {
             scope.launch {
                 val ok = chainOwner(d)
                 chainChecked[d.deviceId] = ok to System.currentTimeMillis()
+                if (ok == true && last?.first != true) appCtx?.let { c -> fresh(c, d.deviceId) }   // enrolled since last look
                 _devices.value[d.deviceId]?.let {
                     _devices.value = _devices.value + (d.deviceId to it.copy(chainOwnerOk = ok))
                 }

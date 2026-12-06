@@ -113,15 +113,16 @@ object RelayStats {
     private fun p(ctx: Context) = ctx.getSharedPreferences("hone_relay_stats", Context.MODE_PRIVATE)
     private fun today() = java.time.LocalDate.now().toString()
 
-    @Synchronized fun add(ctx: Context, key: String) {
+    @Synchronized fun add(ctx: Context, key: String, n: Int = 1) {
         val p = p(ctx); val d = today()
         val e = p.edit()
         if (p.getString("day", null) != d) { e.clear(); e.putString("day", d) }
-        e.putInt(key, (if (p.getString("day", null) == d) p.getInt(key, 0) else 0) + 1).apply()
+        e.putInt(key, (if (p.getString("day", null) == d) p.getInt(key, 0) else 0) + n).apply()
     }
 
     fun snapshot(ctx: Context): Map<String, Any?> = p(ctx).let { p ->
         mapOf("day" to p.getString("day", null), "heard" to p.getInt("heard", 0), "located" to p.getInt("located", 0),
-            "accepted" to p.getInt("accepted", 0), "refused" to p.getInt("refused", 0))
+            "accepted" to p.getInt("accepted", 0), "refused" to p.getInt("refused", 0), "board" to p.getInt("board", 0),
+            "board_dropped" to p.getInt("board_dropped", 0), "unverified_dropped" to p.getInt("unverified_dropped", 0))
     }
 }

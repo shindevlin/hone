@@ -28,6 +28,9 @@ object RelayGuard {
 
         @Synchronized fun found(id: String, pubkey: String, owner: String) { m[id] = E(pubkey, owner, now(), 0, 0) }
 
+        /** Forget what is known about these devices (enrolled, or back after a silence): the next lookup is due now. */
+        @Synchronized fun forget(prefix: String) { m.keys.removeAll { it.startsWith(prefix) } }
+
         /** [offline] = no node answered (short wait, no back-off); else the chain does not know the device. */
         @Synchronized fun missing(id: String, offline: Boolean) {
             val prev = m[id]
@@ -36,6 +39,20 @@ object RelayGuard {
             val wait = minOf(UNKNOWN_FIRST_MS shl minOf(fails - 1, 10), KEY_TTL_MS)
             m[id] = E(null, null, now(), now() + wait, fails)
         }
+    }
+
+    /**
+     * [cap] for the unprotected items only (unknown or unverified third-party devices); protected ones (the phone
+     * owner's own devices, devices whose key is verified on chain) are never dropped here. Returns how many were dropped.
+     */
+    fun <T> capUnprotected(list: MutableList<T>, idOf: (T) -> String, isProtected: (T) -> Boolean, perDevice: Int, total: Int): Int {
+        val open = list.withIndex().filterNot { isProtected(it.value) }.toMutableList()
+        cap(open, { idOf(it.value) }, perDevice, total)
+        val keep = open.mapTo(HashSet()) { it.index }
+        val before = list.size
+        val kept = list.filterIndexed { i, v -> isProtected(v) || i in keep }
+        list.clear(); list.addAll(kept)
+        return before - list.size
     }
 
     /** Bounded per device and in total: the oldest go first. Returns how many were dropped. */

@@ -27,6 +27,12 @@ object BoardRelay {
     const val BOARD_RATE_LIMIT = 30
     const val BOARD_RATE_WINDOW_MS = 10 * 60_000L
     const val HELD_CAP_BYTES = 5L * 1024 * 1024
+    /** Unknown or unverified third-party sensors only: held readings per sensor and in all, key lookups per drain. */
+    const val HELD_PER_UNKNOWN_SENSOR = 500
+    const val HELD_UNKNOWN_TOTAL = 5_000
+    const val LOOKUPS_PER_RUN = 16
+    /** A sensor heard again after this long is "fresh": its key lookup back-off restarts. */
+    const val FRESH_AFTER_MS = 10 * 60_000L
 
     /** One reading as the board signed it: its SENSOR_DATA_COMMIT fields and signature (the message is rebuilt from
      *  these fields, so what is checked is exactly what the node checks). */
@@ -64,6 +70,12 @@ object BoardRelay {
             }
         }
 
+        /** The stamp belongs to this reading (same sensor and batch); a stamp for another record is not sent. */
+        fun stampFits(stamp: JSONObject?, s: Signed): Boolean = stamp != null && runCatching {
+            val p = JSONObject(stamp.getString("payload"))
+            p.optString("sensor_id") == s.sensorId && p.optString("batch_hash") == s.batchHash
+        }.getOrDefault(false)
+
         /** The commit body: the board's fields and signature as signed, plus the relayer stamp. */
         fun body(s: Signed, gateway: String?, heardAt: JSONObject?): String =
             JSONObject(SensorWire.commitBody(SensorReadingBatch(s.sensorId, s.owner, s.batchHash, s.count, s.sensorType),
@@ -83,6 +95,14 @@ object BoardRelay {
     // ponytail: in-memory de-dup (mesh repeats arrive within seconds); the chain also counts a batch once.
     private val seen = LinkedHashSet<String>()
     private val keys = RelayGuard.KeyCache()
+    private val lastOffer = HashMap<String, Long>()
+
+    /** A board was just enrolled, or announced itself after a silence: look its key up again on the next drain
+     *  instead of waiting out the back-off. [prefix]: a sensor id, or "flipper-<devId>-" for all of a Flipper's. */
+    fun fresh(ctx: Context, prefix: String) {
+        keys.forget(prefix)
+        runCatching { drain(ctx) }
+    }
 
     private fun heldFile(ctx: Context) = File(File(ctx.filesDir, "hone-node").apply { mkdirs() }, "board_held.jsonl")
 
@@ -93,8 +113,10 @@ object BoardRelay {
             if (!seen.add("${s.sensorId}/${s.batchHash}")) return
             while (seen.size > 4096) seen.remove(seen.first())
         }
+        val back = synchronized(lastOffer) { lastOffer.put(s.sensorId, receivedAtMs).let { it != null && receivedAtMs - it > FRESH_AFTER_MS } }
+        if (back) keys.forget(s.sensorId)
         // [heardAt]: a stamp made when the reading was heard (the Flipper relay parks frames whose key is not known yet).
-        val stamp = heardAt ?: runCatching { HeardAt.stamp(ctx, s.sensorId, s.batchHash, s.seq, rssi, transport, receivedAtMs) }.getOrNull()
+        val stamp = heardAt?.takeIf { Pure.stampFits(it, s) } ?: runCatching { HeardAt.stamp(ctx, s.sensorId, s.batchHash, s.seq, rssi, transport, receivedAtMs) }.getOrNull()
         val body = Pure.body(s, network.hone.app.telemetry.Telemetry.account(ctx), stamp)
         val item = JSONObject().put("signed", JSONObject().put("sensor_id", s.sensorId).put("owner", s.owner)
             .put("batch_hash", s.batchHash).put("count", s.count).put("type", s.sensorType)
@@ -103,30 +125,58 @@ object BoardRelay {
         runCatching { drain(ctx) }
     }
 
-    /** Held readings whose key is known and whose board is within its rate go to CommitQueue. Call from the service loop. */
+    /** Held readings whose key is known and whose board is within its rate go to CommitQueue. Call from the service loop.
+     *  No drop for the owner's own boards or boards whose key is verified on chain (only the 5 MB storage guard);
+     *  unknown third-party sensors are capped per sensor and in total, and key lookups are capped per run, so made-up
+     *  sensor ids on the mesh cannot push genuine readings out. */
     @Synchronized
     fun drain(ctx: Context, lookup: (String) -> Key? = ::chainKey) {
         val f = heldFile(ctx)
         val lines = runCatching { f.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
         if (lines.isEmpty()) return
-        val keep = ArrayList<String>()
+        val me = network.hone.app.telemetry.Telemetry.account(ctx)
+        val keep = ArrayList<Pair<String, Signed>>()
         val now = System.currentTimeMillis()
+        val known = HashMap<String, Key?>()
+        val refetched = HashSet<String>()
+        var budget = LOOKUPS_PER_RUN
+        fun key(id: String, again: Boolean = false): Key? {
+            if (!again) { if (id in known) return known[id]; keys.get(id)?.let { return Key(it.first, it.second).also { k -> known[id] = k } } }
+            if (budget <= 0) return null                                       // next run; not remembered
+            budget--
+            return lookup(id).also { known[id] = it }
+        }
         for (l in lines) {
             val j = runCatching { JSONObject(l) }.getOrNull() ?: continue
             val g = j.getJSONObject("signed")
             val s = Signed(g.getString("sensor_id"), g.getString("owner"), g.getString("batch_hash"), g.getLong("count"),
                 g.getString("type"), g.getString("sig"),
                 if (g.has("seq")) g.getLong("seq") else null, g.optString("prev_head").ifEmpty { null })
-            when (Pure.verdict(s, lookup(s.sensorId))) {
-                Pure.Verdict.HOLD -> keep += l
+            var v = Pure.verdict(s, key(s.sensorId))
+            if (v == Pure.Verdict.RECORD_ONLY && known[s.sensorId] != null && refetched.add(s.sensorId)) {
+                keys.forget(s.sensorId)                                        // key rotated? ask once before deciding
+                v = Pure.verdict(s, key(s.sensorId, again = true))
+            }
+            when (v) {
+                Pure.Verdict.HOLD -> keep += l to s
                 Pure.Verdict.RECORD_ONLY -> Log.i(TAG, "${s.sensorId} ${s.batchHash.take(12)}: not verified, record only")
                 Pure.Verdict.SUBMIT ->
                     if (rate.take(s.sensorId, now)) CommitQueue.add(ctx, "/api/sensor/commit", j.getString("body")).also { RelayStats.add(ctx, "board") }
-                    else keep += l
+                    else keep += l to s
             }
         }
-        val trimmed = CommitQueue.Pure.trim(keep, HELD_CAP_BYTES)
-        if (trimmed.size < keep.size) Log.w(TAG, "held over ${HELD_CAP_BYTES / 1_048_576} MB: dropped the ${keep.size - trimmed.size} oldest")
+        val verified = { s: Signed -> known[s.sensorId]?.let { it.pubkey.length == 64 && it.owner == s.owner } == true }
+        val dropped = RelayGuard.capUnprotected(keep, { it.second.sensorId }, { (_, s) -> s.owner == me || verified(s) },
+            HELD_PER_UNKNOWN_SENSOR, HELD_UNKNOWN_TOTAL)
+        if (dropped > 0) { Log.w(TAG, "held: dropped $dropped oldest from unknown sensors"); RelayStats.add(ctx, "board_dropped", dropped) }
+        // Storage guard last; unknown sensors' readings go first.
+        val ordered = keep.filterNot { (_, s) -> s.owner == me || verified(s) }.map { it.first } +
+            keep.filter { (_, s) -> s.owner == me || verified(s) }.map { it.first }
+        val trimmed = CommitQueue.Pure.trim(ordered, HELD_CAP_BYTES)
+        if (trimmed.size < ordered.size) {
+            Log.w(TAG, "held over ${HELD_CAP_BYTES / 1_048_576} MB: dropped the ${ordered.size - trimmed.size} oldest")
+            RelayStats.add(ctx, "board_dropped", ordered.size - trimmed.size)
+        }
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(if (trimmed.isEmpty()) "" else trimmed.joinToString("\n", postfix = "\n"))
         tmp.renameTo(f)

@@ -40,4 +40,20 @@ class RelayGuardTest {
         assertEquals(1, RelayGuard.cap(l, { it.take(1) }, perDevice = 2, total = 3))
         assertEquals(listOf("a3", "b1", "b2"), l)
     }
+
+    @Test fun ownAndVerifiedAreNeverCappedOnlyUnknownThirdParty() {
+        // "m" = mine, "v" = key verified on chain, "x"/"y" = unknown sensors (could be made-up ids on the mesh)
+        val l = mutableListOf("m1", "x1", "m2", "x2", "x3", "v1", "y1", "v2", "m3")
+        val dropped = RelayGuard.capUnprotected(l, { it.take(1) }, { it[0] in "mv" }, perDevice = 2, total = 2)
+        assertEquals(2, dropped)
+        assertEquals(listOf("m1", "m2", "x3", "v1", "y1", "v2", "m3"), l)
+    }
+
+    @Test fun forgetMakesALookupDueAgain() {
+        val k = RelayGuard.KeyCache(clock)
+        repeat(5) { k.missing("flipper-ab-subghz", offline = false) }
+        k.missing("flipper-cd-subghz", offline = false)
+        k.forget("flipper-ab-")
+        assertTrue(k.due("flipper-ab-subghz")); assertFalse(k.due("flipper-cd-subghz"))
+    }
 }
