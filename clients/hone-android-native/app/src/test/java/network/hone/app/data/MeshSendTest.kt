@@ -80,7 +80,8 @@ class MeshSendTest {
         assertTrue(done(l.tick(99_000)).isEmpty())
 
         val bc = l.sendText(MeshProto.BROADCAST, "all", 100_000)!!
-        assertFalse(out(bc).m.containsKey(10)); l.tick(100_000); assertTrue(done(l.tick(200_000)).isEmpty())   // no ack tracked
+        assertFalse(out(bc).m.containsKey(10)); l.tick(100_000)                                        // no ack tracked
+        assertEquals(listOf("handed to radio, not confirmed"), done(l.tick(200_000)).map { it.result })     // no queue_status
 
         // link lost with a packet still waiting: reported, never sent later
         val e = l.sendText(peer, "x", 200_000)!!; l.sendText(peer, "y", 200_000)
@@ -161,9 +162,73 @@ class MeshSendTest {
         val m = ready(listOf(cfg(MeshProto.CFG_DEVICE, Pb.W().b(9, true).toBytes())))
         m.ingest(getOwnerReply(null, null), 0, null)
         assertTrue(m.managed); assertTrue(m.edit(listOf(change), 0).isEmpty()); assertNull(m.setTime(1, 0))
-        m.ingest(fr(18, Pb.W().u(1, 1).toBytes()), 0, null)
+        m.ingest(fr(18, Pb.W().u(1, 5).toBytes()), 0, null)                       // spec 08 §20: state 5 = lockdown off
         assertTrue(m.lockdown); assertEquals(3, m.edit(listOf(change), 0).size)
     }
+    private fun loraReady(): MeshLink {
+        val l = ready(listOf(cfg(MeshProto.CFG_LORA, Pb.W().u(2, 3).u(7, 1).u(8, 3).toBytes())))
+        l.ingest(getOwnerReply(byteArrayOf(0x12, 1, 0x41), null), 0, null)
+        l.edit(listOf(l.loraChange(region = 3)!!), 1_000); l.tick(1_000); l.tick(1_100); l.tick(1_200)   // commit leaves at 1.2 s
+        return l
+    }
+    private fun configReply(id: Long, lora: ByteArray) =
+        reply(id, MeshProto.PORT_ADMIN, Pb.W().msg(6, Pb.W().bytes(MeshProto.CFG_LORA, lora)).toBytes(), from = own)
+
+    @Test fun readBackWithGetRequestsWhenTheLinkStaysUp() {
+        fun getReq(l: MeshLink): MeshLink.Act.Send {
+            assertTrue(sends(l.tick(3_100)).isEmpty())                                      // waits 2 s after the commit
+            val g = sends(l.tick(3_200)).single()
+            assertEquals("admin get config:6", g.what)
+            assertEquals(5L, Pb.read(out(g).payload!!)[5]!!.first())                       // lora = oneof field 6 minus 1
+            return g
+        }
+        var l = loraReady(); var g = getReq(l)
+        // re-encoded by the radio: other field order, still equal
+        assertEquals("saved", done(l.ingest(configReply(g.id, Pb.W().u(8, 3).u(7, 3).u(2, 3).toBytes()), 3_300, null).acts).single().result)
+        l = loraReady(); g = getReq(l)
+        val clamped = done(l.ingest(configReply(g.id, Pb.W().u(2, 3).u(7, 3).u(8, 7).toBytes()), 3_300, null).acts).single().result
+        assertTrue(clamped, clamped.startsWith("saved with changes by the radio: config:6") && clamped.contains("8 sent 3 got 7"))
+        l = loraReady(); g = getReq(l)
+        assertEquals("not saved: config:6", done(l.ingest(configReply(g.id, Pb.W().u(2, 3).u(7, 1).u(8, 3).toBytes()), 3_300, null).acts).single().result)
+        l = loraReady(); getReq(l)
+        assertTrue(done(l.tick(13_199)).isEmpty())
+        assertEquals("not confirmed: config:6", done(l.tick(13_200)).single().result)            // 10 s per request
+    }
+
+    @Test fun diffFieldByField() {
+        val sent = Pb.W().u(1, 0).u(2, 5).msg(3, Pb.W().u(1, 2)).u(4, 1).u(4, 2).toBytes()
+        val packed = Pb.W().bytes(4, byteArrayOf(1, 2)).msg(3, Pb.W().u(1, 2).u(9, 9)).u(2, 5).u(7, 1).toBytes()
+        assertTrue(MeshProto.diffFields(sent, packed).isEmpty())   // zero missing, packed repeated, fields not sent ignored
+        val d = MeshProto.diffFields(sent, Pb.W().u(2, 5).msg(3, Pb.W().u(1, 4)).u(4, 1).u(4, 2).toBytes())
+        assertEquals(listOf(3), d.map { it.first }); assertTrue(d.single().second, d.single().second.startsWith("3.1 sent 2 got 4"))
+    }
+
+    @Test fun queueStatusIdZeroAndUnconfirmed() {
+        val l = ready()
+        val a = l.sendText(MeshProto.BROADCAST, "a", 0)!!; val b = l.sendText(MeshProto.BROADCAST, "b", 0)!!
+        assertEquals(listOf(a), sends(l.tick(0)))
+        // id 0 after 2 s answers a heartbeat, not our packet
+        assertTrue(sends(l.ingest(qs(0), 2_500, null).acts).isEmpty())
+        // after 10 s: handed to the radio, not confirmed, never resent; the next one goes
+        val t = l.tick(10_000)
+        assertEquals("handed to radio, not confirmed", done(t).single().result); assertEquals(listOf(b), sends(t))
+        // old firmware: id 0 within 2 s of the write confirms the one pending packet
+        val c = l.sendText(MeshProto.BROADCAST, "c", 10_500)!!
+        assertEquals(listOf(c), sends(l.ingest(qs(0), 11_000, null).acts))   // b written at 10 s: confirmed, c goes
+        l.ingest(qs(0), 11_500, null)                                          // confirms c
+        assertTrue(done(l.tick(30_000)).isEmpty())
+    }
+
+    @Test fun storageLockdownStopsEdits() {
+        val l = ready(listOf(cfg(MeshProto.CFG_LORA, Pb.W().u(7, 1).toBytes())))
+        l.ingest(getOwnerReply(null, null), 0, null)
+        l.ingest(fr(18, Pb.W().u(1, 2).bytes(2, "passphrase needed".toByteArray()).u(5, 30).toBytes()), 0, null)
+        assertEquals("radio storage locked: passphrase needed (retry in 30 s)", l.storageLocked)
+        assertTrue(l.edit(listOf(l.loraChange(region = 3)!!), 0).isEmpty()); assertNull(l.setTime(1, 0))
+        l.ingest(fr(18, Pb.W().u(1, 3).toBytes()), 0, null)                                    // unlocked by the owner elsewhere
+        assertNull(l.storageLocked); assertEquals(3, l.edit(listOf(l.loraChange(region = 3)!!), 0).size)
+    }
+
     @Test fun beaconOfferChannelPskIsStripped() {
         val psk = ByteArray(16) { 0x5a }
         val beacon = Pb.W().bytes(1, "hi".toByteArray()).msg(2, Pb.W().bytes(2, psk).bytes(3, "x".toByteArray())).toBytes()

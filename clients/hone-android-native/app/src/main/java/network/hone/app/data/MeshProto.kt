@@ -82,6 +82,10 @@ object MeshProto {
         fun setConfig(section: Int, body: ByteArray) = Pb.W().msg(34, Pb.W().bytes(section, body)).toBytes()
         fun setModuleConfig(section: Int, body: ByteArray) = Pb.W().msg(35, Pb.W().bytes(section, body)).toBytes()
         fun setChannel(channel: ByteArray) = Pb.W().bytes(33, channel).toBytes()
+        /** get_config_request / get_module_config_request take the oneof field number minus 1; channels index + 1 (spec 08 §17). */
+        fun getConfig(type: Long) = Pb.W().uAlways(5, type).toBytes()
+        fun getModuleConfig(type: Long) = Pb.W().uAlways(7, type).toBytes()
+        fun getChannel(indexPlusOne: Long) = Pb.W().uAlways(1, indexPlusOne).toBytes()
         fun withPasskey(admin: ByteArray, passkey: ByteArray?) = if (passkey == null) admin else admin + Pb.W().bytes(101, passkey).toBytes()
     }
 
@@ -459,5 +463,56 @@ object MeshProto {
         val sig = r.sig ?: return false
         val msg = SensorWire.sensorDataCommit(chainId, SensorReadingBatch(r.sensorId, r.owner, r.batchHash, r.count, r.sensorType))
         return FlipperFrames.verify(devicePubkey, msg.toByteArray(), sig)
+    }
+
+    // ── Settings read-back (spec 08 §18): decoded values, field by field, never bytes ──────────
+    /**
+     * Fields of [sent] whose value in [back] differs, as (top-level field, "path sent x got y"). Missing = zero value;
+     * nested messages compared recursively; repeated as ordered lists, packed or not; fields not sent are not compared.
+     */
+    fun diffFields(sent: ByteArray, back: ByteArray): List<Pair<Int, String>> {
+        val out = ArrayList<Pair<Int, String>>()
+        diffMsg(Pb.read(sent), Pb.read(back), "", -1, out)
+        return out
+    }
+
+    private fun msgOrNull(b: ByteArray): Map<Int, List<Any>>? =
+        runCatching { if (fields(b).isEmpty() && b.isNotEmpty()) null else Pb.read(b) }.getOrNull()
+
+    /** A packed varint run as values (only when the other side holds varints). ponytail: packed fixed32/64 not unpacked. */
+    private fun unpacked(v: List<Any>, other: List<Any>): List<Any> {
+        val b = v.singleOrNull() as? ByteArray ?: return v
+        if (other.none { it is Long }) return v
+        return runCatching {
+            val r = ArrayList<Any>(); var i = 0
+            while (i < b.size) { var s = 0; var x = 0L; while (true) { val c = b[i++].toInt() and 0xFF; x = x or ((c and 0x7F).toLong() shl s); if (c < 0x80) break; s += 7 }; r += x }
+            r
+        }.getOrDefault(v)
+    }
+
+    private fun isZero(v: Any): Boolean = v == 0L || (v is ByteArray && (v.isEmpty() || msgOrNull(v)?.values?.all { l -> l.all(::isZero) } == true))
+
+    private fun show(v: Any?): String = when (v) {
+        null -> "nothing"; is ByteArray -> runCatching { v.toString(Charsets.UTF_8).takeIf { s -> s.all { it.code in 32..126 } } }.getOrNull()
+            ?.let { "\"$it\"" } ?: "${v.size} bytes"
+        else -> v.toString()
+    }
+
+    private fun diffMsg(sent: Map<Int, List<Any>>, back: Map<Int, List<Any>>, path: String, top: Int, out: MutableList<Pair<Int, String>>) {
+        for ((f, sv0) in sent) {
+            val t = if (top < 0) f else top
+            val bv0 = back[f] ?: emptyList()
+            val sv = unpacked(sv0, bv0); val bv = unpacked(bv0, sv0)
+            if (bv.isEmpty()) { if (!sv.all(::isZero)) out += t to "$path$f sent ${show(sv.singleOrNull() ?: sv)} got nothing"; continue }
+            if (sv.size != bv.size) { out += t to "$path$f sent ${sv.size} values got ${bv.size}"; continue }
+            for (i in sv.indices) {
+                val x = sv[i]; val y = bv[i]
+                if (x is ByteArray && y is ByteArray) {
+                    if (x.contentEquals(y)) continue
+                    val mx = msgOrNull(x); val my = msgOrNull(y)
+                    if (mx != null && my != null) diffMsg(mx, my, "$path$f.", t, out) else out += t to "$path$f sent ${show(x)} got ${show(y)}"
+                } else if (x != y) out += t to "$path$f sent ${show(x)} got ${show(y)}"
+            }
+        }
     }
 }

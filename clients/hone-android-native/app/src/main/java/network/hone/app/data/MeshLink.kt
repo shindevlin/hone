@@ -17,8 +17,9 @@ import org.json.JSONObject
  * Pacing (spec 07 §12): owner sends wait in an outbox and leave from [tick]/[ingest]: an on-air packet only after the
  * previous one's queue_status, admin writes 100 ms apart with a drain between.
  * Settings (§6): every config, module config and channel is kept unstripped in memory only (never recorded), for
- * owner-tapped changes made as one begin/set/commit edit transaction, confirmed by reading the values back after the
- * reconnect the commit causes (spec 07 §10): "saved" or "not saved".
+ * owner-tapped changes made as one begin/set/commit edit transaction, confirmed by reading the values back (spec 08
+ * §17-18): from the next handshake when the commit drops the link, else with one get request per changed section 2 s
+ * after the commit. Compared field by field: "saved", "saved with changes by the radio", "not saved", "not confirmed".
  * hone-radio boards (spec 03) answer any want_config with everything; the same two stages work with them.
  */
 class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().nextLong()) {
@@ -64,21 +65,31 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         private set
     var managed = false
         private set
-    /** A lockdown_status arrived: this radio decides on admin itself (spec 07 §11), so the app no longer refuses. */
+    /** lockdown_status state 3 or 5 arrived: this radio decides on admin itself (spec 08 §20), the app no longer refuses. */
     var lockdown = false
         private set
-    private val refuseAdmin get() = managed && !lockdown
+    /** lockdown_status state 1, 2 or 4: the radio's storage is locked; no edits. Holds reason and backoff for display. */
+    var storageLocked: String? = null
+        private set
+    private val refuseAdmin get() = storageLocked != null || (managed && !lockdown)
 
     private val outbox = ArrayDeque<Act.Send>()
     private val lost = ArrayList<Act.Send>()
     private var lastAdminMs = Long.MIN_VALUE / 2
     private var awaitQueue: Long? = null
     private var awaitSince = 0L
+    private var awaitWhat = ""
     private val nodeInfoWaiting = LinkedHashSet<Long>()
     /** An edit waiting for read-back: settings key -> what was sent (section body or whole channel). */
     private val expect = LinkedHashMap<String, ByteArray>()
+    /** The same sections as the radio had them when the edit was made (to tell "not saved" from changed values). */
+    private val expectOrig = HashMap<String, ByteArray>()
     private var expectId = 0L
-    private var expectSince = 0L
+    private var commitSentMs = 0L
+    private var readbackStarted = false
+    /** get request packet id -> settings key; [readbackResults] key -> outcome text. */
+    private val readbackIds = LinkedHashMap<Long, String>()
+    private val readbackResults = LinkedHashMap<String, String>()
 
     fun onConnected(now: Long): List<Act> {
         state = State.CONNECTED; stageStartMs = now; lastFrameMs = now; timed.clear(); gotMyInfo = false
@@ -87,13 +98,19 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
 
     fun onDisconnected() {
         state = State.DISCONNECTED; timed.clear(); passkey = null; awaitQueue = null
+        outbox.removeAll { it.id in readbackIds }; cancelReadbackRequests()   // the next handshake reads back instead
         lost += outbox; outbox.clear(); lost.forEach { pending.remove(it.id) }   // reported by the next tick
+    }
+
+    private fun cancelReadbackRequests() {
+        readbackIds.keys.forEach { pending.remove(it) }; readbackIds.clear(); readbackResults.clear(); readbackStarted = false
     }
 
     /** The radio's queue came back empty. In CONNECTED that starts stage 1. */
     fun onDrained(now: Long): List<Act> {
         if (state != State.CONNECTED) return emptyList()
         state = State.STAGE1; stageStartMs = now; lastFrameMs = now
+        outbox.removeAll { it.id in readbackIds }; cancelReadbackRequests()
         return listOf(Act.Send(MeshProto.wantConfig(MeshProto.STAGE1_NONCE), "want_config 69420"))
     }
 
@@ -121,9 +138,29 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         pending.entries.filter { now - it.value.sentMs >= SEND_TIMEOUT_MS }.forEach { (id, p) ->
             pending.remove(id); if (!p.quiet) out.add(Act.Done(id, p.what, "timeout"))
         }
-        if (expect.isNotEmpty() && state == State.READY && now - expectSince > EDIT_CONFIRM_MS) {   // the commit never dropped the link
-            expect.clear(); out.add(Act.Done(expectId, "admin edit", "not confirmed"))
+        // spec 08 §19: no queue_status in 10 s: handed to the radio, not confirmed; never resent
+        val aq = awaitQueue
+        if (aq != null && now - awaitSince >= QUEUE_WAIT_MS) {
+            awaitQueue = null
+            if (aq !in pending) out.add(Act.Done(aq, awaitWhat, "handed to radio, not confirmed"))
         }
+        // spec 08 §17: the link stayed up 2 s after the commit: one get request per changed section, 10 s each
+        if (expect.isNotEmpty() && state == State.READY && commitSentMs > 0 && !readbackStarted && now - commitSentMs >= READBACK_DELAY_MS) {
+            readbackStarted = true
+            for (k in expect.keys) {
+                val (kind, n) = k.split(":").let { it[0] to it[1].toLong() }
+                val req = when (kind) {
+                    "config" -> MeshProto.Admin.getConfig(n - 1); "module" -> MeshProto.Admin.getModuleConfig(n - 1)
+                    else -> MeshProto.Admin.getChannel(n + 1)
+                }
+                val sent = sendAdmin(req, "admin get $k", now)
+                pending[sent.id] = Pending(sent.what, now, null, retried = true, quiet = true)
+                readbackIds[sent.id] = k
+            }
+        }
+        readbackIds.entries.filter { (id, _) -> pending[id]?.let { now - it.sentMs >= READBACK_TIMEOUT_MS && it.sentMs >= commitSentMs } == true }
+            .toList().forEach { (id, k) -> pending.remove(id); readbackIds.remove(id); readbackResults[k] = "not confirmed" }
+        if (readbackStarted && readbackIds.isEmpty() && expect.isNotEmpty()) out += finishEdit()
         out += pump(now)
         return out
     }
@@ -171,10 +208,26 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
                     val m = Pb.read(q)
                     val res = (m[1]?.firstOrNull() as? Long)?.toInt() ?: 0
                     val id = m[4]?.firstOrNull() as? Long
-                    if (id != null && id == awaitQueue) awaitQueue = null
-                    if (id != null && res != 0 && res != 35) pending.remove(id)?.let { acts += Act.Done(id, it.what, "refused $res") }
+                    // spec 08 §19: id 0 answers a heartbeat; on old firmware it may confirm the one packet written < 2 s ago
+                    val forId = when {
+                        id != null && id != 0L -> id
+                        awaitQueue != null && phoneRxMs - awaitSince <= 2_000L -> awaitQueue
+                        else -> null
+                    }
+                    if (forId != null && forId == awaitQueue) {
+                        awaitQueue = null
+                        if (res != 0 && res != 35) acts += Act.Done(forId, pending.remove(forId)?.what ?: awaitWhat, "refused $res")
+                    } else if (forId != null && res != 0 && res != 35) pending.remove(forId)?.let { acts += Act.Done(forId, it.what, "refused $res") }
                 }
-                18 -> lockdown = true
+                18 -> (f.body as? ByteArray)?.let { b ->   // spec 08 §20: storage lockdown; never answered with lockdown_auth
+                    val m = Pb.read(b)
+                    when ((m[1]?.firstOrNull() as? Long)?.toInt() ?: 0) {
+                        3, 5 -> { lockdown = true; storageLocked = null }
+                        1, 2, 4 -> storageLocked = "radio storage locked" +
+                            ((m[2]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8)?.let { ": $it" } ?: "") +
+                            ((m[5]?.firstOrNull() as? Long)?.takeIf { it > 0 }?.let { " (retry in $it s)" } ?: "")
+                    }
+                }
                 7 -> acts += onComplete(f.body as Long, phoneRxMs)
                 8 -> if (f.body == 1L && !(stateAt == State.STAGE1 && !gotMyInfo)) {   // pre-2.8: early rebooted is the old boot's
                     state = State.CONNECTED; acts += onDrained(phoneRxMs)
@@ -189,6 +242,16 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
                     (m[4]?.firstOrNull() as? ByteArray)?.let { u ->   // get_owner reply: our User, for node info requests
                         ownUser = u
                         nodeInfoWaiting.toList().also { nodeInfoWaiting.clear() }.forEach { requestNodeInfo(it, phoneRxMs) }
+                    }
+                    p.requestId?.let { readbackIds.remove(it) }?.let { k ->   // spec 08 §17: get_*_response, matched on request_id
+                        pending.remove(p.requestId)
+                        val back = when {
+                            k.startsWith("config") -> (m[6]?.firstOrNull() as? ByteArray)?.let(::section)?.second
+                            k.startsWith("module") -> (m[8]?.firstOrNull() as? ByteArray)?.let(::section)?.second
+                            else -> m[2]?.firstOrNull() as? ByteArray
+                        }
+                        readbackResults[k] = back?.let { compare(k, it) } ?: "not confirmed"
+                        if (readbackIds.isEmpty()) acts += finishEdit()
                     }
                     (m[101]?.firstOrNull() as? ByteArray)?.let { k ->
                         passkey = k
@@ -225,22 +288,35 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
     private val readBackDone = ArrayList<Act>()
     private fun readBack() {
         if (expect.isEmpty()) return
-        val bad = expect.filter { (k, sent) ->
-            val now = settings[k]?.let { if (k.startsWith("channel")) it else section(it)?.second } ?: return@filter true
-            !holds(now, sent)
-        }.keys
-        readBackDone += Act.Done(expectId, "admin edit", if (bad.isEmpty()) "saved" else "not saved: ${bad.joinToString()}")
-        expect.clear()
+        for (k in expect.keys) readbackResults[k] = settings[k]?.let { if (k.startsWith("channel")) it else section(it)?.second }
+            ?.let { compare(k, it) } ?: "not confirmed"
+        readBackDone += finishEdit()
     }
 
-    /** Every field of [sent] has the same value in [back] (a zero or empty value may be left out). */
-    private fun holds(back: ByteArray, sent: ByteArray): Boolean {
-        val b = Pb.read(back)
-        return Pb.read(sent).all { (f, vs) ->
-            val got = b[f] ?: return@all vs.all { it == 0L || (it is ByteArray && it.isEmpty()) }
-            vs.size == got.size && vs.indices.all { i -> val x = vs[i]; val y = got[i]
-                if (x is ByteArray && y is ByteArray) x.contentEquals(y) else x == y }
-        }
+    /** One section's outcome: "saved", "saved with changes by the radio (field sent x got y, ...)" or "not saved". */
+    private fun compare(k: String, back: ByteArray): String {
+        val sent = expect[k] ?: return "saved"
+        val diffs = MeshProto.diffFields(sent, back)
+        if (diffs.isEmpty()) return "saved"
+        val orig = expectOrig[k]
+        val fields = Pb.read(sent).keys
+        // the fields this edit changed (sent value differs from what the radio had)
+        val changed = fields.filter { f -> orig == null || MeshProto.diffFields(MeshProto.strip(sent, emptyList(), fields - f), orig).isNotEmpty() }
+        val missed = diffs.map { it.first }.toSet()
+        return if (changed.isNotEmpty() && changed.all { it in missed }) "not saved"
+            else "saved with changes by the radio (${diffs.joinToString { it.second }})"
+    }
+
+    /** All sections answered: one Done for the edit, the worst outcome first, each section that was not plainly saved. */
+    private fun finishEdit(): List<Act> {
+        if (expect.isEmpty()) return emptyList()
+        val r = expect.keys.associateWith { readbackResults[it] ?: "not confirmed" }
+        expect.clear(); expectOrig.clear(); readbackResults.clear(); readbackStarted = false; commitSentMs = 0
+        val order = listOf("not confirmed", "not saved", "saved with changes by the radio", "saved")
+        val worst = order.first { o -> r.values.any { it.startsWith(o) } }
+        if (worst == "saved") return listOf(Act.Done(expectId, "admin edit", "saved"))
+        return listOf(Act.Done(expectId, "admin edit", "$worst: " + r.filterValues { it != "saved" }.entries.joinToString("; ") { (k, v) ->
+            if (v == worst) k else "$k $v" }))
     }
 
     private fun onComplete(id: Long, now: Long): List<Act> = when {
@@ -280,12 +356,13 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             val s = outbox.firstOrNull() ?: break
             if (s.onAir) {
                 if (awaitQueue != null && now - awaitSince < QUEUE_WAIT_MS) break   // ponytail: no queue_status in 10 s, go on
-                awaitQueue = s.id; awaitSince = now
+                awaitQueue = s.id; awaitSince = now; awaitWhat = s.what
             } else {
                 if (now - lastAdminMs < ADMIN_GAP_MS) break
                 lastAdminMs = now
             }
             outbox.removeFirst(); pending[s.id]?.sentMs = now
+            if (s.id == expectId && expect.isNotEmpty()) commitSentMs = now
             out += s
             if (!s.onAir) { out += Act.Drain; break }   // one admin write per pass: the next waits 100 ms and a drain
         }
@@ -327,7 +404,7 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
      */
     fun edit(changes: List<ByteArray>, now: Long): List<Act.Send> {
         if (state != State.READY || ownNode == null || refuseAdmin || changes.isEmpty()) return emptyList()
-        expect.clear()
+        expect.clear(); expectOrig.clear(); cancelReadbackRequests(); commitSentMs = 0
         for (c in changes) {
             val a = Pb.read(c)
             fun inner(f: Int) = (a[f]?.firstOrNull() as? ByteArray)?.let(::section)
@@ -337,7 +414,8 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         }
         return listOf(sendAdmin(MeshProto.Admin.beginEdit(), "admin begin_edit", now)) +
             changes.mapIndexed { i, c -> sendAdmin(c, "admin set ${i + 1}/${changes.size}", now) } +
-            sendAdmin(MeshProto.Admin.commitEdit(), "admin commit_edit", now).also { expectId = it.id; expectSince = now }
+            sendAdmin(MeshProto.Admin.commitEdit(), "admin commit_edit", now).also { expectId = it.id
+                for (k in expect.keys) settings[k]?.let { expectOrig[k] = if (k.startsWith("channel")) it else section(it)?.second ?: return@let } }
     }
 
     /** set_config for LoRa with region (field 7) and/or modem preset (field 2) changed, every other field as the radio has it. */
@@ -369,7 +447,8 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         const val SEND_TIMEOUT_MS = 30_000L
         const val QUEUE_WAIT_MS = 10_000L
         const val ADMIN_GAP_MS = 100L
-        const val EDIT_CONFIRM_MS = 90_000L
+        const val READBACK_DELAY_MS = 2_000L
+        const val READBACK_TIMEOUT_MS = 10_000L
 
         /** Reconnect wait after [failures] failed links: 2 s doubling to 5 min. */
         fun backoffMs(failures: Int): Long = (2_000L shl failures.coerceIn(0, 8)).coerceAtMost(300_000L)
