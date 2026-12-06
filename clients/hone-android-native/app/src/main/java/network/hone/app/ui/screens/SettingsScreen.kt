@@ -101,6 +101,19 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             }
         }
 
+        Section("Relay") {
+            val sc = network.hone.app.data.HoneAnnounceScanner
+            var nearby by remember { mutableStateOf(sc.relayNearby(ctx)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Relay nearby Hone devices", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(nearby, { nearby = it; sc.setRelayNearby(ctx, it) })
+            }
+            Text("Carries readings that other people's Hone Flippers have already signed to the chain, checked against " +
+                "their key on chain, never re-signed. This phone adds when and where it heard them (your exact spot " +
+                "stays hidden for 24 h, and always at home). Your own devices are always relayed.",
+                style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+        }
+
         Section("Health report") {
             var health by remember { mutableStateOf(network.hone.app.telemetry.AppHealth.chainOn(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {

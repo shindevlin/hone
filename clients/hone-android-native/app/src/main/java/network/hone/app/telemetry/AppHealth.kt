@@ -64,7 +64,7 @@ object AppHealth {
                 "node" to radio.node, "link" to radio.link, "connected_s" to ageS(radio.lastConnectMs, now),
                 "packet_s" to ageS(radio.lastPacketMs, now), "packets" to radio.packets, "errors" to radio.errors,
                 "error" to radio.lastError.ifEmpty { null }, "batch_s" to ageS(radio.lastBatchMs, now)),
-            "queues" to mapOf("flipper_pending" to relayPending, "flipper_held" to relayHeld,
+            "queues" to mapOf("flipper_pending" to relayPending, "flipper_held" to relayHeld, "flipper_unverified" to HoneAnnounceScanner.parkedCount(), "relay_nearby" to HoneAnnounceScanner.relayNearby(ctx),
                 "commits" to CommitQueue.depth(ctx), "commits_oldest_s" to CommitQueue.oldestAgeS(ctx),
                 "commits_held" to CommitQueue.heldCount(ctx), "commits_rejected" to CommitQueue.rejectedCount(ctx),
                 "commits_dropped" to CommitQueue.dropped),
