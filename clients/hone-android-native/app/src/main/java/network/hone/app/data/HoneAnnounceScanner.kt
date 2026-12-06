@@ -324,7 +324,7 @@ object HoneAnnounceScanner {
             runCatching { FlipperLog.add(ctx, c.devId, group, c.count, c.hash) }
             runCatching { network.hone.app.sightings.SightingsEngine.onFlipperCommit(group, c.count) }
             network.hone.app.telemetry.FlipperPublisher.record(ctx, c.sensorId, owner, c.hash, c.count, type,
-                FlipperSync.hex(c.sig), pubkey, null)
+                FlipperSync.hex(c.sig), pubkey, null, heardAt(stamp)?.first, heardAt(stamp)?.second)
         }
         Log.i(TAG, "commit ${c.sensorId} x${c.count} seq ${c.seq} heard, queued")
         updateCounts(c.devId)
@@ -345,6 +345,11 @@ object HoneAnnounceScanner {
         val ctx = appCtx ?: return
         RelayStats.add(ctx, "heard")
         (pre ?: heardStamp(sensorId, hash, seq, rssi))?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
+    }
+
+    /** (observed_at, cell) from a stamp made earlier; null = no stamp (the frame was verified as it was heard). */
+    private fun heardAt(stamp: JSONObject?): Pair<Long, String?>? = stamp?.optString("payload")?.let { p ->
+        runCatching { JSONObject(p) }.getOrNull()?.let { j -> j.optLong("observed_at").takeIf { it > 0 }?.let { it to j.optString("cell").ifEmpty { null } } }
     }
 
     /** This phone's signed stamp (when, through what, where), made when the frame is heard. */
@@ -382,7 +387,7 @@ object HoneAnnounceScanner {
             runCatching { FlipperLog.add(c, devId, GROUPS[group], count, hash) }
             runCatching { network.hone.app.sightings.SightingsEngine.onFlipperCommit(GROUPS[group], count) }
             network.hone.app.telemetry.FlipperPublisher.record(c, sensorId, owner, hash, count, GROUP_TYPE[group],
-                sig.hex(), pubkey, null)
+                sig.hex(), pubkey, null, heardAt(stamp)?.first, heardAt(stamp)?.second)
         }
         Log.i(TAG, "commit $sensorId x$count heard, queued")
         updateCounts(devId)
