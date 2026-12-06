@@ -6,7 +6,7 @@ package network.hone.app.data
  *
  * [KeyCache]: a device's key and owner as the chain has them. Found keys are kept 6 h. A device the chain does
  * not know backs off 10 min, doubling to 6 h, so an unregistered device is never hammered; "no node reachable"
- * only waits 2 min. [Rate]: at most [perHour] commits a device may put in this phone's queue per hour.
+ * only waits 2 min. (The per-board rate cap is BoardRelay's.)
  */
 object RelayGuard {
     const val KEY_TTL_MS = 6 * 3_600_000L
@@ -35,17 +35,6 @@ object RelayGuard {
             val fails = (prev?.fails ?: 0) + 1
             val wait = minOf(UNKNOWN_FIRST_MS shl minOf(fails - 1, 10), KEY_TTL_MS)
             m[id] = E(null, null, now(), now() + wait, fails)
-        }
-    }
-
-    class Rate(private val perHour: Int, private val now: () -> Long = System::currentTimeMillis) {
-        private val hits = HashMap<String, ArrayDeque<Long>>()
-        @Synchronized fun allow(id: String): Boolean {
-            val t = now()
-            val q = hits.getOrPut(id) { ArrayDeque() }
-            while (q.isNotEmpty() && t - q.first() >= 3_600_000L) q.removeFirst()
-            if (q.size >= perHour) return false
-            q.addLast(t); return true
         }
     }
 

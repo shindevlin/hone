@@ -26,7 +26,7 @@ class BoardRelayTest {
         val s = Pure.fromMesh(reading())!!
         assertEquals(Pure.Verdict.SUBMIT, Pure.verdict(s, BoardRelay.Key(pub, "alice")))
         assertEquals(Pure.Verdict.HOLD, Pure.verdict(s, null))                                     // no node answered
-        assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key("", "")))            // no key enrolled
+        assertEquals(Pure.Verdict.HOLD, Pure.verdict(s, BoardRelay.Key("", "")))                   // no key enrolled yet: kept
         assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key(pub, "mallory")))    // enrolled to someone else
         val other = Ed25519PrivateKeyParameters(java.security.SecureRandom()).generatePublicKey().encoded.joinToString("") { "%02x".format(it) }
         assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key(other, "alice")))     // wrong key

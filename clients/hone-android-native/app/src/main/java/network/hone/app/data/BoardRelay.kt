@@ -42,9 +42,11 @@ object BoardRelay {
     object Pure {
         enum class Verdict { SUBMIT, HOLD, RECORD_ONLY }
 
-        /** [lookup]: null = no node answered; Key("", "") = no device key enrolled. */
+        /** [lookup]: null = no node answered (or a lookup is backing off); Key("", "") = no device key enrolled yet:
+         *  held too (6 Dec: unregistered devices are queued, not dropped; lookups back off, see RelayGuard.KeyCache). */
         fun verdict(s: Signed, lookup: Key?): Verdict {
             val k = lookup ?: return Verdict.HOLD
+            if (k.pubkey.isEmpty()) return Verdict.HOLD
             if (k.pubkey.length != 64 || k.owner != s.owner) return Verdict.RECORD_ONLY
             val ok = runCatching { FlipperFrames.verify(FlipperSync.unhex(k.pubkey), s.message().toByteArray(), FlipperSync.unhex(s.sigHex)) }
                 .getOrDefault(false)
@@ -80,17 +82,19 @@ object BoardRelay {
     private val rate = Pure.Rate()
     // ponytail: in-memory de-dup (mesh repeats arrive within seconds); the chain also counts a batch once.
     private val seen = LinkedHashSet<String>()
-    private val keys = HashMap<String, Pair<Long, Key>>()
+    private val keys = RelayGuard.KeyCache()
 
     private fun heldFile(ctx: Context) = File(File(ctx.filesDir, "hone-node").apply { mkdirs() }, "board_held.jsonl")
 
     /** A reading heard from a board: stamped now (where and when this phone heard it), then verified and queued. */
-    fun offer(ctx: Context, s: Signed, transport: String, rssi: Int? = null, receivedAtMs: Long = System.currentTimeMillis()) {
+    fun offer(ctx: Context, s: Signed, transport: String, rssi: Int? = null, receivedAtMs: Long = System.currentTimeMillis(),
+              heardAt: JSONObject? = null) {
         synchronized(seen) {
             if (!seen.add("${s.sensorId}/${s.batchHash}")) return
             while (seen.size > 4096) seen.remove(seen.first())
         }
-        val stamp = runCatching { HeardAt.stamp(ctx, s.sensorId, s.batchHash, s.seq, rssi, transport, receivedAtMs) }.getOrNull()
+        // [heardAt]: a stamp made when the reading was heard (the Flipper relay parks frames whose key is not known yet).
+        val stamp = heardAt ?: runCatching { HeardAt.stamp(ctx, s.sensorId, s.batchHash, s.seq, rssi, transport, receivedAtMs) }.getOrNull()
         val body = Pure.body(s, network.hone.app.telemetry.Telemetry.account(ctx), stamp)
         val item = JSONObject().put("signed", JSONObject().put("sensor_id", s.sensorId).put("owner", s.owner)
             .put("batch_hash", s.batchHash).put("count", s.count).put("type", s.sensorType)
@@ -128,14 +132,17 @@ object BoardRelay {
         tmp.renameTo(f)
     }
 
-    /** GET /api/sensor/:id: the enrolled device key and owner. Cached 10 min (2 min when none). null = no node answered. */
+    /** GET /api/sensor/:id: the enrolled device key and owner. Found keys cached 6 h; a sensor without one backs off
+     *  10 min doubling to 6 h; no node answering retries after 2 min. null = no answer (or backing off). */
     private fun chainKey(sensorId: String): Key? {
-        synchronized(keys) { keys[sensorId]?.let { (t, k) -> if (System.currentTimeMillis() - t < (if (k.pubkey.isEmpty()) 120_000L else 600_000L)) return k } }
-        val (code, body) = ChainHttp.getWithCode("/api/sensor/" + java.net.URLEncoder.encode(sensorId, "UTF-8")) ?: return null
-        if (code >= 500 || code == 429) return null
+        keys.get(sensorId)?.let { return Key(it.first, it.second) }
+        if (!keys.due(sensorId)) return null
+        val (code, body) = ChainHttp.getWithCode("/api/sensor/" + java.net.URLEncoder.encode(sensorId, "UTF-8"))
+            ?: run { keys.missing(sensorId, offline = true); return null }
+        if (code >= 500 || code == 429) { keys.missing(sensorId, offline = true); return null }
         val j = if (code in 200..299) runCatching { JSONObject(body ?: "") }.getOrNull() else null
         val k = Key(j?.optString("device_pubkey", "").orEmpty(), j?.optString("owner", "").orEmpty())
-        synchronized(keys) { keys[sensorId] = System.currentTimeMillis() to k }
+        if (k.pubkey.length == 64 && k.owner.isNotEmpty()) keys.found(sensorId, k.pubkey, k.owner) else keys.missing(sensorId, offline = false)
         return k
     }
 }

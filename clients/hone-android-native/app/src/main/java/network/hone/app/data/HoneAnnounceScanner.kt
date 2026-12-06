@@ -229,7 +229,6 @@ object HoneAnnounceScanner {
 
     // ── Any nearby device (6 Dec) ──────────────────────────────────────────────────────────────
     private val keys = RelayGuard.KeyCache()
-    private val rate = RelayGuard.Rate(perHour = 600)
     private val parked = ArrayList<JSONObject>()      // {dev, kind, frame, rssi, stamp, t}: key not known yet
     private const val PARK_PER_DEVICE = 500
     private const val PARK_TOTAL = 5_000
@@ -292,12 +291,18 @@ object HoneAnnounceScanner {
     }
     fun parkedCount(): Int = synchronized(this) { parked.size }
 
-    /** Relay rules every verified commit passes before it is queued: the owner's choice, and the rate cap. */
-    private fun mayRelay(devId: String, owner: String): Boolean {
+    /** Other people's devices are relayed only while "Relay nearby Hone devices" is on (the rate cap is BoardRelay's). */
+    private fun mayRelay(owner: String): Boolean {
         val ctx = appCtx ?: return false
-        if (owner != account && !relayNearby(ctx)) return false
-        if (!rate.allow(devId)) { Log.w(TAG, "device $devId over ${600}/h: commit not queued"); return false }
-        return true
+        return owner == account || relayNearby(ctx)
+    }
+
+    /** The one submission path (BoardRelay): checked again against the sensor's enrolled key, rate-capped per
+     *  board without dropping, queued durably. [stamp] = the stamp made when the frame was heard. */
+    private fun submit(s: BoardRelay.Signed, rssi: Int?, stamp: JSONObject?) {
+        val ctx = appCtx ?: return
+        RelayStats.add(ctx, "heard")
+        BoardRelay.offer(ctx, s, "ble", rssi, heardAt(stamp)?.first ?: System.currentTimeMillis(), stamp ?: heardStamp(s.sensorId, s.batchHash, s.seq, rssi))
     }
 
     private fun verifyAndQueueSynced(c: FlipperSync.SCommit, pubkey: String, owner: String, key: String, rssi: Int? = null,
@@ -309,16 +314,14 @@ object HoneAnnounceScanner {
             Log.w(TAG, "seq'd commit from ${c.devId}: bad signature, dropped (will retry)"); return
         }
         appCtx?.let { ctx -> FlipperHealth.record(ctx, c.devId, true) }
-        if (!mayRelay(c.devId, owner)) return
-        val body = FlipperSync.body(c, owner, account)
-        stampHeard(body, c.sensorId, c.hash, c.seq.toLong(), rssi, stamp)
+        if (!mayRelay(owner)) return
         synchronized(this) {
             if (!seenBatches.add("${c.hash}/${c.seq}")) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
-            pending.add(body)
-            capPending()
-            savePending()
         }
+        submit(BoardRelay.Signed(c.sensorId, owner, c.hash, c.count.toLong(), type, FlipperSync.hex(c.sig), c.seq, c.prevHead), rssi, stamp)
+        // the owner's own Flipper waits for its new chain head (sync before submit)
+        appCtx?.let { ctx -> FlipperSync.onRelayAccepted(ctx, c.devId, owner) }
         val group = FlipperSync.GROUPS[c.group]
         appCtx?.let { ctx ->
             runCatching { FlipperLog.add(ctx, c.devId, group, c.count, c.hash) }
@@ -326,9 +329,8 @@ object HoneAnnounceScanner {
             network.hone.app.telemetry.FlipperPublisher.record(ctx, c.sensorId, owner, c.hash, c.count, type,
                 FlipperSync.hex(c.sig), pubkey, null, heardAt(stamp)?.first, heardAt(stamp)?.second)
         }
-        Log.i(TAG, "commit ${c.sensorId} x${c.count} seq ${c.seq} heard, queued")
+        Log.i(TAG, "commit ${c.sensorId} x${c.count} seq ${c.seq} heard, handed to BoardRelay")
         updateCounts(c.devId)
-        scope.launch { flush() }
     }
 
     private fun verify(pubkey: String, msg: String, sig: ByteArray): Boolean = runCatching {
@@ -339,13 +341,6 @@ object HoneAnnounceScanner {
             verifySignature(sig)
         }
     }.getOrDefault(false)
-
-    /** Ties the relayed record to this phone's GPS (signed by the phone; the device's signature is untouched). */
-    private fun stampHeard(body: JSONObject, sensorId: String, hash: String, seq: Long?, rssi: Int?, pre: JSONObject? = null) {
-        val ctx = appCtx ?: return
-        RelayStats.add(ctx, "heard")
-        (pre ?: heardStamp(sensorId, hash, seq, rssi))?.let { body.put("heard_at", it); RelayStats.add(ctx, "located") }
-    }
 
     /** (observed_at, cell) from a stamp made earlier; null = no stamp (the frame was verified as it was heard). */
     private fun heardAt(stamp: JSONObject?): Pair<Long, String?>? = stamp?.optString("payload")?.let { p ->
@@ -369,29 +364,20 @@ object HoneAnnounceScanner {
             Log.w(TAG, "commit from $devId: bad signature, dropped (will retry)"); return
         }
         appCtx?.let { c -> FlipperHealth.record(c, devId, true) }
-        if (!mayRelay(devId, owner)) return
-        val body = JSONObject()
-            .put("sensor_id", sensorId).put("owner", owner).put("batch_hash", hash)
-            .put("reading_count", count).put("sensor_type", GROUP_TYPE[group])
-            .put("signature", sig.hex())
-        if (account.isNotEmpty()) body.put("gateway_account", account)
-        stampHeard(body, sensorId, hash, null, rssi, stamp)
+        if (!mayRelay(owner)) return
         synchronized(this) {
             if (!seenBatches.add(hash)) return
             while (seenBatches.size > 4096) seenBatches.remove(seenBatches.first())
-            pending.add(body)
-            capPending()
-            savePending()
         }
+        submit(BoardRelay.Signed(sensorId, owner, hash, count.toLong(), GROUP_TYPE[group], sig.hex()), rssi, stamp)
         appCtx?.let { c ->
             runCatching { FlipperLog.add(c, devId, GROUPS[group], count, hash) }
             runCatching { network.hone.app.sightings.SightingsEngine.onFlipperCommit(GROUPS[group], count) }
             network.hone.app.telemetry.FlipperPublisher.record(c, sensorId, owner, hash, count, GROUP_TYPE[group],
                 sig.hex(), pubkey, null, heardAt(stamp)?.first, heardAt(stamp)?.second)
         }
-        Log.i(TAG, "commit $sensorId x$count heard, queued")
+        Log.i(TAG, "commit $sensorId x$count heard, handed to BoardRelay")
         updateCounts(devId)
-        scope.launch { flush() }
     }
 
     // ── Held commits: the chain cannot verify them yet because their sensor has no device key
