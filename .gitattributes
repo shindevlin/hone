@@ -3,3 +3,6 @@
 # when the repo is checked out on Windows with core.autocrlf=true.
 *.sh   text eol=lf
 *.bash text eol=lf
+
+# Signed release files are checked byte for byte (Ed25519 over the exact bytes): never convert line endings.
+clients/hone-android-native/app/src/test/resources/fw/** -text
