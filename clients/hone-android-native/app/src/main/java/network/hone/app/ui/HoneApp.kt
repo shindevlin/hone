@@ -96,7 +96,7 @@ private fun AppShell(honeMode: Boolean) {
         return
     }
     if (firstRun && !honeMode) {
-        Scaffold(topBar = { network.hone.app.update.UpdateBanner() }, containerColor = HoneBg) { inner ->
+        Scaffold(topBar = { network.hone.app.dist.Dist.UpdateBanner() }, containerColor = HoneBg) { inner ->
             androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
                 network.hone.app.ui.screens.OrnigoFirstRun(onDone = { firstRun = false }, onSignIn = { account = "signup" })
             }
@@ -104,7 +104,7 @@ private fun AppShell(honeMode: Boolean) {
         return
     }
     if (firstRun) {
-        Scaffold(topBar = { network.hone.app.update.UpdateBanner() }, containerColor = HoneBg) { inner ->
+        Scaffold(topBar = { network.hone.app.dist.Dist.UpdateBanner() }, containerColor = HoneBg) { inner ->
             androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
                 network.hone.app.ui.screens.FirstRunScreen(onDone = { firstRun = false }, onImportKey = { importKey = true })
             }
@@ -121,7 +121,7 @@ private fun AppShell(honeMode: Boolean) {
 
     Scaffold(
         containerColor = HoneBg,
-        topBar = { network.hone.app.update.UpdateBanner() },
+        topBar = { network.hone.app.dist.Dist.UpdateBanner() },
         bottomBar = {
             NavigationBar(containerColor = HoneSurface) {
                 tabs.forEach { dest ->

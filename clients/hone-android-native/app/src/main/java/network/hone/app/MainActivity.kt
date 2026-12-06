@@ -32,7 +32,8 @@ class MainActivity : FragmentActivity() {
     /** hone://join?ref=josh (from https://honemesh.net/join) carries the invite code. */
     private fun handleJoin(i: android.content.Intent?) {
         val u = i?.data ?: return
-        if (u.scheme == "hone" && u.host == "join") u.getQueryParameter("ref")?.let { network.hone.app.account.AccountStore.setPendingRef(this, it) }
+        if (!network.hone.app.dist.Dist.STORE && u.scheme == "hone" && u.host == "join")   // no invite rewards in store builds
+            u.getQueryParameter("ref")?.let { network.hone.app.account.AccountStore.setPendingRef(this, it) }
     }
 
     override fun onResume() {

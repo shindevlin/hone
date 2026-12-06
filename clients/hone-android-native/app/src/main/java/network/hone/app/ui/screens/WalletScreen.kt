@@ -72,7 +72,7 @@ fun WalletScreen(vm: WalletViewModel = viewModel(), onEarnings: () -> Unit = {},
             LineButton("Receive", Modifier.weight(1f)) { showReceive = true }
             LineButton("Sending key", Modifier.weight(1f)) { showKey = true }
         }
-        if (onSponsor != null) HoneBox(onClick = onSponsor) {
+        if (onSponsor != null && !network.hone.app.dist.Dist.STORE) HoneBox(onClick = onSponsor) {   // invites: direct builds only
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Bring people in", fontWeight = FontWeight.Bold, color = HoneText, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HoneTextDim)

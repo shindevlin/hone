@@ -10,10 +10,7 @@
         android:label="@string/read_heard_label"
         android:description="@string/read_heard_desc"
         android:protectionLevel="dangerous" />
-    <!-- In-app updates: hand a verified APK to the system installer (user confirms). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Android 12+: HONE updates itself without a tap when the new APK is signed with the same key. -->
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Self-update permissions live in src/direct/AndroidManifest.xml (never in store builds). -->
     <!-- BLE: hear HONE device announces (e.g. the Flipper). Not used for location. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -132,25 +129,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Result of a self-update session (PackageInstaller). -->
-        <receiver
-            android:name=".update.UpdateStatusReceiver"
-            android:exported="false" />
-
         <!-- UTC quarter-hour boundary: rotate rid + advertising set, close the window. -->
         <receiver
             android:name=".sightings.WindowAlarmReceiver"
             android:exported="false" />
-
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/update_paths" />
-        </provider>
         <provider
             android:name=".birds.HeardProvider"
             android:authorities="${applicationId}.heard"

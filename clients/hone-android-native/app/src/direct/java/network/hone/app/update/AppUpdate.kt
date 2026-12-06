@@ -12,11 +12,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +38,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.hone.app.MainActivity
+import network.hone.app.ui.theme.HoneTextDim
+import network.hone.app.ui.theme.HoneTextFaint
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -284,4 +289,25 @@ fun UpdateBanner() {
             }) { Text("Install") }
         }
     }
+}
+
+/** The Settings "Updates" section body (direct builds only). */
+@Composable
+fun ColumnScope.UpdateSettings() {
+    val ctx = LocalContext.current
+    val up = network.hone.app.update.AppUpdate
+    var auto by remember { mutableStateOf(up.auto(ctx)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Install updates automatically", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(auto, { auto = it; up.setAuto(ctx, it) })
+    }
+    Text(when {
+        !auto -> "You'll get a notification and tap Install."
+        up.silentPossible(ctx) -> "On Wi-Fi, HONE installs new versions itself, only when they're signed with the same key as this app."
+        android.os.Build.VERSION.SDK_INT < 31 -> "This Android version needs a tap for each update."
+        else -> "Allow HONE to install apps once, then updates install themselves."
+    }, style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+    if (auto && android.os.Build.VERSION.SDK_INT >= 31 && !up.canInstall(ctx))
+        OutlinedButton({ up.openInstallPermission(ctx) }) { Text("Allow installs from HONE") }
+    up.lastStatus(ctx)?.let { Text("Last update: $it", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
 }

@@ -1,5 +1,6 @@
 package network.hone.app.data
 
+import android.content.Context
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -37,6 +38,16 @@ interface NodeRepository {
     suspend fun start(isMiner: Boolean, isClock: Boolean)
     suspend fun stop()
     suspend fun balanceOf(account: String): ULong
+    /** Start the witness seat if it is not running (after boot or an update). No-op where the phone runs no node. */
+    suspend fun ensureStarted() {}
+}
+
+/** One node repository per process (survives ViewModel/Activity recreation); which one depends on the build flavor. */
+object NodeRepositories {
+    @Volatile private var repo: NodeRepository? = null
+
+    fun get(context: Context): NodeRepository =
+        repo ?: synchronized(this) { repo ?: network.hone.app.dist.Dist.nodeRepository(context.applicationContext).also { repo = it } }
 }
 
 /**

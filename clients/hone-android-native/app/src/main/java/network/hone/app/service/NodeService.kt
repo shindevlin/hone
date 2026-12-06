@@ -87,8 +87,7 @@ class NodeService : Service() {
         network.hone.app.sound.SoundSensing.start(applicationContext)
         // Bring the witness clock seat back after a reboot or app update.
         if (File(dataDir(), "witness_account").exists()) scope.launch {
-            (network.hone.app.data.NodeRepositories.get(applicationContext)
-                as? network.hone.app.data.BridgeNodeRepository)?.ensureStarted()
+            network.hone.app.data.NodeRepositories.get(applicationContext).ensureStarted()
         }
         watchNetwork()
         if (loop?.isActive != true) loop = scope.launch { runLoop() }
@@ -133,8 +132,8 @@ class NodeService : Service() {
         lastSeatRestartMs = now
         scope.launch {
             delay(5_000)   // let the new network settle
+            if (network.hone.app.dist.Dist.STORE) return@launch   // no node on the phone in store builds
             val repo = network.hone.app.data.NodeRepositories.get(applicationContext)
-                as? network.hone.app.data.BridgeNodeRepository ?: return@launch
             Log.i(TAG, "restarting the seat: $why")
             runCatching { repo.stop() }
             delay(1_000)

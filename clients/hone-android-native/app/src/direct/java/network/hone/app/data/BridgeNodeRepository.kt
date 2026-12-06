@@ -124,7 +124,7 @@ class BridgeNodeRepository(private val context: Context) : NodeRepository {
     }
 
     /** Start the seat if it is not running (NodeService calls this after boot/update). */
-    suspend fun ensureStarted() {
+    override suspend fun ensureStarted() {
         val running = withContext(Dispatchers.IO) { runCatching { node.status().running }.getOrDefault(true) }
         if (!running) start(isMiner = false, isClock = true)
     }
@@ -135,14 +135,4 @@ class BridgeNodeRepository(private val context: Context) : NodeRepository {
 
     override suspend fun balanceOf(account: String): ULong =
         withContext(Dispatchers.IO) { node.balanceOf(account) }
-}
-
-/** One node per process: survives ViewModel/Activity recreation. */
-object NodeRepositories {
-    @Volatile private var bridge: BridgeNodeRepository? = null
-
-    fun get(context: Context): NodeRepository =
-        bridge ?: synchronized(this) {
-            bridge ?: BridgeNodeRepository(context.applicationContext).also { bridge = it }
-        }
 }

@@ -40,8 +40,11 @@ to be supplied explicitly.
 Requires Android Studio (Ladybug+) or the command-line SDK + JDK 17.
 ```bash
 # From this dir, once the Gradle wrapper jar is present:
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDirectDebug   # APK from honemesh.net: on-phone node, self-updater, invites
+./gradlew :app:assembleStoreDebug    # Play / App Store build: none of those (checkStoreApk fails it if any slip in)
 ```
+Two flavors (store plan section 7): `direct` (src/direct) and `store` (src/store, app id `network.hone.app.store`).
+APKs land in `app/build/outputs/apk/<flavor>/<type>/`.
 The UI runs entirely on mock data today — no NDK/Rust build needed to see it.
 
 ## Remaining sensor submission hooks
