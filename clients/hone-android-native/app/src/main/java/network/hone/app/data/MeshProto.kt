@@ -16,6 +16,12 @@ object MeshProto {
     const val STAGE2_NONCE = 69421L        // §3: node list
     const val BROADCAST = 0xFFFFFFFFL
     const val PORT_ADMIN = 6
+    const val PORT_ROUTING = 5
+    const val PORT_POSITION = 3
+    const val PORT_NODEINFO = 4
+    const val PORT_TEXT = 1
+    const val PORT_TRACEROUTE = 70
+    const val PORT_HONE = 256
 
     /** 05a A7, enum PortNum. */
     val PORTS = mapOf(0 to "UNKNOWN_APP", 1 to "TEXT_MESSAGE_APP", 2 to "REMOTE_HARDWARE_APP", 3 to "POSITION_APP",
@@ -29,6 +35,13 @@ object MeshProto {
         256 to "PRIVATE_APP", 257 to "ATAK_FORWARDER", 511 to "MAX")
 
     /** 05a A1, FromRadio oneof. */
+    /** 05a enum Routing.Error. */
+    val ROUTING_ERRORS = mapOf(0 to "NONE", 1 to "NO_ROUTE", 2 to "GOT_NAK", 3 to "TIMEOUT", 4 to "NO_INTERFACE", 5 to "MAX_RETRANSMIT",
+        6 to "NO_CHANNEL", 7 to "TOO_LARGE", 8 to "NO_RESPONSE", 9 to "DUTY_CYCLE_LIMIT", 32 to "BAD_REQUEST", 33 to "NOT_AUTHORIZED",
+        34 to "PKI_FAILED", 35 to "PKI_UNKNOWN_PUBKEY", 36 to "ADMIN_BAD_SESSION_KEY", 37 to "ADMIN_PUBLIC_KEY_UNAUTHORIZED",
+        38 to "RATE_LIMIT_EXCEEDED", 39 to "PKI_SEND_FAIL_PUBLIC_KEY")
+    const val CFG_DEVICE = 1; const val CFG_POSITION = 2; const val CFG_LORA = 6; const val CFG_SECURITY = 8
+
     val VARIANTS = mapOf(2 to "packet", 3 to "my_info", 4 to "node_info", 5 to "config", 6 to "log_record",
         7 to "config_complete", 8 to "rebooted", 9 to "module_config", 10 to "channel", 11 to "queue_status",
         12 to "xmodem", 13 to "metadata", 14 to "mqtt_proxy", 15 to "file_info", 16 to "client_notification",
@@ -43,16 +56,41 @@ object MeshProto {
     fun heartbeat(nonce: Long): ByteArray = Pb.W().msg(7, Pb.W().u(1, nonce and 0xFFFFFFFFL)).toBytes()
     fun disconnect(): ByteArray = Pb.W().uAlways(4, 1).toBytes()
 
+    const val MAX_PAYLOAD = 233   // 05a Constants DATA_PAYLOAD_LEN
+    const val PRIORITY_BACKGROUND = 10
+
     /**
-     * §3 step 4: ADMIN get_owner_request to the radio itself (to = own node), want_response set. from = 0
-     * (the radio fills it), hop_limit 0 and no want_ack: addressed to the local radio, never relayed.
+     * ToRadio{packet} (spec 05 §5): from = 0 (the radio fills it), our session-unique [id], [hopLimit] from the radio's
+     * lora.hop_limit. Refuses payloads over 233 bytes rather than splitting them.
      */
-    fun getOwner(ownNode: Long, packetId: Long): ByteArray {
-        val admin = Pb.W().uAlways(3, 1).toBytes()
-        val data = Pb.W().u(1, PORT_ADMIN.toLong()).bytes(2, admin).b(3, true)
-        val pkt = Pb.W().fx32(2, ownNode and 0xFFFFFFFFL).msg(4, data).fx32(6, packetId and 0xFFFFFFFFL)
+    fun meshPacket(to: Long, port: Int, payload: ByteArray, id: Long, hopLimit: Int, wantAck: Boolean = false,
+                   wantResponse: Boolean = false, channel: Int = 0, priority: Int = 0): ByteArray {
+        require(payload.size <= MAX_PAYLOAD) { "payload ${payload.size} bytes, over $MAX_PAYLOAD" }
+        val data = Pb.W().u(1, port.toLong()).apply { if (payload.isNotEmpty()) bytes(2, payload) }.b(3, wantResponse)
+        val pkt = Pb.W().fx32(2, to and 0xFFFFFFFFL).u(3, channel.toLong()).msg(4, data).fx32(6, id and 0xFFFFFFFFL)
+            .u(9, hopLimit.toLong()).b(10, wantAck).u(11, priority.toLong())
         return Pb.W().msg(1, pkt).toBytes()
     }
+
+    /** AdminMessage builders (05a A5); [admin] adds the session passkey (field 101) when one is held. */
+    object Admin {
+        fun getOwner() = Pb.W().uAlways(3, 1).toBytes()
+        fun setTimeOnly(unixS: Long) = Pb.W().fx32(43, unixS and 0xFFFFFFFFL).toBytes()
+        fun beginEdit() = Pb.W().uAlways(64, 1).toBytes()
+        fun commitEdit() = Pb.W().uAlways(65, 1).toBytes()
+        fun setConfig(section: Int, body: ByteArray) = Pb.W().msg(34, Pb.W().bytes(section, body)).toBytes()
+        fun setModuleConfig(section: Int, body: ByteArray) = Pb.W().msg(35, Pb.W().bytes(section, body)).toBytes()
+        fun setChannel(channel: ByteArray) = Pb.W().bytes(33, channel).toBytes()
+        fun withPasskey(admin: ByteArray, passkey: ByteArray?) = if (passkey == null) admin else admin + Pb.W().bytes(101, passkey).toBytes()
+    }
+
+    /** §3 step 4: ADMIN get_owner_request to the radio itself, want_response, hop_limit 0, no ack (spec 06 §5). */
+    fun getOwner(ownNode: Long, packetId: Long): ByteArray =
+        meshPacket(ownNode, PORT_ADMIN, Admin.getOwner(), packetId, hopLimit = 0, wantResponse = true)
+
+    /** [msg] with the varint fields in [set] replaced (others byte-for-byte unchanged), e.g. lora region and preset. */
+    fun withFields(msg: ByteArray, set: Map<Int, Long>): ByteArray =
+        strip(msg, emptyList(), set.keys) + set.entries.fold(Pb.W()) { w, (f, v) -> w.uAlways(f, v) }.toBytes()
 
     // ── Field schemas (05a) for decoding to named JSON. Unknown fields are kept as "f<number>". ──
     private class S(spec: String) {
@@ -130,6 +168,9 @@ object MeshProto {
         "6 hasEthernet b,7 role v,8 position_flags v,9 hw_model v,10 hasRemoteHardware b,11 hasPKC b,12 excluded_modules v," +
         "14 has_xeddsa b,17 ble_address str,19 bootloader_version v")
     private val FILE_INFO = S("1 file_name str,2 size_bytes v")
+    /** Hone readings on PRIVATE_APP (256): HoneMsg v2 (memory hone-mesh-packet, v2.1). */
+    private val HONE_MSG = S("1 ver v,2 sensor_id str,3 owner str,4 sensor_type str,5 reading_count v,6 batch by,7 value f,8 sig by," +
+        "9 kind v,14 status str,15 acked_seq v")
     private val SCHEMAS = mapOf("ROUTE" to ROUTE, "DEVICE_METRICS" to DEVICE_METRICS, "ENV" to ENV, "LOCAL_STATS" to LOCAL_STATS,
         "USER" to USER, "POSITION" to POSITION, "AIR" to AIR, "POWER" to POWER, "HEALTH" to HEALTH, "HOST" to HOST,
         "TRAFFIC" to TRAFFIC, "SOIL" to SOIL, "CHANNEL_SETTINGS" to CHANNEL_SETTINGS, "SF_STATS" to SF_STATS,
@@ -138,7 +179,7 @@ object MeshProto {
     /** Port -> payload schema (spec 06 §1). Ports not listed are kept raw only; raw bytes are always kept too. */
     private val PORT_SCHEMA = mapOf(3 to POSITION, 4 to USER, 5 to ROUTING, 8 to WAYPOINT, 12 to KEY_VERIFICATION,
         13 to REMOTE_SHELL, 34 to PAXCOUNT, 35 to SFPP, 36 to STATUS_MESSAGE, 37 to MESH_BEACON, 65 to STORE_FORWARD,
-        67 to TELEMETRY, 70 to ROUTE, 71 to NEIGHBOR_INFO, 73 to MAP_REPORT)
+        67 to TELEMETRY, 70 to ROUTE, 71 to NEIGHBOR_INFO, 73 to MAP_REPORT, PORT_HONE to HONE_MSG)
     /** Ports whose payload is plain UTF-8 text (spec 06 §1). */
     private val TEXT_PORTS = setOf(1, 10, 11, 66)
     private val VARIANT_SCHEMA = mapOf(3 to MY_INFO, 4 to NODE_INFO, 6 to LOG, 11 to QUEUE, 13 to METADATA, 15 to FILE_INFO)
@@ -215,6 +256,7 @@ object MeshProto {
         val relayByte get() = l(19)?.toInt()?.and(0xFF) ?: 0
         val port get() = (data?.get(1)?.firstOrNull() as? Long)?.toInt()
         val payload get() = data?.get(2)?.firstOrNull() as? ByteArray
+        val requestId get() = data?.get(6)?.firstOrNull() as? Long
         /** §4: hops only when hop_start >= hop_limit and (hop_start != 0 or the sender set Data.bitfield). */
         val hops: Long? get() = if (hopStart >= hopLimit && (hopStart != 0L || data?.containsKey(9) == true)) hopStart - hopLimit else null
         /** Spec 06 §3: stored history the radio replays has transport LoRa (field 21 = 1) and no rx_rssi, whenever it arrives. */
@@ -271,6 +313,8 @@ object MeshProto {
         o.put("payload", b64(pl))
         if (port in TEXT_PORTS) o.put("text", pl.toString(Charsets.UTF_8))
         PORT_SCHEMA[port]?.let { s -> runCatching { decode(pl, s) }.getOrNull()?.let { o.put("decoded", it) } }
+        if (port == PORT_HONE) honeReading(pl)?.let { o.put("hone", JSONObject().put("sensor_id", it.sensorId).put("batch_hash", it.batchHash)
+            .put("reading_count", it.count).put("kind", it.kind).put("signed", it.sig != null)) }
         return o
     }
 
@@ -387,5 +431,28 @@ object MeshProto {
             is Long -> o.put(f.kind, if (f.variant == 8) b != 0L else b)
         }
         return o
+    }
+
+    // ── Hone readings over the mesh (port 256, HoneMsg v2) ──────────────────────────────────
+    class HoneReading(val sensorId: String, val owner: String, val sensorType: String, val count: Long, val batch: ByteArray,
+                      val sig: ByteArray?, val kind: Long) {
+        /** batch_hash = sha256 hex of field 6's exact bytes (not sent: recomputed). */
+        val batchHash: String get() = sha256(batch)
+    }
+
+    /** A kind-0 reading with its signature, or null (acks, info, or not HoneMsg v2). Defaults: sensor_type "sampled". */
+    fun honeReading(payload: ByteArray): HoneReading? = runCatching {
+        val m = Pb.read(payload)
+        fun str(f: Int) = (m[f]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8)
+        if ((m[1]?.firstOrNull() as? Long) != 2L) return null
+        HoneReading(str(2) ?: return null, str(3) ?: "", str(4) ?: "sampled", (m[5]?.firstOrNull() as? Long) ?: 0L,
+            (m[6]?.firstOrNull() as? ByteArray) ?: ByteArray(0), m[8]?.firstOrNull() as? ByteArray, (m[9]?.firstOrNull() as? Long) ?: 0L)
+    }.getOrNull()
+
+    /** The card's Ed25519 signature over the SENSOR_DATA_COMMIT message, checked against its enrolled device key. */
+    fun honeVerify(r: HoneReading, devicePubkey: ByteArray, chainId: String = "hone"): Boolean {
+        val sig = r.sig ?: return false
+        val msg = SensorWire.sensorDataCommit(chainId, SensorReadingBatch(r.sensorId, r.owner, r.batchHash, r.count, r.sensorType))
+        return FlipperFrames.verify(devicePubkey, msg.toByteArray(), sig)
     }
 }

@@ -162,9 +162,17 @@ object MeshRadio {
             is MeshLink.Act.Send -> send(a.bytes, a.what)
             MeshLink.Act.Drain -> drain()
             MeshLink.Act.Reconnect -> restart("radio stalled in ${link.state.name.lowercase()}")
+            is MeshLink.Act.Done -> appCtx?.let { record(it, link.outRecord(ByteArray(0), a.what, System.currentTimeMillis(), phoneFix())
+                .put("dir", "result").put("packet_id", a.id).put("result", a.result)) }
             else -> {}
         }
     }
+
+    /**
+     * An owner action on the link (send a message, request a position, change settings): runs [f] on the radio
+     * thread with the current time; whatever it returns goes out. Nothing calls this in the background.
+     */
+    fun act(f: (MeshLink, Long) -> List<MeshLink.Act>) { h.post { run(f(link, System.currentTimeMillis())) } }
 
     @SuppressLint("MissingPermission")
     private fun send(v: ByteArray, what: String) {

@@ -1,5 +1,6 @@
 package network.hone.app.data
 
+import network.hone.app.fw.Pb
 import org.json.JSONObject
 
 /**
@@ -10,7 +11,12 @@ import org.json.JSONObject
  *   STAGE2 --complete 69421--> READY (get_owner sent, heartbeat every 30 s)
  * Frames before want_config are an old session's (recorded as stale). rebooted = run both stages again.
  * No progress for 20 s (stage 1) / 30 s (stage 2), or past 200 s / 600 s in all: [Act.Reconnect].
- * The transport sends what [Act.Send] holds and nothing else: no mesh traffic beyond the handshake.
+ * The transport sends what [Act.Send] holds and nothing else. Beyond the handshake, packets go out only when the app
+ * calls a send function (§5: the owner's action); each one ends in exactly one [Act.Done] (acked, answered, a routing
+ * error, refused by the queue, or timeout after 30 s). The phone never retries (the radio does).
+ * Settings (§6): every config, module config and channel is kept unstripped in memory only (never recorded), for
+ * owner-tapped changes made as one begin/set/commit edit transaction.
+ * hone-radio boards (spec 03) answer any want_config with everything; the same two stages work with them.
  */
 class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().nextLong()) {
     enum class State { DISCONNECTED, CONNECTED, STAGE1, BETWEEN, STAGE2, READY }
@@ -19,6 +25,8 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         class Send(val bytes: ByteArray, val what: String) : Act
         object Reconnect : Act
         object Drain : Act
+        /** A sent packet's end: [result] "acked", "answered", a routing error name, "refused <res>" or "timeout". */
+        class Done(val id: Long, val what: String, val result: String) : Act
     }
 
     var state = State.DISCONNECTED
@@ -39,12 +47,24 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
     private val timed = ArrayList<Pair<Long, Act>>()
     private var gotMyInfo = false
 
+    // §5/§6: sending and settings
+    private class Pending(val what: String, val sentMs: Long, val admin: ByteArray?, val retried: Boolean)
+    private val pending = LinkedHashMap<Long, Pending>()
+    private val awaitingKey = ArrayList<Pair<String, ByteArray>>()
+    private var passkey: ByteArray? = null
+    /** Unstripped settings as the radio sent them: "config:6", "module:1", "channel:0". Memory only, never recorded. */
+    val settings = LinkedHashMap<String, ByteArray>()
+    var hopLimit = 3L
+        private set
+    var managed = false
+        private set
+
     fun onConnected(now: Long): List<Act> {
         state = State.CONNECTED; stageStartMs = now; lastFrameMs = now; timed.clear(); gotMyInfo = false
         return listOf(Act.Drain)                         // §1.1: drain once (old-session frames) before want_config
     }
 
-    fun onDisconnected() { state = State.DISCONNECTED; timed.clear() }
+    fun onDisconnected() { state = State.DISCONNECTED; timed.clear(); passkey = null }
 
     /** The radio's queue came back empty. In CONNECTED that starts stage 1. */
     fun onDrained(now: Long): List<Act> {
@@ -73,6 +93,7 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         }
         if (idle != null && now - lastFrameMs > 2_000L) out.add(Act.Drain)   // empty reads can stall: poll, not tight
         if (state == State.READY && now >= nextHeartbeatMs) { nextHeartbeatMs = now + HEARTBEAT_MS; out.add(hb()) }
+        pending.entries.filter { now - it.value.sentMs >= SEND_TIMEOUT_MS }.forEach { (id, p) -> pending.remove(id); out.add(Act.Done(id, p.what, "timeout")) }
         return out
     }
 
@@ -94,7 +115,7 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             when (f.variant) {
                 3 -> { gotMyInfo = true; (rec.optJSONObject("my_info")?.optLong("my_node_num", 0L))?.takeIf { it != 0L }?.let { ownNode = it; known.add(it) } }
                 4 -> (f.body as? ByteArray)?.let { ni ->
-                    val m = network.hone.app.fw.Pb.read(ni)
+                    val m = Pb.read(ni)
                     (m[1]?.firstOrNull() as? Long)?.takeIf { it != 0L }?.let { n ->
                         known.add(n)
                         // the radio's stored position: aged by its own time, never fresh without one
@@ -102,9 +123,24 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
                             ?.let { MeshProto.positionFix(it, phoneRxMs, replay = true, fixedConfig = fixedPosition) }?.let { radioFix = it }
                     }
                 }
-                5 -> (f.body as? ByteArray)?.let { c ->   // position config: fixed_position (field 3) makes every own position "fixed"
-                    val pos = network.hone.app.fw.Pb.read(c)[2]?.firstOrNull() as? ByteArray
-                    if (pos != null) fixedPosition = (network.hone.app.fw.Pb.read(pos)[3]?.firstOrNull() as? Long ?: 0L) != 0L
+                5 -> (f.body as? ByteArray)?.let { c ->
+                    val (sec, body) = section(c) ?: return@let
+                    settings["config:$sec"] = c
+                    fun flag(field: Int) = (Pb.read(body)[field]?.firstOrNull() as? Long ?: 0L) != 0L
+                    when (sec) {
+                        MeshProto.CFG_POSITION -> fixedPosition = flag(3)   // fixed_position makes every own position "fixed"
+                        MeshProto.CFG_LORA -> hopLimit = (Pb.read(body)[8]?.firstOrNull() as? Long)?.takeIf { it in 1..7 } ?: 3L
+                        MeshProto.CFG_SECURITY -> managed = flag(4)
+                        MeshProto.CFG_DEVICE -> if (flag(9)) managed = true   // older radios keep is_managed here
+                    }
+                }
+                9 -> (f.body as? ByteArray)?.let { c -> section(c)?.let { settings["module:${it.first}"] = c } }
+                10 -> (f.body as? ByteArray)?.let { c -> settings["channel:${Pb.read(c)[1]?.firstOrNull() as? Long ?: 0L}"] = c }
+                11 -> (f.body as? ByteArray)?.let { q ->
+                    val m = Pb.read(q)
+                    val res = (m[1]?.firstOrNull() as? Long)?.toInt() ?: 0
+                    val id = m[4]?.firstOrNull() as? Long
+                    if (id != null && res != 0 && res != 35) pending.remove(id)?.let { acts += Act.Done(id, it.what, "refused $res") }
                 }
                 7 -> acts += onComplete(f.body as Long, phoneRxMs)
                 8 -> if (f.body == 1L && !(stateAt == State.STAGE1 && !gotMyInfo)) {   // pre-2.8: early rebooted is the old boot's
@@ -115,6 +151,24 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
                 if (p.from != 0L) known.add(p.from)
                 if (p.from == ownNode && p.port == 3) p.payload
                     ?.let { MeshProto.positionFix(it, phoneRxMs, replay = p.isReplay, fixedConfig = fixedPosition) }?.let { radioFix = it }
+                if (p.port == MeshProto.PORT_ADMIN && p.from == ownNode) p.payload?.let { a ->   // §6: replies carry the session passkey
+                    (Pb.read(a)[101]?.firstOrNull() as? ByteArray)?.let { k ->
+                        passkey = k
+                        (Pb.read(a)[4]?.firstOrNull() as? ByteArray)?.let { ownUser = it }
+                        awaitingKey.toList().also { awaitingKey.clear() }.forEach { (w, body) -> acts += sendAdmin(body, w, phoneRxMs, retried = true) }
+                    }
+                }
+                p.requestId?.let { pending[it] }?.let { pend ->
+                    val id = p.requestId!!
+                    val err = if (p.port == MeshProto.PORT_ROUTING) p.payload?.let { (Pb.read(it)[3]?.firstOrNull() as? Long)?.toInt() } ?: 0 else null
+                    pending.remove(id)
+                    if (err == 36 && pend.admin != null && !pend.retried) {   // §6: stale passkey: fetch a new one, repeat once
+                        passkey = null; awaitingKey += pend.what to pend.admin
+                        ownNode?.let { acts += Act.Send(MeshProto.getOwner(it, nextPacketId()), "admin get_owner") }
+                    } else acts += Act.Done(id, pend.what, when (err) {
+                        null -> "answered"; 0 -> "acked"; else -> MeshProto.ROUTING_ERRORS[err] ?: "error $err"
+                    })
+                }
             }
         }
         rec.put("dir", "in").put("transport", transport).put("phone_rx_ms", phoneRxMs).put("stage", stateAt.name.lowercase())
@@ -144,18 +198,82 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         else -> emptyList()
     }
 
+    private fun section(c: ByteArray): Pair<Int, ByteArray>? =
+        Pb.read(c).entries.firstOrNull()?.let { (k, v) -> (v.firstOrNull() as? ByteArray)?.let { k to it } }
+
+    // ── Sending (§5). Only on the app's call; nothing here runs on its own. ───────────────────
+    /** One packet to [to]; tracked to its [Act.Done] when it asks for an ack or a response. Null unless READY. */
+    fun send(to: Long, port: Int, payload: ByteArray, what: String, now: Long, wantAck: Boolean = false,
+             wantResponse: Boolean = false, priority: Int = 0, hops: Long = hopLimit): Act.Send? {
+        if (state != State.READY) return null
+        val id = nextPacketId()
+        val bytes = MeshProto.meshPacket(to, port, payload, id, hops.toInt(), wantAck, wantResponse, priority = priority)
+        if (wantAck || wantResponse) pending[id] = Pending(what, now, null, false)
+        return Act.Send(bytes, what)
+    }
+
+    /** A text message; direct ones ask for an ack (broadcast acks are cleared by the radio). */
+    fun sendText(to: Long, text: String, now: Long) =
+        send(to, MeshProto.PORT_TEXT, text.toByteArray(Charsets.UTF_8), "text", now, wantAck = to != MeshProto.BROADCAST)
+
+    fun requestPosition(to: Long, now: Long) =
+        send(to, MeshProto.PORT_POSITION, ByteArray(0), "position request", now, wantResponse = true, priority = MeshProto.PRIORITY_BACKGROUND)
+
+    /** Carries our own User (from the get_owner reply) when known, else empty (questions-from-implementer Q8). */
+    fun requestNodeInfo(to: Long, now: Long) = send(to, MeshProto.PORT_NODEINFO, ownUser ?: ByteArray(0), "node info request", now, wantResponse = true)
+
+    fun traceroute(to: Long, now: Long) = send(to, MeshProto.PORT_TRACEROUTE, ByteArray(0), "traceroute", now, wantResponse = true)
+
+    /** Admin to the own radio, hop_limit 0, with the passkey when held. Refused on managed radios (they ignore local admin). */
+    private fun sendAdmin(body: ByteArray, what: String, now: Long, retried: Boolean = false): Act.Send {
+        val id = nextPacketId()
+        pending[id] = Pending(what, now, body, retried)
+        return Act.Send(MeshProto.meshPacket(ownNode!!, MeshProto.PORT_ADMIN, MeshProto.Admin.withPasskey(body, passkey), id,
+            hopLimit = 0, wantAck = true), what)
+    }
+
+    /** Sets the radio clock (set_time_only); owner action only. */
+    fun setTime(unixS: Long, now: Long): Act.Send? =
+        if (state != State.READY || ownNode == null || managed) null else sendAdmin(MeshProto.Admin.setTimeOnly(unixS), "admin set_time", now)
+
+    /**
+     * Owner-tapped settings change as one transaction: begin_edit, each set_* AdminMessage, commit_edit (§6). Over BLE the
+     * commit may drop the link before its ack; the download after the reconnect is the confirmation. Empty when refused.
+     */
+    fun edit(changes: List<ByteArray>, now: Long): List<Act.Send> {
+        if (state != State.READY || ownNode == null || managed || changes.isEmpty()) return emptyList()
+        return listOf(sendAdmin(MeshProto.Admin.beginEdit(), "admin begin_edit", now)) +
+            changes.mapIndexed { i, c -> sendAdmin(c, "admin set ${i + 1}/${changes.size}", now) } +
+            sendAdmin(MeshProto.Admin.commitEdit(), "admin commit_edit", now)
+    }
+
+    /** set_config for LoRa with region (field 7) and/or modem preset (field 2) changed, every other field as the radio has it. */
+    fun loraChange(region: Long? = null, preset: Long? = null): ByteArray? {
+        val body = settings["config:${MeshProto.CFG_LORA}"]?.let(::section)?.second ?: return null
+        val set = buildMap { region?.let { put(7, it) }; preset?.let { put(2, it) } }
+        return MeshProto.Admin.setConfig(MeshProto.CFG_LORA, MeshProto.withFields(body, set))
+    }
+
+    /** Our own User from the get_owner reply (admin field 4), for node info requests. */
+    private var ownUser: ByteArray? = null
+
     /** Internal marker: the second want_config went out, stage 2 begins. */
     private object StageTwo : Act
 
     /** The record of something this phone sent (§8 applies to outgoing packets too). */
     fun outRecord(bytes: ByteArray, what: String, now: Long, phoneFix: MeshProto.Fix?): JSONObject =
-        JSONObject().put("dir", "out").put("kind", what).put("raw", MeshProto.b64(bytes)).put("transport", transport)
+        JSONObject().put("dir", "out").put("kind", what).put("transport", transport).apply {
+            // spec 06 §4: admin carries the passkey and whole settings: hash and length only
+            if (what.startsWith("admin")) put("redacted", true).put("raw_sha256", MeshProto.sha256(bytes)).put("raw_len", bytes.size)
+            else put("raw", MeshProto.b64(bytes))
+        }
             .put("phone_rx_ms", now).put("stage", state.name.lowercase()).put("stale", false)
             .put("radio", ownNode?.let(MeshProto::nodeId) ?: JSONObject.NULL).put("device_time_s", JSONObject.NULL)
             .put("relayed_by", JSONObject.NULL).put("replay", false).put("gps", MeshProto.gps(radioFix, phoneFix, now))
 
     companion object {
         const val HEARTBEAT_MS = 30_000L
+        const val SEND_TIMEOUT_MS = 30_000L
 
         /** Reconnect wait after [failures] failed links: 2 s doubling to 5 min. */
         fun backoffMs(failures: Int): Long = (2_000L shl failures.coerceIn(0, 8)).coerceAtMost(300_000L)
