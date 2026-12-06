@@ -22,6 +22,7 @@ object MeshProto {
     const val PORT_TEXT = 1
     const val PORT_TRACEROUTE = 70
     const val PORT_HONE = 256
+    const val PORT_MESH_BEACON = 37
 
     /** 05a A7, enum PortNum. */
     val PORTS = mapOf(0 to "UNKNOWN_APP", 1 to "TEXT_MESSAGE_APP", 2 to "REMOTE_HARDWARE_APP", 3 to "POSITION_APP",
@@ -304,7 +305,7 @@ object MeshProto {
         o.put("portnum", port).put("port", PORTS[port] ?: "PORT_$port")
         for ((f, n) in listOf(3 to "want_response", 4 to "dest", 5 to "source", 6 to "request_id", 7 to "reply_id", 8 to "emoji", 9 to "bitfield"))
             (d[f]?.firstOrNull() as? Long)?.let { o.put(n, if (f == 3) it != 0L else it) }
-        val pl = p.payload ?: ByteArray(0)
+        val pl = (p.payload ?: ByteArray(0)).let { if (port == PORT_MESH_BEACON) runCatching { strip(it, listOf(2), setOf(2)) }.getOrDefault(ByteArray(0)) else it }
         if (port == PORT_ADMIN) {   // spec 06 §4: passkeys, whole channels and configs: hash, length and admin variant only
             o.put("payload_sha256", sha256(pl)).put("payload_len", pl.size)
             runCatching { Pb.read(pl).keys.firstOrNull { it != 101 } }.getOrNull()?.let { o.put("admin_variant", it) }
@@ -338,7 +339,9 @@ object MeshProto {
         val src = (m[5]?.firstOrNull() as? Long) ?: 0L
         val t = (m[4]?.firstOrNull() as? Long)?.takeIf { it > 0 }?.times(1000)
         val fixed = src == 1L || fixedConfig
-        Fix(lat * 1e-7, lon * 1e-7, null, t ?: if (replay) 0L else rxMs, if (fixed) "fixed" else "radio",
+        // spec 07 §14: only 2 (internal) and 3 (external GPS) are a GPS fix; 0 is "unknown", never fresh
+        val label = when { fixed -> "fixed"; src == 2L || src == 3L -> "radio"; else -> "unknown" }
+        Fix(lat * 1e-7, lon * 1e-7, null, t ?: if (replay) 0L else rxMs, label,
             fixed = fixed, ageUnknown = t == null)
     }.getOrNull()
 
@@ -349,7 +352,7 @@ object MeshProto {
         fun j(f: Fix) = JSONObject().put("lat", f.lat).put("lon", f.lon).put("acc_m", f.accM ?: JSONObject.NULL)
             .put("age_s", if (f.atMs > 0) (nowMs - f.atMs) / 1000 else JSONObject.NULL).put("src", f.src)
             .apply { if (f.ageUnknown) put("age_upper_bound_unknown", true) }
-        val fresh = listOfNotNull(radio, phone).firstOrNull { !it.fixed && it.atMs > 0 && nowMs - it.atMs in 0..FIX_FRESH_MS }
+        val fresh = listOfNotNull(radio, phone).firstOrNull { !it.fixed && it.src != "unknown" && it.atMs > 0 && nowMs - it.atMs in 0..FIX_FRESH_MS }
         if (fresh != null) return JSONObject().put("fix", j(fresh))
         val last = listOfNotNull(radio, phone).maxByOrNull { it.atMs }
         return JSONObject().put("no_fix", true).put("last_fix", last?.let(::j) ?: JSONObject.NULL)
@@ -407,12 +410,14 @@ object MeshProto {
             10 -> 2
             else -> null
         } }
-        val rule = section?.let { STRIP[f.variant to it] }
+        val beacon = f.packet?.port == PORT_MESH_BEACON   // spec 07 §13: offer_channel (2) psk (2) never recorded
+        val rule = if (beacon) mapOf(2 to "offer_channel.psk") else section?.let { STRIP[f.variant to it] }
+        val path = if (beacon) listOf(2, 4, 2, 2) else listOf(f.variant, section ?: 0)
         when {
             f.packet?.port == PORT_ADMIN -> o.put("redacted", true).put("raw_sha256", sha256(f.raw)).put("raw_len", f.raw.size)
             rule != null -> {
                 val found = HashSet<Int>()
-                val kept = runCatching { strip(f.raw, listOf(f.variant, section), rule.keys, found) }.getOrNull()
+                val kept = runCatching { strip(f.raw, path, rule.keys, found) }.getOrNull()
                 if (kept == null) o.put("redacted", true).put("raw_sha256", sha256(f.raw)).put("raw_len", f.raw.size)
                 else {
                     o.put("raw", b64(kept))

@@ -52,81 +52,138 @@ class MeshSendTest {
         assertNull(l.sendText(peer, "x", 0)); assertNull(l.setTime(1, 0))
     }
 
+    private fun qs(id: Long, res: Long = 0) = fr(11, Pb.W().uAlways(1, res).u(4, id).toBytes())
+    private fun sends(a: List<MeshLink.Act>) = a.filterIsInstance<MeshLink.Act.Send>()
+    private val getOwnerReply = { user: ByteArray?, key: ByteArray? ->
+        reply(1, MeshProto.PORT_ADMIN, Pb.W().apply { user?.let { bytes(4, it) }; key?.let { bytes(101, it) } }.toBytes(), from = own) }
+
     @Test fun ackErrorRefusedAndTimeout() {
         val l = ready(listOf(cfg(MeshProto.CFG_LORA, Pb.W().u(8, 5).toBytes())))
         assertEquals(5L, l.hopLimit)
         val a = l.sendText(peer, "hello", 1_000)!!
+        val b = l.sendText(peer, "again", 1_000)!!
+        assertEquals(listOf(a), sends(l.tick(1_000)))                      // §12: one on-air packet until its queue_status
         assertEquals(5L, out(a).hopLimit)
-        assertEquals(listOf("acked"), done(l.ingest(routing(out(a).id!!, 0), 1_500, null).acts).map { it.result })
-
-        val b = l.sendText(peer, "again", 2_000)!!
-        assertEquals("MAX_RETRANSMIT", done(l.ingest(routing(out(b).id!!, 5, from = own), 2_500, null).acts).single().result)
+        assertTrue(sends(l.tick(1_500)).isEmpty())
+        assertEquals(listOf(b), sends(l.ingest(qs(a.id), 1_600, null).acts))
+        assertEquals(listOf("acked"), done(l.ingest(routing(a.id, 0), 1_700, null).acts).map { it.result })
+        assertEquals("MAX_RETRANSMIT", done(l.ingest(routing(b.id, 5, from = own), 2_500, null).acts).single().result)
 
         val c = l.sendText(peer, "q", 3_000)!!
-        val q = fr(11, Pb.W().uAlways(1, 1).u(4, out(c).id!!).toBytes())   // res 1: refused at once
-        assertEquals("refused 1", done(l.ingest(q, 3_001, null).acts).single().result)
+        assertEquals(listOf(c), sends(l.ingest(qs(b.id), 3_000, null).acts))   // b's queue_status lets c go
+        assertEquals("refused 1", done(l.ingest(qs(c.id, 1), 3_001, null).acts).single().result)
 
         val d = l.sendText(peer, "lost", 4_000)!!
+        assertEquals(listOf(d), sends(l.tick(4_000)))
         assertTrue(done(l.tick(33_999)).isEmpty())
-        assertEquals(out(d).id, done(l.tick(34_000)).single().id)                                   // no phone retry
+        assertEquals(d.id, done(l.tick(34_000)).single().id)                                       // no phone retry
         assertTrue(done(l.tick(99_000)).isEmpty())
 
-        assertTrue(done(l.tick(100_000)).isEmpty())
         val bc = l.sendText(MeshProto.BROADCAST, "all", 100_000)!!
-        assertFalse(out(bc).m.containsKey(10)); assertTrue(done(l.tick(200_000)).isEmpty())     // broadcast: no ack tracked
+        assertFalse(out(bc).m.containsKey(10)); l.tick(100_000); assertTrue(done(l.tick(200_000)).isEmpty())   // no ack tracked
+
+        // link lost with a packet still waiting: reported, never sent later
+        val e = l.sendText(peer, "x", 200_000)!!; l.sendText(peer, "y", 200_000)
+        l.tick(200_000); l.onDisconnected()
+        assertEquals(listOf("not sent: link lost"), done(l.tick(200_100)).map { it.result })
+        assertTrue(e.id != 0L)
     }
 
     @Test fun requestsAskForResponses() {
         val l = ready()
-        val pos = out(l.requestPosition(peer, 0)!!)
+        val pos = out(l.requestPosition(peer, 0)!!); l.tick(0)
         assertEquals(3, pos.port); assertEquals(10L, pos.m[11]!!.first()); assertEquals(1L, pos.data!![3]!!.first())
         assertEquals("answered", done(l.ingest(reply(pos.id!!, 3, byteArrayOf(0x0d, 1, 0, 0, 0)), 10, null).acts).single().result)
-        val tr = out(l.traceroute(peer, 0)!!)
+        l.ingest(qs(pos.id!!), 10, null)
+        val tr = out(l.traceroute(peer, 20)!!); l.tick(20)
         assertEquals(70, tr.port); assertNull(tr.payload)
-        assertEquals("NO_RESPONSE", done(l.ingest(routing(tr.id!!, 8), 10, null).acts).single().result)
-        assertEquals(4, out(l.requestNodeInfo(peer, 0)!!).port)
+        assertEquals("NO_RESPONSE", done(l.ingest(routing(tr.id!!, 8), 30, null).acts).single().result)
+        l.ingest(qs(tr.id!!), 30, null)
+        // §8: node info carries our own User; before the get_owner reply it waits, then goes
+        assertNull(l.requestNodeInfo(peer, 40))
+        val user = byteArrayOf(0x12, 1, 0x41)
+        val ni = sends(l.ingest(getOwnerReply(user, null), 50, null).acts).single()
+        assertEquals(4, out(ni).port); assertArrayEquals(user, out(ni).payload)
     }
 
-    @Test fun editTransactionPasskeyAndManaged() {
+    @Test fun editTransactionReadBackPasskeyAndManaged() {
         val lora = Pb.W().u(2, 3).u(7, 1).u(8, 3).bytes(14, "keep".toByteArray()).toBytes()
         val l = ready(listOf(cfg(MeshProto.CFG_LORA, lora), fr(10, Pb.W().u(1, 0).bytes(2, byteArrayOf(9)).toBytes())))
         assertTrue(l.settings.containsKey("config:6")); assertTrue(l.settings.containsKey("channel:0"))
-
-        // the get_owner reply carries the session passkey and our User
         val key = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
-        l.ingest(reply(1, MeshProto.PORT_ADMIN, Pb.W().bytes(4, byteArrayOf(0x12, 1, 0x41)).bytes(101, key).toBytes(), from = own), 0, null)
+        l.ingest(getOwnerReply(byteArrayOf(0x12, 1, 0x41), key), 0, null)
 
         val change = l.loraChange(region = 3)!!
         val newLora = Pb.read(Pb.read(Pb.read(change)[34]!!.first() as ByteArray)[6]!!.first() as ByteArray)
         assertEquals(3L, newLora[7]!!.first()); assertEquals(3L, newLora[2]!!.first())
         assertArrayEquals("keep".toByteArray(), newLora[14]!!.first() as ByteArray)   // untouched fields kept
 
-        val tx = l.edit(listOf(change), 0)
+        val tx = l.edit(listOf(change), 1_000)
         assertEquals(listOf("admin begin_edit", "admin set 1/1", "admin commit_edit"), tx.map { it.what })
+        // §12: admin writes 100 ms apart, a drain after each
+        val t0 = l.tick(1_000); assertEquals(listOf(tx[0]), sends(t0)); assertTrue(t0.contains(MeshLink.Act.Drain))
+        assertTrue(sends(l.tick(1_050)).isEmpty())
+        assertEquals(listOf(tx[1]), sends(l.tick(1_100))); assertEquals(listOf(tx[2]), sends(l.tick(1_200)))
         for (s in tx) {
             val p = out(s); assertEquals(own, p.to); assertEquals(0L, p.hopLimit); assertEquals(6, p.port)
             assertArrayEquals(key, Pb.read(p.payload!!)[101]!!.first() as ByteArray)
         }
-        // the admin record never holds the bytes
         val rec = l.outRecord(tx[1].bytes, tx[1].what, 0, null)
         assertFalse(rec.has("raw")); assertTrue(rec.getBoolean("redacted"))
+        assertTrue(done(l.tick(40_000)).isEmpty())                  // local admin: no ack expected, no timeout reported
 
-        // stale passkey: one get_owner, then the same request again with the new key, once
-        val setId = out(tx[1]).id!!
-        val r = l.ingest(routing(setId, 36, from = own), 10, null).acts
-        assertTrue(done(r).isEmpty()); assertEquals(listOf("admin get_owner"), r.filterIsInstance<MeshLink.Act.Send>().map { it.what })
+        // §10: the commit drops the link; the next config download shows what was saved
+        fun reconnect(loraBack: ByteArray): List<MeshLink.Act.Done> {
+            l.onDisconnected(); l.onConnected(50_000); l.onDrained(50_000)
+            l.ingest(fr(3, Pb.W().u(1, own).toBytes()), 50_000, null)
+            l.ingest(cfg(MeshProto.CFG_LORA, loraBack), 50_000, null)
+            return done(l.ingest(complete(69420), 50_000, null).acts)
+        }
+        val saved = reconnect(Pb.W().u(2, 3).u(7, 3).u(8, 3).bytes(14, "keep".toByteArray()).toBytes()).single()
+        assertEquals("admin edit" to "saved", saved.what to saved.result); assertEquals(tx[2].id, saved.id)
+        l.tick(50_300); l.ingest(complete(69421), 50_300, null)
+        assertEquals(MeshLink.State.READY, l.state)
+        l.ingest(getOwnerReply(null, key), 50_300, null)
+        l.edit(listOf(l.loraChange(region = 5)!!), 51_000); l.tick(51_000); l.tick(51_100); l.tick(51_200)
+        assertEquals("not saved: config:6", reconnect(lora).single().result)
+
+        // error 36 (remote admin path): one get_owner, then the same request again with the new key, once
+        l.tick(50_300); l.ingest(complete(69421), 50_300, null); l.ingest(getOwnerReply(null, key), 50_300, null)
+        val tx2 = l.edit(listOf(change), 60_000); l.tick(60_000); l.tick(60_100); l.tick(60_200)
+        val r = l.ingest(routing(tx2[1].id, 36, from = own), 60_300, null).acts
+        assertTrue(done(r).isEmpty()); assertEquals(listOf("admin get_owner"), sends(r).map { it.what })
         val key2 = byteArrayOf(8, 7, 6, 5, 4, 3, 2, 1)
-        val again = l.ingest(reply(2, MeshProto.PORT_ADMIN, Pb.W().bytes(101, key2).toBytes(), from = own), 20, null)
-            .acts.filterIsInstance<MeshLink.Act.Send>().single()
+        val again = sends(l.ingest(getOwnerReply(null, key2), 60_400, null).acts).single()
         assertEquals("admin set 1/1", again.what); assertArrayEquals(key2, Pb.read(out(again).payload!!)[101]!!.first() as ByteArray)
-        assertEquals("ADMIN_BAD_SESSION_KEY", done(l.ingest(routing(out(again).id!!, 36, from = own), 30, null).acts).single().result)
+        assertEquals("ADMIN_BAD_SESSION_KEY", done(l.ingest(routing(again.id, 36, from = own), 60_500, null).acts).single().result)
 
-        // node info requests carry our own User from the get_owner reply
-        assertArrayEquals(byteArrayOf(0x12, 1, 0x41), out(l.requestNodeInfo(peer, 0)!!).payload)
-
-        // a managed radio ignores local admin: refuse to send
-        val m = ready(listOf(cfg(MeshProto.CFG_SECURITY, Pb.W().b(4, true).toBytes())))
+        // §11: managed (either place) refuses, until a lockdown_status says the radio decides
+        val m = ready(listOf(cfg(MeshProto.CFG_DEVICE, Pb.W().b(9, true).toBytes())))
+        m.ingest(getOwnerReply(null, null), 0, null)
         assertTrue(m.managed); assertTrue(m.edit(listOf(change), 0).isEmpty()); assertNull(m.setTime(1, 0))
+        m.ingest(fr(18, Pb.W().u(1, 1).toBytes()), 0, null)
+        assertTrue(m.lockdown); assertEquals(3, m.edit(listOf(change), 0).size)
+    }
+    @Test fun beaconOfferChannelPskIsStripped() {
+        val psk = ByteArray(16) { 0x5a }
+        val beacon = Pb.W().bytes(1, "hi".toByteArray()).msg(2, Pb.W().bytes(2, psk).bytes(3, "x".toByteArray())).toBytes()
+        val f = MeshProto.fromRadio(reply(0, MeshProto.PORT_MESH_BEACON, beacon))
+        val rec = MeshProto.frameJson(f)
+        val raw = java.util.Base64.getDecoder().decode(rec.getString("raw"))
+        assertFalse(String(raw, Charsets.ISO_8859_1).contains(String(psk, Charsets.ISO_8859_1)))
+        assertTrue(String(raw, Charsets.ISO_8859_1).contains("x"))
+        assertEquals("offer_channel.psk", rec.getJSONArray("stripped").getString(0)); assertTrue(rec.has("orig_sha256"))
+        assertFalse(rec.toString().contains(java.util.Base64.getEncoder().encodeToString(psk)))
+    }
+
+    @Test fun locationSourceUnsetIsUnknownNotGps() {
+        val now = 1_796_500_000_000L
+        fun pos(src: Long) = Pb.W().fx32(1, 450_000_000L).fx32(2, 1L).u(5, src).fx32(4, now / 1000).toBytes()
+        val unknown = MeshProto.positionFix(pos(0), now)!!
+        assertEquals("unknown", unknown.src)
+        assertTrue(MeshProto.gps(unknown, null, now).getBoolean("no_fix"))
+        assertEquals("radio", MeshProto.positionFix(pos(3), now)!!.src)                        // external GPS
+        assertFalse(MeshProto.gps(MeshProto.positionFix(pos(2), now), null, now).has("no_fix"))
     }
 
     @Test fun setTimeOnlyIsFixed32() {

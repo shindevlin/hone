@@ -170,9 +170,9 @@ object MeshRadio {
 
     /**
      * An owner action on the link (send a message, request a position, change settings): runs [f] on the radio
-     * thread with the current time; whatever it returns goes out. Nothing calls this in the background.
+     * thread with the current time; what it queues leaves paced by the link's outbox. Nothing calls this in the background.
      */
-    fun act(f: (MeshLink, Long) -> List<MeshLink.Act>) { h.post { run(f(link, System.currentTimeMillis())) } }
+    fun act(f: (MeshLink, Long) -> Unit) { h.post { val now = System.currentTimeMillis(); f(link, now); run(link.tick(now)) } }
 
     @SuppressLint("MissingPermission")
     private fun send(v: ByteArray, what: String) {
