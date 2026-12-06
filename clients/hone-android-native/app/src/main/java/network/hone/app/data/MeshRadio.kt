@@ -38,9 +38,9 @@ import java.util.UUID
 object MeshRadio {
     private const val TAG = "HoneMesh"
     val SERVICE: UUID = UUID.fromString("6ba1b218-15a8-461f-9fa8-5dcae273eafd")
-    val TO_RADIO: UUID = UUID.fromString("f75c76d4-129e-4991-a8b4-0242ac120002")
+    val TO_RADIO: UUID = UUID.fromString("f75c76d2-129e-4dad-a1dd-7866124401e7")
     val FROM_RADIO: UUID = UUID.fromString("2c55e69e-4993-11ed-b878-0242ac120002")
-    val FROM_NUM: UUID = UUID.fromString("ed9da18c-a800-4f66-a670-aa8547e34453")
+    val FROM_NUM: UUID = UUID.fromString("ed9da18c-a800-4f66-a670-aa7547e34453")
     private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     const val BATCH_MS = 5 * 60_000L
     private const val SNAPSHOT_MS = 15 * 60_000L
@@ -224,7 +224,7 @@ object MeshRadio {
 
     @SuppressLint("MissingPermission")
     private fun requestConfig(g: BluetoothGatt) {
-        val c = g.getService(SERVICE)?.getCharacteristic(TO_RADIO) ?: return
+        val c = g.getService(SERVICE)?.getCharacteristic(TO_RADIO) ?: run { err("no toRadio"); return }
         lastConfigMs = System.currentTimeMillis()
         reading = true
         val v = Frames.wantConfig(System.currentTimeMillis() / 1000)

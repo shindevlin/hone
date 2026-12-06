@@ -9,6 +9,15 @@ import java.io.ByteArrayOutputStream
 
 /** Meshtastic phone-API frames as a board sends them over BLE (fromRadio), decoded the way MeshRadio records them. */
 class MeshFramesTest {
+    /** Meshtastic's BLE phone API (meshtastic.org docs, firmware src/BluetoothCommon). A wrong UUID silently
+     *  breaks the radio link: pinned here. */
+    @Test fun bleUuidsAreMeshtastics() {
+        assertEquals("6ba1b218-15a8-461f-9fa8-5dcae273eafd", MeshRadio.SERVICE.toString())
+        assertEquals("f75c76d2-129e-4dad-a1dd-7866124401e7", MeshRadio.TO_RADIO.toString())
+        assertEquals("2c55e69e-4993-11ed-b878-0242ac120002", MeshRadio.FROM_RADIO.toString())
+        assertEquals("ed9da18c-a800-4f66-a670-aa7547e34453", MeshRadio.FROM_NUM.toString())
+    }
+
     private val b64: (ByteArray) -> String = { java.util.Base64.getEncoder().encodeToString(it) }
 
     private fun fixed32(o: ByteArrayOutputStream, field: Int, v: Long) {
