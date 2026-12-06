@@ -1,0 +1,57 @@
+package network.hone.app.data
+
+import network.hone.app.data.BoardRelay.Pure
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BoardRelayTest {
+    private val key = Ed25519PrivateKeyParameters(java.security.SecureRandom())
+    private val pub = key.generatePublicKey().encoded.joinToString("") { "%02x".format(it) }
+    private fun sign(m: ByteArray) = Ed25519Signer().run { init(true, key); update(m, 0, m.size); generateSignature() }
+
+    private fun reading(owner: String = "alice"): MeshProto.HoneReading {
+        val batch = "{\"t\":1,\"v\":21.5}".toByteArray()
+        val unsigned = MeshProto.HoneReading("alice/hone-mesh-1", owner, "sampled", 3, batch, null, 0)
+        val msg = SensorWire.sensorDataCommit("hone", SensorReadingBatch(unsigned.sensorId, owner, unsigned.batchHash, 3, "sampled"))
+        return MeshProto.HoneReading(unsigned.sensorId, owner, "sampled", 3, batch, sign(msg.toByteArray()), 0)
+    }
+
+    @Test fun onlyAReadingSignedByTheEnrolledKeyIsSubmitted() {
+        val s = Pure.fromMesh(reading())!!
+        assertEquals(Pure.Verdict.SUBMIT, Pure.verdict(s, BoardRelay.Key(pub, "alice")))
+        assertEquals(Pure.Verdict.HOLD, Pure.verdict(s, null))                                     // no node answered
+        assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key("", "")))            // no key enrolled
+        assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key(pub, "mallory")))    // enrolled to someone else
+        val other = Ed25519PrivateKeyParameters(java.security.SecureRandom()).generatePublicKey().encoded.joinToString("") { "%02x".format(it) }
+        assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s, BoardRelay.Key(other, "alice")))     // wrong key
+        assertEquals(Pure.Verdict.RECORD_ONLY, Pure.verdict(s.copy(count = 4), BoardRelay.Key(pub, "alice")))
+        assertNull(Pure.fromMesh(MeshProto.HoneReading("x", "alice", "sampled", 1, ByteArray(1), null, 0)))  // unsigned
+    }
+
+    @Test fun bodyCarriesTheBoardSignatureUnchangedPlusTheStamp() {
+        val s = Pure.fromMesh(reading())!!
+        val stamp = JSONObject().put("payload", "{}").put("sig", "00")
+        val b = JSONObject(Pure.body(s, "bob", stamp))
+        assertEquals(s.sigHex, b.getString("signature"))
+        assertEquals("alice", b.getString("owner"))
+        assertEquals(s.batchHash, b.getString("batch_hash"))
+        assertEquals(3L, b.getLong("reading_count"))
+        assertEquals("bob", b.getString("gateway_account"))
+        assertEquals("00", b.getJSONObject("heard_at").getString("sig"))
+        val anon = JSONObject(Pure.body(s, null, null))                                            // phone without an account
+        assertFalse(anon.has("gateway_account") || anon.has("heard_at"))
+    }
+
+    @Test fun ratePerBoard() {
+        val r = Pure.Rate(limit = 2, windowMs = 1000)
+        assertTrue(r.take("a", 0)); assertTrue(r.take("a", 10)); assertFalse(r.take("a", 20))
+        assertTrue(r.take("b", 20))                                                                // another board is not slowed
+        assertTrue(r.take("a", 1000))                                                              // window moved on
+    }
+}

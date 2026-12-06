@@ -12,6 +12,8 @@ class CommitQueueTest {
         assertEquals(Pure.Verdict.RETRY, Pure.verdict(502))
         assertEquals(Pure.Verdict.REJECT, Pure.verdict(400))
         assertEquals(Pure.Verdict.REJECT, Pure.verdict(403))
+        assertEquals(Pure.Verdict.DONE, Pure.verdict(400, "batch ab of sensor 'x' already committed"))
+        assertEquals(Pure.Verdict.RETRY, Pure.verdict(400, "{\"error\":\"not connected to network — entry rejected to prevent local fork\"}"))
     }
 
     @Test fun capKeepsTheNewest() {

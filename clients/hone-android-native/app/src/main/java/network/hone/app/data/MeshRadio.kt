@@ -326,10 +326,19 @@ object MeshRadio {
         }
         val r = link.ingest(v, now, phoneFix())
         link.ownNode?.let { onMyNode(MeshProto.nodeId(it)) }
-        appCtx?.let { record(it, r.record) }
+        appCtx?.let { record(it, r.record); relayBoard(it, r.record, now) }
         if (r.record.optJSONObject("packet") != null) set { it.copy(lastPacketMs = now, packets = it.packets + 1) }
         run(r.acts)
         drain()
+    }
+
+    /** A Hone board's signed reading (port 256) heard over the mesh: any board, not only ours (BoardRelay). */
+    private fun relayBoard(c: Context, rec: JSONObject, now: Long) {
+        val p = rec.optJSONObject("packet")?.takeIf { it.optInt("portnum") == MeshProto.PORT_HONE } ?: return
+        val pl = runCatching { java.util.Base64.getDecoder().decode(p.optString("payload")) }.getOrNull() ?: return
+        val s = MeshProto.honeReading(pl)?.let { BoardRelay.Pure.fromMesh(it) } ?: return
+        runCatching { BoardRelay.offer(c, s, "lora+ble", p.optInt("rx_rssi").takeIf { p.has("rx_rssi") }, now) }
+            .onFailure { err("board relay: ${it.message}") }
     }
 
     private fun onMyNode(node: String) {

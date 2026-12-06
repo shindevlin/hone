@@ -25,10 +25,15 @@ object CommitQueue {
     object Pure {
         enum class Verdict { DONE, RETRY, REJECT }
 
-        /** HTTP status (null = no node answered) -> what to do with the item. */
-        fun verdict(status: Int?): Verdict = when {
+        /**
+         * HTTP status (null = no node answered) and answer -> what to do with the item. A batch the chain already
+         * holds is done; a node with no peers or mid-rebase refuses with 400 but the item is fine: retry.
+         */
+        fun verdict(status: Int?, answer: String = ""): Verdict = when {
             status == null -> Verdict.RETRY
             status in 200..299 -> Verdict.DONE
+            "already committed" in answer -> Verdict.DONE
+            "not connected to network" in answer || "retry shortly" in answer -> Verdict.RETRY
             status == 429 || status >= 500 -> Verdict.RETRY
             else -> Verdict.REJECT
         }
@@ -104,7 +109,7 @@ object CommitQueue {
             val sid = runCatching { JSONObject(body).optString("sensor_id") }.getOrDefault("")
             val res = runCatching { post(item.optString("path"), body) }.getOrNull()
             last[sid] = Last(res?.first, if (res == null) "offline" else if (res.first in 200..299) "" else res.second.take(200), System.currentTimeMillis())
-            when (Pure.verdict(res?.first)) {
+            when (Pure.verdict(res?.first, res?.second.orEmpty())) {
                 Pure.Verdict.DONE -> { pop(ctx, line); failures = 0 }
                 Pure.Verdict.REJECT -> {
                     Log.w(TAG, "$sid refused ${res?.first}: ${res?.second?.take(160)} (kept in commit_rejected.jsonl)")
