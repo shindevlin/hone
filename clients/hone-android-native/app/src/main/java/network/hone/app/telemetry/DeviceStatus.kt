@@ -173,6 +173,7 @@ object DeviceStatus {
             "coverage" to mapOf("summaries" to summaries, "queued" to queued,
                 "chain" to Telemetry.uploadStats(ctx, "summary", now), "map" to Telemetry.uploadStats(ctx, "coverage_map", now),
                 "usefulness" to CoverageSubmitter.usefulness(ctx),
+                "claims" to runCatching { CoverageSubmitter.queueReport() }.getOrDefault(emptyMap<String, Any?>()),
                 "raw" to mapOf("queued" to network.hone.app.raw.RawUploader.queued(ctx), "upload" to Telemetry.uploadStats(ctx, "raw", now),
                     "last_sizes" to network.hone.app.raw.RawRecorder.lastSizes(ctx))),
             "chain" to mapOf("sensor_accepted" to Telemetry.sensorAccepted.get(), "sensor_rejected" to Telemetry.sensorRejected.get(),

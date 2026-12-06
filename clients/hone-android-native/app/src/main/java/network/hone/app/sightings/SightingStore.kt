@@ -61,6 +61,16 @@ class SightingStore(ctx: Context) : SQLiteOpenHelper(ctx, "sightings.db", null, 
         "SELECT COUNT(*), COALESCE(SUM(CASE WHEN queued>0 THEN 1 ELSE 0 END),0) FROM public_summary", null,
     ).use { c -> c.moveToFirst(); c.getInt(0) to c.getInt(1) }
 
+    /** Claims not yet on chain by state (1 ready, 2 held for res 7, 3 parked): count and oldest window. */
+    fun queuedByState(): Map<Int, Pair<Int, Long>> = readableDatabase.rawQuery(
+        "SELECT queued, COUNT(*), MIN(window) FROM public_summary WHERE queued>0 GROUP BY queued", null,
+    ).use { c -> buildMap { while (c.moveToNext()) put(c.getInt(0), c.getInt(1) to c.getLong(2)) } }
+
+    /** Windows of claims not yet on chain that are at or before [w] (for the earning-limit counts). */
+    fun queuedAtOrBefore(w: Long): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM public_summary WHERE queued>0 AND window<=?", arrayOf(w.toString()),
+    ).use { c -> c.moveToFirst(); c.getInt(0) }
+
     /** Rows not yet handled for the chain, oldest first: (cell, window, json). */
     fun queuedSummaries(limit: Int): List<Triple<String, Long, String>> = readableDatabase.rawQuery(
         "SELECT cell, window, json FROM public_summary WHERE queued=1 ORDER BY window LIMIT ?", arrayOf(limit.toString()),
