@@ -343,7 +343,8 @@ class NodeService : Service() {
             // Add the location type only when it is allowed; otherwise run without it
             // (readings are then kept unlocated) rather than failing to start.
             val loc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                (!network.hone.app.dist.Dist.STORE || Recording.on(this))   // store: only while the owner's recording switch is on
             val mic = network.hone.app.sound.SoundSensing.isEnabled(this) &&
                 network.hone.app.sound.SoundSensing.hasMic(this)
             val base = network.hone.app.dist.Dist.FGS_BASE   // store: connected device, never special use

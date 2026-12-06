@@ -60,6 +60,18 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
         HoneTitle("Your devices")
         val roles = myRoles.orEmpty().map { Plain.role(it).lowercase() }.sorted()
         Section("Open")
+        if (network.hone.app.dist.Dist.STORE) {   // store plan section 7: location in the background only while recording
+            var rec by remember { mutableStateOf(network.hone.app.service.Recording.on(ctx)) }
+            HoneBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Recording", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = HoneText)
+                        Dim(if (rec) "On: readings get your location, also with the app closed." else "Off: no location in the background.")
+                    }
+                    Switch(rec, { rec = it; network.hone.app.service.Recording.set(ctx, it) })
+                }
+            }
+        }
         NavRow(Icons.Filled.Sensors, "Sensors on this phone", "Each sensor, what it reads and what it shares.", onSensors)
         if (network.hone.app.dist.Dist.STORE) NavRow(Icons.Filled.Dashboard, "Network", "Public HONE network: height, peers, your recent commits.", onNode)
         else NavRow(Icons.Filled.Dashboard, "Node", "This phone's helper: start, stop and details.", onNode)
@@ -125,7 +137,14 @@ private fun RadioCard() {
             else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LineButton(if (saved == null) "Choose radio" else "Change") { picking = true }
                 if (saved != null) LineButton("Forget") { network.hone.app.data.MeshRadio.forget(ctx); tick++ }
+                // store review: no radio at hand? replay a recorded session (other people's names replaced)
+                if (network.hone.app.dist.Dist.STORE && saved == null) LineButton("Try a demo session") { network.hone.app.data.MeshRadio.startDemo(ctx); tick++ }
             }
+        }
+        val demo = remember(tick) { network.hone.app.data.MeshRadio.demoLog }
+        if (demo.isNotEmpty()) {
+            Tech(network.hone.app.data.MeshRadio.status.link + " · packets ${network.hone.app.data.MeshRadio.status.packets}")
+            demo.forEach { Dim(it) }
         }
     }
 }

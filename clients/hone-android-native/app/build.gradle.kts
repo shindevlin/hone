@@ -190,7 +190,9 @@ tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" || i
 // Store builds must never carry the on-phone node (libhone_miner) or its screen, the honemesh.net self-updater, the
 // install-packages permissions, special-use foreground services, exact alarms or the battery-exemption request
 // (Play device and network abuse and FGS policies; Apple 2.4.2 / 3.1.5; store plan section 7). Scans every store
-// APK and bundle: native libraries, manifests and dex. -PstoreCheckDir=<dir under build/outputs> checks another dir.
+// APK and bundle: native libraries, manifests and dex, and the merged manifest's foreground service types (only
+// connectedDevice, location and microphone). -PstoreCheckFlavor=direct checks the direct build instead (it must fail);
+// -PstoreCheckDir=<dir under build> checks other packages.
 val storeForbiddenManifest = listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
     "FOREGROUND_SERVICE_SPECIAL_USE", "PROPERTY_SPECIAL_USE_FGS_SUBTYPE", "SCHEDULE_EXACT_ALARM",
     "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS")
@@ -199,7 +201,8 @@ val storeForbiddenDex = listOf("hone_miner", "Lnetwork/hone/app/update/", "Lnetw
 fun ByteArray.holds(n: ByteArray): Boolean { outer@ for (i in 0..size - n.size) { for (j in n.indices) if (this[i + j] != n[j]) continue@outer; return true }; return false }
 val checkStoreApk by tasks.registering {
     doLast {
-        val dirs = (project.findProperty("storeCheckDir") as String?)?.let { listOf(it) } ?: listOf("outputs/apk/store", "outputs/bundle")
+        val flavor = (project.findProperty("storeCheckFlavor") as String?) ?: "store"
+        val dirs = (project.findProperty("storeCheckDir") as String?)?.let { listOf(it) } ?: listOf("outputs/apk/$flavor", "outputs/bundle")
         val files = dirs.flatMap { d -> fileTree(layout.buildDirectory.dir(d)) { include("**/*.apk", "**/*store*.aab", "**/*Store*.aab") }.files }
         val bad = ArrayList<String>()
         files.forEach { f ->
@@ -213,6 +216,15 @@ val checkStoreApk by tasks.registering {
                 }
             }
         }
+        val allowedFgs = setOf("connectedDevice", "location", "microphone")
+        val manifests = fileTree(layout.buildDirectory.dir("intermediates/merged_manifests")) { include("$flavor*/**/AndroidManifest.xml") }.files
+        manifests.forEach { m ->
+            Regex("""android:name="([^"]+)"[^>]*?android:foregroundServiceType="([^"]+)"""").findAll(m.readText()).forEach { r ->
+                val extra = r.groupValues[2].split("|").filter { it !in allowedFgs }
+                if (extra.isNotEmpty()) bad += "${m.parentFile.name}: service ${r.groupValues[1]} has foreground type ${extra.joinToString("|")}"
+            }
+        }
+        if (manifests.isEmpty() && files.isNotEmpty()) bad += "no merged manifest found to check service types"
         if (bad.isNotEmpty()) throw GradleException("store build carries direct-only parts: " + bad.joinToString("; "))
         logger.lifecycle("checkStoreApk: ${files.size} store package(s) clean")
     }

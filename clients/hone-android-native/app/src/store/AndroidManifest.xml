@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Store build only: the connected-device foreground service type (radio, Flipper and camera links). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Store build only: the connected-device foreground service type (radio, Flipper and camera links). Store plan
+     section 7 allows only connectedDevice, location and microphone service types: the Play asset-delivery library's
+     dataSync service (unused, disabled) is removed here. checkStoreApk enforces the list. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+
+    <application>
+        <service
+            android:name="com.google.android.play.core.assetpacks.ExtractionForegroundService"
+            tools:node="remove" />
+    </application>
 </manifest>

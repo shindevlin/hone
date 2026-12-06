@@ -404,6 +404,21 @@ object MeshProto {
         return o.toByteArray()
     }
 
+    /** [b] with the message at [path] (length-delimited field numbers) replaced by [fn] of it. Other bytes unchanged. */
+    fun rewrite(b: ByteArray, path: List<Int>, fn: (ByteArray) -> ByteArray): ByteArray {
+        if (path.isEmpty()) return fn(b)
+        val o = java.io.ByteArrayOutputStream()
+        for (f in fields(b)) {
+            if (f.num == path[0] && f.wt == 2) {
+                var j = f.valueStart; while (b[j].toInt() and 0x80 != 0) j++; j++
+                val inner = rewrite(b.copyOfRange(j, f.end), path.drop(1), fn)
+                o.write(b, f.start, f.valueStart - f.start)
+                o.write(Pb.W().varint(inner.size.toLong()).toBytes()); o.write(inner)
+            } else o.write(b, f.start, f.end - f.start)
+        }
+        return o.toByteArray()
+    }
+
     /** Frame fields for the record: raw bytes, secret fields stripped (config, module config, channel), ADMIN by hash only. */
     fun frameJson(f: Frame): JSONObject {
         val o = JSONObject().put("variant", f.variant).put("kind", f.kind)

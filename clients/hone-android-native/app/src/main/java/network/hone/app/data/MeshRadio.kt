@@ -172,6 +172,46 @@ object MeshRadio {
      * An owner action on the link (send a message, request a position, change settings): runs [f] on the radio
      * thread with the current time; what it queues leaves paced by the link's outbox. Nothing calls this in the background.
      */
+    // ── Store review demo (store plan section 7) ─────────────────────────────────────────────
+    /** What the demo has shown, newest last: names (other people's replaced), messages, readings. Empty when no demo ran. */
+    @Volatile var demoLog: List<String> = emptyList()
+        private set
+    @Volatile var demoRunning = false
+        private set
+
+    /**
+     * Replays the bundled session (assets/[MeshDemo.ASSET]) through its own link at the recorded pace. Sends nothing,
+     * records nothing, touches no radio: the status shows "demo".
+     */
+    fun startDemo(ctx: Context) {
+        if (demoRunning) return
+        val demo = runCatching { MeshDemo(ctx.assets.open(MeshDemo.ASSET).bufferedReader().readLines()) }.getOrNull() ?: return
+        demoRunning = true; demoLog = listOf(if (demo.fixture) "Demo: sample session" else "Demo: recorded session")
+        val l = MeshLink("demo", seed = 1)
+        val t0 = android.os.SystemClock.uptimeMillis()
+        l.onConnected(0); l.onDrained(0)
+        set { it.copy(link = "demo", packets = 0) }
+        demo.frames.forEach { (at, raw) ->
+            h.postAtTime({
+                l.tick(at)
+                val rec = l.ingest(raw, at, null).record
+                set { it.copy(link = "demo (${l.state.name.lowercase()})", node = l.ownNode?.let(MeshProto::nodeId), packets = it.packets + 1, lastPacketMs = System.currentTimeMillis()) }
+                demoLine(rec)?.let { demoLog = (demoLog + it).takeLast(30) }
+            }, t0 + at)
+        }
+        h.postAtTime({ demoRunning = false; set { it.copy(link = "demo finished") } }, t0 + (demo.frames.lastOrNull()?.first ?: 0) + 1_000)
+    }
+
+    private fun demoLine(r: JSONObject): String? {
+        r.optJSONObject("node_info")?.optJSONObject("user")?.let { return "Node in list: ${it.optString("long_name")}" }
+        val p = r.optJSONObject("packet") ?: return null
+        return when {
+            p.has("text") -> "${p.optString("from")}: ${p.optString("text")}"
+            p.optJSONObject("decoded")?.has("long_name") == true -> "${p.optString("from")} is ${p.getJSONObject("decoded").optString("long_name")}"
+            else -> "${p.optString("from")}: ${p.optString("port")}"
+        }
+    }
+
     fun act(f: (MeshLink, Long) -> Unit) { h.post { val now = System.currentTimeMillis(); f(link, now); run(link.tick(now)) } }
 
     @SuppressLint("MissingPermission")
