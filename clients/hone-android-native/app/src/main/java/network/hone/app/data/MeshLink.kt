@@ -79,6 +79,9 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
     private var awaitQueue: Long? = null
     private var awaitSince = 0L
     private var awaitWhat = ""
+    /** DeviceMetadata.firmware_version parsed and below 2.7.4 (old id-0 queue_status rule applies); false if unknown. */
+    var oldFirmware = false
+        private set
     private val nodeInfoWaiting = LinkedHashSet<Long>()
     /** An edit waiting for read-back: settings key -> what was sent (section body or whole channel). */
     private val expect = LinkedHashMap<String, ByteArray>()
@@ -133,7 +136,6 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             onDisconnected(); return listOf(Act.Reconnect)   // §3: a stalled stage is recovered with a new connection
         }
         if (idle != null && now - lastFrameMs > 2_000L) out.add(Act.Drain)   // empty reads can stall: poll, not tight
-        if (state == State.READY && now >= nextHeartbeatMs) { nextHeartbeatMs = now + HEARTBEAT_MS; out.add(hb()) }
         lost.forEach { out.add(Act.Done(it.id, it.what, "not sent: link lost")) }; lost.clear()
         pending.entries.filter { now - it.value.sentMs >= SEND_TIMEOUT_MS }.forEach { (id, p) ->
             pending.remove(id); if (!p.quiet) out.add(Act.Done(id, p.what, "timeout"))
@@ -144,6 +146,8 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
             awaitQueue = null
             if (aq !in pending) out.add(Act.Done(aq, awaitWhat, "handed to radio, not confirmed"))
         }
+        // spec 09 §21: no heartbeat while an on-air packet waits for its queue_status (keeps id-0 statuses unambiguous)
+        if (state == State.READY && now >= nextHeartbeatMs && awaitQueue == null) { nextHeartbeatMs = now + HEARTBEAT_MS; out.add(hb()) }
         // spec 08 §17: the link stayed up 2 s after the commit: one get request per changed section, 10 s each
         if (expect.isNotEmpty() && state == State.READY && commitSentMs > 0 && !readbackStarted && now - commitSentMs >= READBACK_DELAY_MS) {
             readbackStarted = true
@@ -211,13 +215,16 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
                     // spec 08 §19: id 0 answers a heartbeat; on old firmware it may confirm the one packet written < 2 s ago
                     val forId = when {
                         id != null && id != 0L -> id
-                        awaitQueue != null && phoneRxMs - awaitSince <= 2_000L -> awaitQueue
+                        oldFirmware && awaitQueue != null && phoneRxMs - awaitSince <= 2_000L -> awaitQueue   // spec 09 §21
                         else -> null
                     }
                     if (forId != null && forId == awaitQueue) {
                         awaitQueue = null
                         if (res != 0 && res != 35) acts += Act.Done(forId, pending.remove(forId)?.what ?: awaitWhat, "refused $res")
                     } else if (forId != null && res != 0 && res != 35) pending.remove(forId)?.let { acts += Act.Done(forId, it.what, "refused $res") }
+                }
+                13 -> (f.body as? ByteArray)?.let { b ->
+                    oldFirmware = MeshLink.firmwareBelow((Pb.read(b)[1]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8), 2, 7, 4)
                 }
                 18 -> (f.body as? ByteArray)?.let { b ->   // spec 08 §20: storage lockdown; never answered with lockdown_auth
                     val m = Pb.read(b)
@@ -296,14 +303,21 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
     /** One section's outcome: "saved", "saved with changes by the radio (field sent x got y, ...)" or "not saved". */
     private fun compare(k: String, back: ByteArray): String {
         val sent = expect[k] ?: return "saved"
-        val diffs = MeshProto.diffFields(sent, back)
-        if (diffs.isEmpty()) return "saved"
+        // spec 09 §23 / 06 §4: secrets (psk, keys, passwords) are compared in memory but never shown or recorded
+        val (sp, secret) = MeshProto.secretsOf(k)
+        val prefix = sp.joinToString("") { "$it." }
+        val raw = MeshProto.diffFields(sent, back)
+        if (raw.isEmpty()) return "saved"
+        // "not saved": every leaf this edit changed (sent differs from what the radio had) still differs after the commit
+        fun path(t: String) = t.substringBefore(" ")
         val orig = expectOrig[k]
-        val fields = Pb.read(sent).keys
-        // the fields this edit changed (sent value differs from what the radio had)
-        val changed = fields.filter { f -> orig == null || MeshProto.diffFields(MeshProto.strip(sent, emptyList(), fields - f), orig).isNotEmpty() }
-        val missed = diffs.map { it.first }.toSet()
-        return if (changed.isNotEmpty() && changed.all { it in missed }) "not saved"
+        val changed = orig?.let { o -> MeshProto.diffFields(sent, o).map { path(it.second) }.toSet() }
+        val missed = raw.map { path(it.second) }.toSet()
+        val diffs = raw.map { (top, text) ->   // spec 09 §23 / 06 §4: secrets compared in memory, never shown or recorded
+            secret.entries.firstOrNull { (f, _) -> text.startsWith("$prefix$f ") || text.startsWith("$prefix$f.") }
+                ?.let { top to "${it.value} differs" } ?: (top to text)
+        }
+        return if (changed != null && changed.isNotEmpty() && changed.all { it in missed }) "not saved"
             else "saved with changes by the radio (${diffs.joinToString { it.second }})"
     }
 
@@ -447,6 +461,11 @@ class MeshLink(val transport: String, seed: Long = java.security.SecureRandom().
         const val SEND_TIMEOUT_MS = 30_000L
         const val QUEUE_WAIT_MS = 10_000L
         const val ADMIN_GAP_MS = 100L
+        /** "2.7.15.567b8ea" compared on its first three numbers; false when missing or unparsable. */
+        fun firmwareBelow(v: String?, a: Int, b: Int, c: Int): Boolean {
+            val p = v?.split('.')?.take(3)?.map { it.toIntOrNull() ?: return false }?.takeIf { it.size == 3 } ?: return false
+            return compareValuesBy(p, listOf(a, b, c), { it[0] }, { it[1] }, { it[2] }) < 0
+        }
         const val READBACK_DELAY_MS = 2_000L
         const val READBACK_TIMEOUT_MS = 10_000L
 

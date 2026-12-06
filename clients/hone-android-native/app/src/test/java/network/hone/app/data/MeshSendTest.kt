@@ -195,6 +195,29 @@ class MeshSendTest {
         assertEquals("not confirmed: config:6", done(l.tick(13_200)).single().result)            // 10 s per request
     }
 
+    @Test fun packedFixed32AndMixedRepeated() {
+        val unpacked = Pb.W().fx32(5, 7).fx32(5, 9).u(103, 1).u(103, 2).u(103, 3).toBytes()
+        val packed = Pb.W().bytes(5, byteArrayOf(7, 0, 0, 0, 9, 0, 0, 0)).u(103, 1).bytes(103, byteArrayOf(2, 3)).toBytes()
+        assertTrue(MeshProto.diffFields(unpacked, packed).isEmpty())
+        assertEquals(listOf(103), MeshProto.diffFields(unpacked, Pb.W().bytes(5, byteArrayOf(7, 0, 0, 0, 9, 0, 0, 0))
+            .bytes(103, byteArrayOf(1, 2, 4)).toBytes()).map { it.first })
+    }
+
+    @Test fun channelReadBackHidesThePsk() {
+        val psk = "printable-key-16".toByteArray()
+        val ch = Pb.W().u(1, 1).msg(2, Pb.W().bytes(2, psk).bytes(3, "home".toByteArray())).u(3, 2).toBytes()
+        val l = ready(listOf(fr(10, ch)))
+        l.ingest(getOwnerReply(null, null), 0, null)
+        val sent = Pb.W().u(1, 1).msg(2, Pb.W().bytes(2, "another-key-1234".toByteArray()).bytes(3, "hike".toByteArray())).u(3, 2).toBytes()
+        l.edit(listOf(MeshProto.Admin.setChannel(sent)), 1_000); l.tick(1_000); l.tick(1_100); l.tick(1_200)
+        val g = sends(l.tick(3_200)).single()
+        assertEquals("admin get channel:1", g.what); assertEquals(2L, Pb.read(out(g).payload!!)[1]!!.first())   // index + 1
+        val back = Pb.W().u(1, 1).msg(2, Pb.W().bytes(2, psk).bytes(3, "hike".toByteArray())).u(3, 2).toBytes()
+        val r = done(l.ingest(reply(g.id, MeshProto.PORT_ADMIN, Pb.W().bytes(2, back).toBytes(), from = own), 3_300, null).acts).single().result
+        assertTrue(r, r.startsWith("saved with changes by the radio: channel:1") && r.contains("psk differs"))
+        assertFalse(r.contains("printable") || r.contains("another-key"))
+    }
+
     @Test fun diffFieldByField() {
         val sent = Pb.W().u(1, 0).u(2, 5).msg(3, Pb.W().u(1, 2)).u(4, 1).u(4, 2).toBytes()
         val packed = Pb.W().bytes(4, byteArrayOf(1, 2)).msg(3, Pb.W().u(1, 2).u(9, 9)).u(2, 5).u(7, 1).toBytes()
@@ -203,8 +226,35 @@ class MeshSendTest {
         assertEquals(listOf(3), d.map { it.first }); assertTrue(d.single().second, d.single().second.startsWith("3.1 sent 2 got 4"))
     }
 
-    @Test fun queueStatusIdZeroAndUnconfirmed() {
+    private fun meta(v: String) = fr(13, Pb.W().bytes(1, v.toByteArray()).toBytes())
+
+    @Test fun firmwareVersionGate() {
+        assertTrue(MeshLink.firmwareBelow("2.7.3.abc", 2, 7, 4)); assertTrue(MeshLink.firmwareBelow("2.5.20", 2, 7, 4))
+        assertFalse(MeshLink.firmwareBelow("2.7.4.1", 2, 7, 4)); assertFalse(MeshLink.firmwareBelow("2.7.15.567b8ea", 2, 7, 4))
+        assertFalse(MeshLink.firmwareBelow(null, 2, 7, 4)); assertFalse(MeshLink.firmwareBelow("dev", 2, 7, 4))
+    }
+
+    @Test fun idZeroNeverConfirmsOnNewOrUnknownFirmware() {
+        for (v in listOf(null, "2.7.15.567b8ea")) {
+            val l = ready(listOfNotNull(v?.let(::meta)))
+            val a = l.sendText(MeshProto.BROADCAST, "a", 0)!!; val b = l.sendText(MeshProto.BROADCAST, "b", 0)!!
+            assertEquals(listOf(a), sends(l.tick(0)))
+            assertTrue(sends(l.ingest(qs(0), 500, null).acts).isEmpty())       // a heartbeat's, even within 2 s
+            assertEquals(listOf(b), sends(l.ingest(qs(a.id), 600, null).acts))
+        }
+    }
+
+    @Test fun heartbeatWaitsForAPendingQueueStatus() {
         val l = ready()
+        val hb0 = sends(l.tick(30_300)).map { it.what }; assertEquals(listOf("heartbeat"), hb0)
+        val a = l.sendText(MeshProto.BROADCAST, "a", 60_000)!!
+        assertEquals(listOf(a), sends(l.tick(60_000)))
+        assertTrue(sends(l.tick(60_400)).none { it.what == "heartbeat" })                // due at 60.3 s, held back
+        assertEquals(listOf("heartbeat"), sends(l.ingest(qs(a.id), 61_000, null).acts.let { l.tick(61_000) }).map { it.what })
+    }
+
+    @Test fun queueStatusIdZeroAndUnconfirmed() {
+        val l = ready(listOf(meta("2.5.0.abc")))
         val a = l.sendText(MeshProto.BROADCAST, "a", 0)!!; val b = l.sendText(MeshProto.BROADCAST, "b", 0)!!
         assertEquals(listOf(a), sends(l.tick(0)))
         // id 0 after 2 s answers a heartbeat, not our packet

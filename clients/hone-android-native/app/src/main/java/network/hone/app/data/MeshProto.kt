@@ -186,7 +186,7 @@ object MeshProto {
         13 to REMOTE_SHELL, 34 to PAXCOUNT, 35 to SFPP, 36 to STATUS_MESSAGE, 37 to MESH_BEACON, 65 to STORE_FORWARD,
         67 to TELEMETRY, 70 to ROUTE, 71 to NEIGHBOR_INFO, 73 to MAP_REPORT, PORT_HONE to HONE_MSG)
     /** Ports whose payload is plain UTF-8 text (spec 06 §1). */
-    private val TEXT_PORTS = setOf(1, 10, 11, 66)
+    val TEXT_PORTS = setOf(1, 10, 11, 66)
     private val VARIANT_SCHEMA = mapOf(3 to MY_INFO, 4 to NODE_INFO, 6 to LOG, 11 to QUEUE, 13 to METADATA, 15 to FILE_INFO)
 
     private fun scalar(t: String, v: Long): Any = when (t) {
@@ -419,6 +419,40 @@ object MeshProto {
         return o.toByteArray()
     }
 
+    /**
+     * [b] with each field passed through [fn] (number, wire type, value: Long for varint/fixed, ByteArray for
+     * length-delimited); a returned value is written back with the same number and wire type, null drops the field.
+     * Packed repeated scalars arrive as one ByteArray. Field order is kept.
+     */
+    fun editFields(b: ByteArray, fn: (Int, Int, Any) -> Any?): ByteArray {
+        val o = java.io.ByteArrayOutputStream()
+        fun vw(x0: Long) { var x = x0; while (true) { if (x and 0x7F.inv().toLong() == 0L) { o.write(x.toInt()); return }; o.write(((x and 0x7F) or 0x80).toInt()); x = x ushr 7 } }
+        for ((num, list) in typedOrdered(b)) for ((wt, v) in list) {
+            val r = fn(num, wt, v) ?: continue
+            vw(((num shl 3) or wt).toLong())
+            when (wt) {
+                0 -> vw(r as Long)
+                1, 5 -> for (k in 0 until (if (wt == 1) 8 else 4)) o.write((((r as Long) ushr (8 * k)) and 0xFF).toInt())
+                else -> { val bb = r as ByteArray; vw(bb.size.toLong()); o.write(bb) }
+            }
+        }
+        return o.toByteArray()
+    }
+
+    /** Fields in wire order (each as its own entry), for [editFields]. */
+    private fun typedOrdered(b: ByteArray): List<Pair<Int, List<Pair<Int, Any>>>> =
+        fields(b).map { f -> f.num to (typed(b.copyOfRange(f.start, f.end))[f.num] ?: emptyList()) }
+
+    /** Fields [frameJson] strips for a settings key ("config:4", "module:1", "channel:0"): (path inside the value, names). */
+    fun secretsOf(key: String): Pair<List<Int>, Map<Int, String>> {
+        val (kind, n) = key.split(":").let { it[0] to it[1].toInt() }
+        return when (kind) {
+            "config" -> emptyList<Int>() to (STRIP[5 to n] ?: emptyMap())
+            "module" -> emptyList<Int>() to (STRIP[9 to n] ?: emptyMap())
+            else -> listOf(2) to (STRIP[10 to 2] ?: emptyMap())
+        }
+    }
+
     /** Frame fields for the record: raw bytes, secret fields stripped (config, module config, channel), ADMIN by hash only. */
     fun frameJson(f: Frame): JSONObject {
         val o = JSONObject().put("variant", f.variant).put("kind", f.kind)
@@ -480,32 +514,48 @@ object MeshProto {
         return FlipperFrames.verify(devicePubkey, msg.toByteArray(), sig)
     }
 
-    // ── Settings read-back (spec 08 §18): decoded values, field by field, never bytes ──────────
+    // ── Settings read-back (spec 08 §18, 09 §22): decoded values, field by field, never bytes ──
     /**
      * Fields of [sent] whose value in [back] differs, as (top-level field, "path sent x got y"). Missing = zero value;
-     * nested messages compared recursively; repeated as ordered lists, packed or not; fields not sent are not compared.
+     * nested messages compared recursively; repeated as ordered lists; a repeated scalar may come packed, unpacked or
+     * mixed on either side (varint, fixed32, fixed64), joined in order; fields not sent are not compared.
      */
     fun diffFields(sent: ByteArray, back: ByteArray): List<Pair<Int, String>> {
         val out = ArrayList<Pair<Int, String>>()
-        diffMsg(Pb.read(sent), Pb.read(back), "", -1, out)
+        diffMsg(typed(sent), typed(back), "", -1, out)
         return out
     }
 
-    private fun msgOrNull(b: ByteArray): Map<Int, List<Any>>? =
-        runCatching { if (fields(b).isEmpty() && b.isNotEmpty()) null else Pb.read(b) }.getOrNull()
-
-    /** A packed varint run as values (only when the other side holds varints). ponytail: packed fixed32/64 not unpacked. */
-    private fun unpacked(v: List<Any>, other: List<Any>): List<Any> {
-        val b = v.singleOrNull() as? ByteArray ?: return v
-        if (other.none { it is Long }) return v
-        return runCatching {
-            val r = ArrayList<Any>(); var i = 0
-            while (i < b.size) { var s = 0; var x = 0L; while (true) { val c = b[i++].toInt() and 0xFF; x = x or ((c and 0x7F).toLong() shl s); if (c < 0x80) break; s += 7 }; r += x }
-            r
-        }.getOrDefault(v)
+    /** field -> (wire type, value): Long for varint / fixed32 / fixed64, ByteArray for length-delimited. */
+    private fun typed(b: ByteArray): Map<Int, List<Pair<Int, Any>>> {
+        val m = LinkedHashMap<Int, MutableList<Pair<Int, Any>>>()
+        for (f in fields(b)) {
+            val v: Any = when (f.wt) {
+                0 -> { var s = 0; var r = 0L; var i = f.valueStart; while (true) { val x = b[i++].toInt() and 0xFF; r = r or ((x and 0x7F).toLong() shl s); if (x < 0x80) break; s += 7 }; r }
+                1, 5 -> { var r = 0L; for (k in 0 until (if (f.wt == 1) 8 else 4)) r = r or ((b[f.valueStart + k].toLong() and 0xFF) shl (8 * k)); r }
+                else -> { var j = f.valueStart; while (b[j].toInt() and 0x80 != 0) j++; b.copyOfRange(j + 1, f.end) }
+            }
+            m.getOrPut(f.num) { ArrayList() } += f.wt to v
+        }
+        return m
     }
 
-    private fun isZero(v: Any): Boolean = v == 0L || (v is ByteArray && (v.isEmpty() || msgOrNull(v)?.values?.all { l -> l.all(::isZero) } == true))
+    private fun msgOrNull(b: ByteArray): Map<Int, List<Pair<Int, Any>>>? =
+        runCatching { if (b.isNotEmpty() && fields(b).isEmpty()) null else typed(b) }.getOrNull()
+
+    /** A packed blob as scalars of wire type [wt]. */
+    private fun unpackWire(b: ByteArray, wt: Int): List<Long> {
+        val out = ArrayList<Long>(); var i = 0
+        if (wt == 0) while (i < b.size) {
+            var s = 0; var r = 0L
+            while (true) { val x = b[i++].toInt() and 0xFF; r = r or ((x and 0x7F).toLong() shl s); if (x < 0x80) break; s += 7 }
+            out += r
+        } else { val n = if (wt == 1) 8 else 4
+            while (i + n <= b.size) { var r = 0L; for (k in 0 until n) r = r or ((b[i + k].toLong() and 0xFF) shl (8 * k)); out += r; i += n } }
+        return out
+    }
+
+    private fun isZero(v: Any): Boolean = v == 0L || (v is ByteArray && (v.isEmpty() || msgOrNull(v)?.values?.all { l -> l.all { isZero(it.second) } } == true))
 
     private fun show(v: Any?): String = when (v) {
         null -> "nothing"; is ByteArray -> runCatching { v.toString(Charsets.UTF_8).takeIf { s -> s.all { it.code in 32..126 } } }.getOrNull()
@@ -513,11 +563,15 @@ object MeshProto {
         else -> v.toString()
     }
 
-    private fun diffMsg(sent: Map<Int, List<Any>>, back: Map<Int, List<Any>>, path: String, top: Int, out: MutableList<Pair<Int, String>>) {
-        for ((f, sv0) in sent) {
+    private fun diffMsg(sent: Map<Int, List<Pair<Int, Any>>>, back: Map<Int, List<Pair<Int, Any>>>, path: String, top: Int,
+                        out: MutableList<Pair<Int, String>>) {
+        for ((f, s0) in sent) {
             val t = if (top < 0) f else top
-            val bv0 = back[f] ?: emptyList()
-            val sv = unpacked(sv0, bv0); val bv = unpacked(bv0, sv0)
+            val b0 = back[f] ?: emptyList()
+            // a scalar wire type on either side: the field is a repeated (or single) scalar; expand packed blobs
+            val wt = (s0 + b0).firstOrNull { it.first != 2 }?.first
+            val sv: List<Any> = if (wt == null) s0.map { it.second } else s0.flatMap { (w, v) -> if (w == 2) unpackWire(v as ByteArray, wt) else listOf(v) }
+            val bv: List<Any> = if (wt == null) b0.map { it.second } else b0.flatMap { (w, v) -> if (w == 2) unpackWire(v as ByteArray, wt) else listOf(v) }
             if (bv.isEmpty()) { if (!sv.all(::isZero)) out += t to "$path$f sent ${show(sv.singleOrNull() ?: sv)} got nothing"; continue }
             if (sv.size != bv.size) { out += t to "$path$f sent ${sv.size} values got ${bv.size}"; continue }
             for (i in sv.indices) {
