@@ -24,7 +24,7 @@ a{color:var(--accent)}nav{display:flex;gap:16px}
 <h1>Live</h1>
 <p class="dim">Where data is being provided to Hone. Areas are about 250 km² so no home or person can be picked out. Companies with an API key see ~5 km² areas, only where at least three providers are active.</p>
 <div class="row"><label>Show the last <select id="hours"><option value="1">hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
-<label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option></select></label>
+<label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option><option value="mesh">mesh radio</option><option value="sensor">other sensors</option></select></label>
 <span class="dim" id="when"></span></div>
 <div id="map"></div>
 <div class="stats" id="stats"></div>
@@ -46,7 +46,7 @@ function draw() {
     const poly = L.polygon(h3.cellToBoundary(c.cell), {weight: 1, color: "#c4560a", fillColor: "#c4560a", fillOpacity: 0.15 + 0.6 * Math.sqrt(v / max)});
     poly.bindPopup(Object.entries(c.kinds).map(([kk, vv]) => `${kk}: ${fmt(vv)}`).join("<br>") + (c.providers ? `<br>${c.providers} providers` : ""));
     layer.addLayer(poly); }
-  const t = data.totals; $("stats").innerHTML = [["birds", "bird records"], ["listening", "hours listened"], ["insects", "insect hours"], ["coverage", "coverage reports"], ["flipper", "Flipper reports"]]
+  const t = data.totals; $("stats").innerHTML = [["birds", "bird records"], ["listening", "hours listened"], ["insects", "insect hours"], ["coverage", "coverage reports"], ["flipper", "Flipper reports"], ["mesh", "mesh radio reports"], ["sensor", "other sensor reports"]]
     .map(([kk, lab]) => `<div class="stat"><b>${fmt(t[kk] || 0)}</b><span class="dim">${lab}</span></div>`).join("") +
     `<div class="stat"><b>${data.chain_sensors ?? "-"}</b><span class="dim">sensors on chain</span></div><div class="stat"><b>${data.cells.length}</b><span class="dim">areas active</span></div>`;
   $("when").textContent = "Updated " + new Date(data.generated * 1000).toLocaleTimeString();

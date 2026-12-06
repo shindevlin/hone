@@ -49,4 +49,31 @@ check("Josh at home: still four areas over the hour, his home area counts 2",
 heard("b-late", "shin", "shin-phone", c7(14.6, -90.5), t=t_min - 120)
 B.db.commit()
 check("late reading counted at its taken time", h3.cell_to_parent(c7(14.6, -90.5), 5) not in {c["cell"] for c in P.live(5, 1)["cells"]})
+
+# Node heard records (GET /api/sensor/heard/recent): home bridges, phones without the Flipper post, second relayers.
+LORA_WITNESS = c7(13.9, -88.9)
+node = [
+    # nebra heard Josh's home mesh board (bridge key stamp) at home.
+    {"sensor_id": "josh/mesh-a35ac7e4-heard", "batch_hash": "m1", "gw": "josh", "cell": JOSH_HOME, "observed_at": now * 1000,
+     "device": {"id": "nebra"}},
+    # Shin's phone, driving past, heard the same signed batch: a duplicate entry, kept as a witness at its own place.
+    {"sensor_id": "josh/mesh-a35ac7e4-heard", "batch_hash": "m1", "gw": "shin", "cell": LORA_WITNESS, "observed_at": now * 1000,
+     "device": {"id": "shin-phone"}},
+    # A phone with no account relayed Josh's Flipper.
+    {"sensor_id": "flipper-0a1b-env", "batch_hash": "f9", "gw": "anon-0123456789abcdef", "cell": JOSH_OUT, "observed_at": now * 1000},
+    # The same relay a phone already posted to /api/flipper/frames: counted once.
+    {"sensor_id": "flipper-0a1b-env", "batch_hash": "b-josh-carried", "gw": "josh", "cell": JOSH_OUT, "observed_at": now * 1000},
+    # Stale and no-fix records are not shown.
+    {"sensor_id": "josh/mesh-a35ac7e4-heard", "batch_hash": "m0", "gw": "josh", "cell": JOSH_HOME, "observed_at": (now - 7200) * 1000},
+    {"sensor_id": "josh/mesh-a35ac7e4-heard", "batch_hash": "m2", "gw": "josh", "no_fix": True, "observed_at": now * 1000},
+]
+P._node_get = lambda path: {"heard": node} if path.startswith("/api/sensor/heard/recent") else {"sensors": []}
+by = {c["cell"]: c["kinds"] for c in P.live(5, 1)["cells"]}
+p5 = lambda c: h3.cell_to_parent(c, 5)
+check("home mesh board heard by nebra shows as mesh at home", by[p5(JOSH_HOME)].get("mesh") == 1)
+check("second relayer of the same batch adds its own place", by.get(p5(LORA_WITNESS), {}).get("mesh") == 1)
+check("anon phone relay counted; the posted duplicate is not", by[p5(JOSH_OUT)]["flipper"] == 2)
+check("mesh is its own category in the totals", P.live(5, 1)["totals"].get("mesh") == 2)
+P._node_get = lambda path: (_ for _ in ()).throw(OSError("node down"))
+check("node down: /live still serves the posted reports", by[p5(SHIN_OUT)] == {c["cell"]: c["kinds"] for c in P.live(5, 1)["cells"]}[p5(SHIN_OUT)])
 print(ok, "checks passed")
