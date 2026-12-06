@@ -16,4 +16,9 @@ object Dist {
     fun nodeRepository(ctx: Context): NodeRepository = BridgeNodeRepository(ctx)
     @Composable fun UpdateBanner() = network.hone.app.update.UpdateBanner()
     val updateSettings: (@Composable ColumnScope.() -> Unit)? = { UpdateSettings() }
+    /** The node tab: the on-phone node dashboard. */
+    const val NODE_LABEL = "Node"
+    @Composable fun NodeTab() = network.hone.app.ui.screens.NodeScreen()
+    /** Foreground service base type: special use (the node runs all the time). */
+    const val FGS_BASE = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
 }

@@ -24,7 +24,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import network.hone.app.ui.screens.BirdsScreen
-import network.hone.app.ui.screens.NodeScreen
 import network.hone.app.ui.screens.SensorsScreen
 import network.hone.app.ui.screens.SettingsScreen
 import network.hone.app.ui.screens.WalletScreen
@@ -39,7 +38,7 @@ private enum class Dest(val route: String, val label: String, val icon: ImageVec
     Listen("listen", "Listen", Icons.Filled.Hearing),
     Birds("birds", "Birds", Icons.Filled.FlutterDash),
     Today("today", "Today", Icons.Filled.WbSunny),
-    Node("node", "Node", Icons.Filled.Dashboard),
+    Node("node", network.hone.app.dist.Dist.NODE_LABEL, Icons.Filled.Dashboard),
     Wallet("wallet", "Wallet", Icons.Filled.AccountBalanceWallet),
     Sensors("sensors", "Sensors", Icons.Filled.Sensors),
     Earnings("earnings", "Earnings", Icons.Filled.Paid),
@@ -161,7 +160,7 @@ private fun AppShell(honeMode: Boolean) {
             composable("firmware") { network.hone.app.ui.screens.FirmwareScreen(onBack = { nav.popBackStack() }, onHowTo = { nav.navigate("howto") }) }
             composable("howto") { network.hone.app.ui.screens.HowToScreen(onBack = { nav.popBackStack() }) }
             composable("handoff") { network.hone.app.ui.screens.HandoffScreen(onBack = { nav.popBackStack() }) }
-            composable(Dest.Node.route) { NodeScreen() }
+            composable(Dest.Node.route) { network.hone.app.dist.Dist.NodeTab() }
             composable(Dest.Wallet.route) { WalletScreen(onEarnings = { go(Dest.Earnings.route) }, onSponsor = { nav.navigate("sponsor") },
                 onKeys = { nav.navigate("keys") }, onCards = { nav.navigate("cards") }) }
             composable(Dest.Earnings.route) { network.hone.app.ui.screens.EarningsScreen() }

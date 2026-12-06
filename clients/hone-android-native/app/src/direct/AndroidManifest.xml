@@ -1,10 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Direct (APK) build only: the honemesh.net self-updater. The store build never carries these (store plan section 7). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Direct (APK) build only: the honemesh.net self-updater, special-use services, exact alarms, battery exemption. The store build never carries these (store plan section 7). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Wake at UTC quarter-hours so rid and advertising address rotate on time. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- specialUse, NOT dataSync: on Android 15+ a dataSync FGS is capped at ~6h/24h then
+         force-stopped, taking the node offline daily. specialUse has no such cap. The direct APK
+         is not Play-reviewed; the justification is declared on the services below. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Ask for Doze/App Standby exemption so a carried phone keeps sensing. No effect while
+         docked/charging (Doze needs on-battery); matters when carried. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application>
+        <!-- The node lives here, alive in the background as a sensor node. -->
+        <service
+            android:name=".service.NodeService"
+            android:foregroundServiceType="specialUse|location|microphone"
+            tools:replace="android:foregroundServiceType">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a HONE sensor node: continuously signs and submits verified sensor readings to the chain." />
+        </service>
+        <service
+            android:name=".station.StationService"
+            android:foregroundServiceType="specialUse"
+            tools:replace="android:foregroundServiceType">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Listens to the audio of the user's own Wi-Fi camera to recognize bird species; no audio is stored or sent." />
+        </service>
         <!-- Result of a self-update session (PackageInstaller). -->
         <receiver
             android:name=".update.UpdateStatusReceiver"

@@ -61,7 +61,8 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
         val roles = myRoles.orEmpty().map { Plain.role(it).lowercase() }.sorted()
         Section("Open")
         NavRow(Icons.Filled.Sensors, "Sensors on this phone", "Each sensor, what it reads and what it shares.", onSensors)
-        NavRow(Icons.Filled.Dashboard, "Node", "This phone's helper: start, stop and details.", onNode)
+        if (network.hone.app.dist.Dist.STORE) NavRow(Icons.Filled.Dashboard, "Network", "Public HONE network: height, peers, your recent commits.", onNode)
+        else NavRow(Icons.Filled.Dashboard, "Node", "This phone's helper: start, stop and details.", onNode)
         NavRow(Icons.Filled.TravelExplore, "Find my things", "Where your tags, Flippers and old phones were last seen.", onFindMy)
         NavRow(Icons.Filled.Groups, "Help run the network",
             if (roles.isEmpty()) "Timekeeper, checking panel and sensor jobs." else "Your jobs: " + roles.joinToString(", ") + ".", onRoles)
@@ -87,7 +88,7 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
                 tech = "owned device · ${pub.take(16)}…") { LineButton("Find it") { onFindMy() } }
         }
         if (others == null && acct.isNotEmpty()) Dim("Asking for your other devices…")
-        NodeCard(s, onToggle = { vm.toggleNode(s) }, onNode = onNode)
+        if (!network.hone.app.dist.Dist.STORE) NodeCard(s, onToggle = { vm.toggleNode(s) }, onNode = onNode)
     }
 }
 

@@ -23,6 +23,11 @@ object Dist {
     fun nodeRepository(ctx: Context): NodeRepository = PublicNodeRepository
     @Composable fun UpdateBanner() {}
     val updateSettings: (@Composable ColumnScope.() -> Unit)? = null
+    /** No node on the phone and no node wording: a read-only view of the public network instead. */
+    const val NODE_LABEL = "Network"
+    @Composable fun NodeTab() = network.hone.app.ui.screens.NetworkScreen()
+    /** Foreground service base type: connected device (the radio, Flipper and camera links). No special use. */
+    const val FGS_BASE = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
 }
 
 /** Chain state from the public nodes: no node runs on the phone, so start and stop do nothing. */

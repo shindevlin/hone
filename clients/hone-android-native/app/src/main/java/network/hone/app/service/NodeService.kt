@@ -346,7 +346,7 @@ class NodeService : Service() {
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             val mic = network.hone.app.sound.SoundSensing.isEnabled(this) &&
                 network.hone.app.sound.SoundSensing.hasMic(this)
-            val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            val base = network.hone.app.dist.Dist.FGS_BASE   // store: connected device, never special use
             val locT = if (loc) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
             val micT = if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
             // The microphone type can only start while the app is visible (Android 14+); from a

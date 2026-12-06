@@ -28,15 +28,11 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- ONVIF WS-Discovery (multicast probe for cameras on the home Wi-Fi). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <!-- Wake at UTC quarter-hours so rid and advertising address rotate on time. -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- SCHEDULE_EXACT_ALARM, FOREGROUND_SERVICE_SPECIAL_USE and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS live in
+         src/direct/AndroidManifest.xml (store plan section 7: never in store builds). Without the exact-alarm
+         permission the quarter-hour rotation uses an inexact while-idle alarm (SightingsEngine falls back). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- specialUse, NOT dataSync: on Android 15+ a dataSync FGS is capped at ~6h/24h then
-         force-stopped, taking the node offline daily. specialUse has no such cap. HONE ships
-         a signed APK by hash (no Play review), so the justification is declared on the
-         <service> below. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Sound sensing (bird check + ambient noise). Off until the user accepts the notice.
          Audio stays in RAM; frames with human voices are dropped on the phone. -->
@@ -48,9 +44,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Ask for Doze/App Standby exemption so a carried phone keeps sensing. No effect while
-         docked/charging (Doze needs on-battery); matters when carried. -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Sensor node roles (requested at runtime, Phase 2) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -97,25 +90,18 @@
             <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/flipper_usb" />
         </activity>
 
-        <!-- The node lives here, alive in the background as a sensor node. -->
+        <!-- Store-safe service types (connected device: radio, Flipper and camera links; location and microphone
+             only while in use). The direct build replaces them with specialUse in src/direct/AndroidManifest.xml. -->
         <service
             android:name=".service.NodeService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|location|microphone">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs a HONE sensor node: continuously signs and submits verified sensor readings to the chain." />
-        </service>
+            android:foregroundServiceType="connectedDevice|location|microphone" />
 
         <!-- Camera bird stations: audio only, while charging and on Wi-Fi. -->
         <service
             android:name=".station.StationService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Listens to the audio of the user's own Wi-Fi camera to recognize bird species; no audio is stored or sent." />
-        </service>
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Restart the node after reboot so a docked phone self-heals. -->
         <receiver

@@ -35,7 +35,7 @@ class StationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel(this)
         val n = notif(getString(R.string.nt_station_service))
-        if (Build.VERSION.SDK_INT >= 34) runCatching { startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        if (Build.VERSION.SDK_INT >= 34) runCatching { startForeground(NOTIF, n, network.hone.app.dist.Dist.FGS_BASE) }
         else startForeground(NOTIF, n)
         Telemetry.installCrashHandler(applicationContext)
         if (loop?.isAlive != true) loop = Thread({ run() }, "hone-stations").apply { isDaemon = true; start() }

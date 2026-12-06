@@ -187,11 +187,15 @@ val checkNoX86 by tasks.registering {
 }
 tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" || it.name == "assemblePhone" }.configureEach { finalizedBy(checkNoX86) }
 
-// Store builds must never carry the on-phone node (libhone_miner), the honemesh.net self-updater or the
-// install-packages permissions (Play device and network abuse policy; Apple 2.4.2 / 3.1.5). Scans every store
+// Store builds must never carry the on-phone node (libhone_miner) or its screen, the honemesh.net self-updater, the
+// install-packages permissions, special-use foreground services, exact alarms or the battery-exemption request
+// (Play device and network abuse and FGS policies; Apple 2.4.2 / 3.1.5; store plan section 7). Scans every store
 // APK and bundle: native libraries, manifests and dex. -PstoreCheckDir=<dir under build/outputs> checks another dir.
-val storeForbidden = listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION", "hone_miner",
-    "Lnetwork/hone/app/update/", "Lnetwork/hone/app/data/BridgeNodeRepository;")
+val storeForbiddenManifest = listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
+    "FOREGROUND_SERVICE_SPECIAL_USE", "PROPERTY_SPECIAL_USE_FGS_SUBTYPE", "SCHEDULE_EXACT_ALARM",
+    "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS")
+val storeForbiddenDex = listOf("hone_miner", "Lnetwork/hone/app/update/", "Lnetwork/hone/app/data/BridgeNodeRepository;",
+    "Lnetwork/hone/app/ui/screens/NodeScreenKt;")
 fun ByteArray.holds(n: ByteArray): Boolean { outer@ for (i in 0..size - n.size) { for (j in n.indices) if (this[i + j] != n[j]) continue@outer; return true }; return false }
 val checkStoreApk by tasks.registering {
     doLast {
@@ -204,7 +208,7 @@ val checkStoreApk by tasks.registering {
                     if (e.name.endsWith("libhone_miner.so")) { bad += "${f.name}: ${e.name}"; continue }
                     if (!(e.name.endsWith("AndroidManifest.xml") || e.name.endsWith(".dex"))) continue
                     val b = z.getInputStream(e).readBytes()
-                    for (n in storeForbidden)
+                    for (n in if (e.name.endsWith(".dex")) storeForbiddenDex else storeForbiddenManifest + storeForbiddenDex)
                         if (b.holds(n.toByteArray(Charsets.UTF_8)) || b.holds(n.toByteArray(Charsets.UTF_16LE))) bad += "${f.name}: ${e.name} holds $n"
                 }
             }
