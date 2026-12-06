@@ -8,6 +8,7 @@ dependencies = [
     "meshtastic>=2.5",
     "cryptography>=41",
     "numpy>=1.21",
+    "h3>=4",
 ]
 
 [project.optional-dependencies]

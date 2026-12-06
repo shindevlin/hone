@@ -30,10 +30,16 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import wire
 
+try:  # for the heard_at cell; without it commits still go in, with no /live stamp
+    import h3
+except ImportError:  # pragma: no cover
+    h3 = None
+
 log = logging.getLogger("hone-meshtastic")
 
 COMMIT_SENSOR_TYPE = "sampled"
 FIX_FRESH_S = 600  # an older fix is reported as no_fix with its age
+HEARD_RES = 7      # heard_at cell resolution (about 5 km2): the public place on /live
 
 
 def blur(lat: float, lon: float) -> Tuple[float, float]:
@@ -208,6 +214,9 @@ class Core:
                                                       COMMIT_SENSOR_TYPE)
                 body = wire.commit_body(s.sensor_id, self.cfg.owner, h, len(readings),
                                         COMMIT_SENSOR_TYPE, self.signer.sign_hex(msg), value)
+                stamp = self.heard_at(s.sensor_id, h, readings)
+                if stamp:
+                    body["heard_at"] = stamp
                 if s.sensor_id in self.registry:
                     self.send("/api/sensor/commit", body)
                     self.stats["commits"] += 1
@@ -216,3 +225,30 @@ class Core:
                     self.stats["held"] += 1
                 made += 1
         return made
+
+    def heard_at(self, sensor_id: str, batch_hash: str, readings: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """Where and when this bridge heard the batch, signed by the bridge key (node kind "device": the key enrolled
+        for the sensor, stamping for its owner). Shown on /live by its res-7 cell. Built from the newest reading's
+        (already blurred) fix; no_fix when it has none."""
+        if not readings:
+            return None
+        last = readings[-1]
+        p: Dict[str, Any] = {"kind": "heard_at", "sensor_id": sensor_id, "batch_hash": batch_hash,
+                             "gw": self.cfg.owner, "observed_at": last.get("observed_at"),
+                             "device": last.get("device")}
+        f = last.get("fix")
+        if f:
+            if h3 is None:
+                log.warning("h3 not installed: commit sent without heard_at")
+                return None
+            p["cell"] = h3.latlng_to_cell(f["lat"], f["lon"], HEARD_RES)
+            p["loc_src"] = f.get("src")
+        else:
+            p["no_fix"] = True
+            p["last_fix_age_s"] = last.get("last_fix_age_s")
+        for k in ("device_time", "received_at", "clock_offset_ms"):
+            if last.get(k) is not None:
+                p[k] = last[k]
+        payload = json.dumps(p, sort_keys=True, separators=(",", ":"))
+        return {"payload": payload, "key": "device", "pub": self.signer.public_key_hex,
+                "sig": self.signer.sign_hex(payload)}

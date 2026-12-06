@@ -278,3 +278,24 @@ def test_mesh_packet_keeps_board_time_and_offset(env):
     assert a["device_time"] == (NOW - 30) * 1000 and a["received_at"] == NOW * 1000
     assert a["clock_offset_ms"] == -30_000 and a["observed_at"] == NOW * 1000
     assert b["device_time"] is None and "clock_offset_ms" not in b
+
+
+def test_commit_carries_heard_at_signed_by_the_bridge(env):
+    env.core.cfg.fixed_fix = (10.123456, 20.987654, 50.0)
+    env.core.declare("josh/h", "gps", "gps", always=True)
+    env.core.flush()
+    st = env.held[0]["heard_at"]
+    assert st["key"] == "device" and st["pub"] == env.signer.public_key_hex
+    verify(st["pub"], st["payload"], st["sig"])
+    p = json.loads(st["payload"])
+    assert p["kind"] == "heard_at" and p["gw"] == "josh" and p["batch_hash"] == env.held[0]["batch_hash"]
+    assert p["observed_at"] == NOW * 1000 and p["device"]["model"] == "hone-meshtastic"
+    import h3
+    assert h3.get_resolution(p["cell"]) == 7 and "fix" not in p
+
+
+def test_heard_at_without_fix_says_no_fix(env):
+    env.core.declare("josh/n", "gps", "gps", always=True)
+    env.core.flush()
+    p = json.loads(env.held[0]["heard_at"]["payload"])
+    assert p["no_fix"] is True and "cell" not in p
