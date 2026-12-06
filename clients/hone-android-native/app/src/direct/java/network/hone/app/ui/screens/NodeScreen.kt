@@ -22,7 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import network.hone.app.data.NodeSnapshot
+import network.hone.app.ui.components.ChainFreshLine
 import network.hone.app.ui.components.StatCard
+import network.hone.app.ui.components.chainAlpha
+import androidx.compose.ui.draw.alpha
 import network.hone.app.ui.theme.HoneGreen
 import network.hone.app.ui.theme.HoneMono
 import network.hone.app.ui.theme.HoneRed
@@ -77,7 +80,7 @@ private fun BalanceHero(s: NodeSnapshot) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text("BALANCE", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
         Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.alpha(chainAlpha()), verticalAlignment = Alignment.Bottom) {
             Text(
                 if (s.balanceHone == null) "—" else "%.6f".format(animated),
                 style = MaterialTheme.typography.displayLarge.copy(fontFamily = HoneMono),
@@ -87,13 +90,14 @@ private fun BalanceHero(s: NodeSnapshot) {
             Text("HONE", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
         }
+        ChainFreshLine()
     }
 }
 
 @Composable
 private fun StatGrid(s: NodeSnapshot) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.alpha(chainAlpha()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard("EPOCH", s.epoch?.toString() ?: "—", Icons.Filled.Schedule,
                 Modifier.weight(1f), accent = s.running)
             StatCard("PEERS", s.peers.toString(), Icons.Filled.Hub, Modifier.weight(1f))

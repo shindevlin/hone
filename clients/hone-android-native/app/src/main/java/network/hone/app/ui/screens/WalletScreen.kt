@@ -30,7 +30,10 @@ import network.hone.app.data.Tx
 import network.hone.app.data.TxDirection
 import network.hone.app.data.TxStatus
 import network.hone.app.ui.BiometricGate
+import network.hone.app.ui.components.ChainFreshLine
 import network.hone.app.ui.components.QrCode
+import network.hone.app.ui.components.chainAlpha
+import androidx.compose.ui.draw.alpha
 import network.hone.app.ui.theme.*
 
 /**
@@ -49,7 +52,8 @@ fun WalletScreen(vm: WalletViewModel = viewModel(), onEarnings: () -> Unit = {},
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val acct = identity.address
     var positions by remember { mutableStateOf<List<network.hone.app.data.HoneChain.Position>?>(null) }
-    LaunchedEffect(acct, identity.balanceHunits) {
+    val kick by network.hone.app.data.ChainFreshness.kicks.collectAsStateWithLifecycle()
+    LaunchedEffect(acct, identity.balanceHunits, kick) {
         if (acct.isNotEmpty()) positions = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { network.hone.app.data.HoneChain.positions(acct) }.getOrNull() } ?: positions
     }
@@ -103,19 +107,21 @@ private fun YouHave(free: Long?, positions: List<network.hone.app.data.HoneChain
     val own = positions?.filter { network.hone.app.data.HoneChain.isMine(acct, it.node) }?.sumOf { it.amount }
     val others = positions?.filterNot { network.hone.app.data.HoneChain.isMine(acct, it.node) }?.sumOf { it.amount }
     fun f(h: Long?) = h?.let { network.hone.app.data.Plain.hone(it) } ?: "—"
+    val a = chainAlpha()
     HoneBox {
         Dim("You have")
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.alpha(a), verticalAlignment = Alignment.Bottom) {
             Text(f(if (free == null || own == null || others == null) null else free + own + others),
                 fontFamily = HoneMono, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = HoneText)
             Spacer(Modifier.width(6.dp))
             Text("HONE", fontSize = 16.sp, color = HoneOrange, fontFamily = HoneMono, modifier = Modifier.padding(bottom = 6.dp))
         }
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().alpha(a)) {
             listOf("Free to use" to free, "Set aside" to own, "Backing others" to others).forEach { (k, v) ->
                 Column(Modifier.weight(1f)) { Dim(k); Mono(f(v)) }
             }
         }
+        ChainFreshLine()
         TextButton(onEarnings, contentPadding = PaddingValues(0.dp)) {
             Text("Earnings: paid and waiting", color = HoneOrange, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HoneOrange)

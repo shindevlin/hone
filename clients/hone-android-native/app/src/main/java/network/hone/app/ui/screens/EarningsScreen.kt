@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
         while (owner.isNotEmpty()) {
             val r = withContext(Dispatchers.IO) { HoneChain.usefulness(owner) }
             if (r != null) { u = r; failed = false } else failed = u == null
-            delay(60_000)
+            network.hone.app.data.ChainFreshness.waitOrRetry(60_000)
         }
     }
     val hours = ((u?.claimWindowEpochs ?: 2880) * 30 / 3600).coerceAtLeast(1)
@@ -50,7 +51,7 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
         item {
             HoneBox {
                 val x = u
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().alpha(network.hone.app.ui.components.chainAlpha())) {
                     Column(Modifier.weight(1f)) {
                         Text("PAID · PROVEN USEFUL", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HoneGreen)
                         Mono(x?.let { "%,d".format(it.proven) } ?: "—", size = 26)
@@ -62,6 +63,7 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
                         Dim(x?.let { "finds" + if (it.queuedPoints > 0) " · %,d points queued".format(it.queuedPoints) else "" } ?: "")
                     }
                 }
+                network.hone.app.ui.components.ChainFreshLine()
                 if (x != null) SplitBar(x.proven.toFloat(), x.pending.toFloat(),
                     label = "${x.proven} finds paid, ${x.pending} waiting to be checked")
                 Dim("HONE pays for information that is new and checked by someone else's device. Finds wait up to about $hours h to be checked. Repeats earn nothing.")

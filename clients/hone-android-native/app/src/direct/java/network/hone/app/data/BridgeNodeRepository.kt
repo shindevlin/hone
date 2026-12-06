@@ -49,8 +49,10 @@ class BridgeNodeRepository(private val context: Context) : NodeRepository {
         var sealed: Long? = null
         var account = ""
         var tick = 0
+        var kick = ChainFreshness.kicks.value
         while (true) {
-            if (tick % 15 == 0) {
+            if (tick % 15 == 0 || kick != ChainFreshness.kicks.value) {
+                kick = ChainFreshness.kicks.value
                 account = runCatching {
                     context.filesDir.resolve("hone-node/witness_account").readText().trim()
                 }.getOrDefault("")

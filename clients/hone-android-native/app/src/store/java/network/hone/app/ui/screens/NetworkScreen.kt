@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,7 +48,7 @@ fun NetworkScreen() {
                     }.getOrNull()
                 }
             }
-            delay(30_000)
+            network.hone.app.data.ChainFreshness.waitOrRetry(30_000)
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -55,11 +56,12 @@ fun NetworkScreen() {
         Text("Public HONE network, read only.", style = MaterialTheme.typography.bodyMedium)
         val i = info
         if (i == null) Text("Asking the public network…")
-        else {
+        else Column(Modifier.alpha(network.hone.app.ui.components.chainAlpha())) {
             Text("Height: round %,d".format(i.optLong("epoch")))
             Text("Peers of the public node: ${i.optInt("peer_count")}")
             Text("Chain: ${i.optString("chain_id")}")
         }
+        network.hone.app.ui.components.ChainFreshLine()
         Text("Your recent commits", fontWeight = FontWeight.Bold)
         when {
             acct.isEmpty() -> Text("No account on this phone yet.")

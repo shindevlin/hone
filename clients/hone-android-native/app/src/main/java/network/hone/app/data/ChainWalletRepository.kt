@@ -5,7 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,17 +37,23 @@ object ChainHttp {
     fun get(path: String): String? {
         for (i in NODES.indices) {
             val idx = (preferred + i) % NODES.size
+            var answered = false
             val body = runCatching {
                 val c = URL(NODES[idx] + path).openConnection() as HttpURLConnection
                 c.connectTimeout = 3_000
                 c.readTimeout = 8_000
                 try {
-                    if (c.responseCode !in 200..299) null
+                    val code = c.responseCode
+                    answered = code < 500
+                    if (code !in 200..299) null
                     else c.inputStream.bufferedReader().use { it.readText() }
                 } finally { c.disconnect() }
             }.getOrNull()
+            if (answered) ChainFreshness.ok()
             if (body != null) { preferred = idx; return body }
+            if (answered) return null   // the chain answered (e.g. 404); another node would say the same
         }
+        ChainFreshness.fail()
         return null
     }
 
@@ -113,8 +118,9 @@ object ChainHttp {
                 } finally { c.disconnect() }
             }.onFailure { note(NODES[idx], 0, "GET: ${it.javaClass.simpleName} ${it.message ?: ""}") }.getOrNull()
             if (res != null && res.first >= 500) note(NODES[idx], res.first, "GET: HTTP ${res.first}")
-            if (res != null && res.first < 500) { preferred = idx; return res }
+            if (res != null && res.first < 500) { preferred = idx; ChainFreshness.ok(); return res }
         }
+        ChainFreshness.fail()
         return null
     }
 
@@ -175,6 +181,8 @@ object ChainHttp {
  * sign-request to the owner's wallet.
  */
 class ChainWalletRepository(context: Context) : WalletRepository {
+    init { ChainFreshness.init(context) }
+
     private val account: String = runCatching {
         context.filesDir.resolve("hone-node/witness_account").readText().trim()
     }.getOrDefault("")
@@ -198,7 +206,7 @@ class ChainWalletRepository(context: Context) : WalletRepository {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 while (true) {
                     refresh()
-                    delay(30_000)
+                    ChainFreshness.waitOrRetry(30_000)
                 }
             }
         }
