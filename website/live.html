@@ -5,13 +5,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HONE Live</title>
 <meta name="description" content="Where data is being provided to Hone right now.">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <style>
 :root{--bg:#f7f5f0;--card:#fff;--ink:#1d1f22;--dim:#5d636b;--line:#e3dfd6;--accent:#c4560a}
 @media (prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--ink:#ecebe7;--dim:#a2a7ad;--line:#2c3035;--accent:#ff9a4d}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}h1{font-size:28px;margin:6px 0}.dim{color:var(--dim)}
-#map{height:min(62vh,560px);border-radius:14px;border:1px solid var(--line)}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#map{height:min(62vh,560px);border-radius:14px;border:1px solid var(--line);overflow:hidden}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin:8px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;box-shadow:0 0 6px currentColor}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
 select{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;font:inherit}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.stat b{display:block;font-size:22px}
 a{color:var(--accent)}nav{display:flex;gap:16px}
@@ -27,31 +28,40 @@ a{color:var(--accent)}nav{display:flex;gap:16px}
 <label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option></select></label>
 <span class="dim" id="when"></span></div>
 <div id="map"></div>
+<div class="legend dim" id="legend"></div>
 <div class="stats" id="stats"></div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-contour@4.0.2/dist/d3-contour.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+<script src="/js/glow-map.js?v=1"></script>
 <script>
 (() => {
-const map = L.map("map", {worldCopyJump: true}).setView([13.7, -89.2], 6);
-fetch("/api/birds/mapconfig").then(r => r.json()).catch(() => ({})).then(c => L.tileLayer(c.url || "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-  {maxZoom: 12, attribution: c.attribution || "© OpenStreetMap contributors"}).addTo(map));
-let layer = L.layerGroup().addTo(map), data = null;
+const glow = HoneGlowMap.create("map", {center: [-89.2, 13.7], zoom: 6});
+const KINDS = {birds: ["bird records", "#B8F06A"], listening: ["hours listened", "#7AA2FF"], insects: ["insect hours", "#F4D35E"],
+  coverage: ["coverage reports", "#36D3A0"], flipper: ["Flipper reports", "#FF8A3D"]};
+let data = null;
 const $ = id => document.getElementById(id), fmt = n => Number(n).toLocaleString(undefined, {maximumFractionDigits: 1});
 const val = (c, k) => k === "all" ? Object.values(c.kinds).reduce((a, b) => a + b, 0) : (c.kinds[k] || 0);
+const top = c => Object.entries(c.kinds).sort((a, b) => b[1] - a[1])[0] || ["coverage", 0];
+$("legend").innerHTML = Object.entries(KINDS).map(([k, [lab, col]]) => `<span><i style="background:${col};color:${col}"></i>${k}</span>`).join("");
 function draw() {
-  layer.clearLayers(); const k = $("kind").value; const vals = data.cells.map(c => val(c, k)).filter(v => v > 0);
-  const max = Math.max(1, ...vals);
-  for (const c of data.cells) { const v = val(c, k); if (!v) continue;
-    const poly = L.polygon(h3.cellToBoundary(c.cell), {weight: 1, color: "#c4560a", fillColor: "#c4560a", fillOpacity: 0.15 + 0.6 * Math.sqrt(v / max)});
-    poly.bindPopup(Object.entries(c.kinds).map(([kk, vv]) => `${kk}: ${fmt(vv)}`).join("<br>") + (c.providers ? `<br>${c.providers} providers` : ""));
-    layer.addLayer(poly); }
-  const t = data.totals; $("stats").innerHTML = [["birds", "bird records"], ["listening", "hours listened"], ["insects", "insect hours"], ["coverage", "coverage reports"], ["flipper", "Flipper reports"]]
-    .map(([kk, lab]) => `<div class="stat"><b>${fmt(t[kk] || 0)}</b><span class="dim">${lab}</span></div>`).join("") +
+  const k = $("kind").value;
+  glow.setData(data.cells.map(c => { const v = val(c, k), kk = k === "all" ? top(c)[0] : k, col = (KINDS[kk] || KINDS.coverage)[1];
+    const [lat, lng] = h3.cellToLatLng(c.cell);
+    return {lng, lat, value: v, color: col, ring: h3.cellToBoundary(c.cell).map(([a, b]) => [b, a]),
+      label: `${fmt(c.kinds[kk] || v)} ${(KINDS[kk] || [kk])[0]}`,
+      popup: Object.entries(c.kinds).map(([kk, vv]) => `${kk}: ${fmt(vv)}`).join("<br>") + (c.providers ? `<br>${c.providers} providers` : "")};
+  }).filter(i => i.value > 0));
+  const t = data.totals; $("stats").innerHTML = Object.entries(KINDS)
+    .map(([kk, [lab]]) => `<div class="stat"><b>${fmt(t[kk] || 0)}</b><span class="dim">${lab}</span></div>`).join("") +
     `<div class="stat"><b>${data.chain_sensors ?? "-"}</b><span class="dim">sensors on chain</span></div><div class="stat"><b>${data.cells.length}</b><span class="dim">areas active</span></div>`;
   $("when").textContent = "Updated " + new Date(data.generated * 1000).toLocaleTimeString();
 }
 async function load() { const r = await fetch(`/api/v1/live?res=5&hours=${$("hours").value}`); data = await r.json(); draw(); }
+const q = new URLSearchParams(location.search);
+for (const f of ["hours", "kind"]) if (q.get(f) && [...$(f).options].some(o => o.value === q.get(f))) $(f).value = q.get(f);
 $("hours").onchange = load; $("kind").onchange = draw; load(); setInterval(load, 60000);
 })();
 </script>

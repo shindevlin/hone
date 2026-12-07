@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HONE Network Map</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -79,6 +79,9 @@
       z-index: 0;
     }
 
+    #legend { position: fixed; left: 12px; bottom: 28px; z-index: 5; }
+    .legend label { cursor: pointer; }
+
     .legend {
       background: rgba(17, 24, 39, 0.95);
       border: 1px solid #1f2937;
@@ -111,18 +114,6 @@
       border: 2px solid rgba(255,255,255,0.3);
       flex-shrink: 0;
     }
-
-    /* Leaflet dark popup override */
-    .leaflet-popup-content-wrapper {
-      background: #111827 !important;
-      color: #e2e8f0 !important;
-      border: 1px solid #374151;
-      border-radius: 8px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-    }
-
-    .leaflet-popup-tip { background: #111827 !important; }
-    .leaflet-popup-close-button { color: #9ca3af !important; }
 
     .popup-title {
       font-weight: 700;
@@ -168,8 +159,12 @@
 </div>
 
 <div id="map"></div>
+<div class="legend" id="legend"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-contour@4.0.2/dist/d3-contour.min.js"></script>
+<script src="/js/glow-map.js?v=1"></script>
 <script>
 (function () {
   "use strict";
@@ -181,39 +176,25 @@
   var REFRESH_INTERVAL_MS = 60000; // 60 seconds
 
   // ── Map init ────────────────────────────────────────────────────
-  var map = L.map('map', {
-    center: [20, 0],
-    zoom: 2,
-    zoomControl: true,
-  });
+  var glow = HoneGlowMap.create('map', { center: [0, 20], zoom: 2, maxFitZoom: 11 });
 
-  // CARTO's basemaps now need a key; the basemap comes from Hone's config (keyless OpenStreetMap by default).
-  fetch('/api/birds/mapconfig').then(function (r) { return r.json(); }).catch(function () { return {}; }).then(function (c) {
-    L.tileLayer(c.url || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: c.attribution || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: c.maxZoom || 19,
-    }).addTo(map);
-  });
-
-  // ── Legend ──────────────────────────────────────────────────────
-  var legend = L.control({ position: 'bottomright' });
-  legend.onAdd = function () {
-    var div = L.DomUtil.create('div', 'legend');
-    div.innerHTML =
-      '<h4>Devices</h4>' +
-      '<div class="legend-item"><div class="legend-dot" style="background:#3b82f6;"></div>Gateway</div>' +
-      '<div class="legend-item"><div class="legend-dot" style="background:#ef4444;"></div>Temperature</div>' +
-      '<div class="legend-item"><div class="legend-dot" style="background:#22c55e;"></div>Humidity</div>' +
-      '<div class="legend-item"><div class="legend-dot" style="background:#f97316;"></div>Air Quality</div>' +
-      '<div class="legend-item"><div class="legend-dot" style="background:#a855f7;"></div>GPS / Other</div>';
-    return div;
-  };
-  legend.addTo(map);
+  // ── Legend (also the Gateways / Sensors switches) ───────────────
+  var show = { gateway: true, sensor: true };
+  var legend = document.getElementById('legend');
+  legend.innerHTML =
+    '<h4>Devices</h4>' +
+    '<label class="legend-item"><input type="checkbox" data-k="gateway" checked><div class="legend-dot" style="background:#36D3A0;box-shadow:0 0 8px #36D3A0"></div>Gateways</label>' +
+    '<label class="legend-item"><input type="checkbox" data-k="sensor" checked>Sensors:</label>' +
+    '<div class="legend-item"><div class="legend-dot" style="background:#ef4444;"></div>Temperature</div>' +
+    '<div class="legend-item"><div class="legend-dot" style="background:#22c55e;"></div>Humidity</div>' +
+    '<div class="legend-item"><div class="legend-dot" style="background:#f97316;"></div>Air Quality</div>' +
+    '<div class="legend-item"><div class="legend-dot" style="background:#a855f7;"></div>GPS / Other</div>';
+  legend.addEventListener('change', function (e) { show[e.target.dataset.k] = e.target.checked; draw(); });
 
   // ── Marker helpers ───────────────────────────────────────────────
   function typeColor(type) {
     var colors = {
-      gateway: '#3b82f6',
+      gateway: '#36D3A0',
       temperature: '#ef4444',
       humidity: '#22c55e',
       air_quality: '#f97316',
@@ -221,18 +202,6 @@
       custom: '#94a3b8',
     };
     return colors[type] || '#94a3b8';
-  }
-
-  function makeCircleMarker(lat, lon, type, radius) {
-    radius = radius || 8;
-    return L.circleMarker([lat, lon], {
-      radius: radius,
-      fillColor: typeColor(type),
-      color: '#fff',
-      weight: 1.5,
-      opacity: 0.9,
-      fillOpacity: 0.85,
-    });
   }
 
   function fmtTime(epochMs) {
@@ -279,15 +248,11 @@
       .replace(/"/g, '&quot;');
   }
 
-  // ── Layer groups ─────────────────────────────────────────────────
-  var gatewayLayer = L.layerGroup().addTo(map);
-  var sensorLayer  = L.layerGroup().addTo(map);
-
-  var overlays = {
-    'Gateways': gatewayLayer,
-    'Sensors':  sensorLayer,
-  };
-  L.control.layers(null, overlays, { position: 'topright', collapsed: false }).addTo(map);
+  // ── Items drawn on the glow map ──────────────────────────────────
+  var gatewayItems = [], sensorItems = [];
+  function draw() {
+    glow.setData((show.gateway ? gatewayItems : []).concat(show.sensor ? sensorItems : []));
+  }
 
   // ── Data fetching ────────────────────────────────────────────────
   function fetchJSON(url) {
@@ -305,7 +270,7 @@
   function loadGateways() {
     return fetchJSON(API_BASE + '/api/gateways?limit=200')
       .then(function (data) {
-        gatewayLayer.clearLayers();
+        gatewayItems = [];
         var list = data.gateways || [];
         totalGateways = list.length;
         var active = 0;
@@ -315,9 +280,8 @@
           var lon = parseFloat(gw.longitude);
           if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
 
-          var m = makeCircleMarker(lat, lon, 'gateway', 10);
-          m.bindPopup(gatewayPopup(gw), { maxWidth: 260 });
-          m.addTo(gatewayLayer);
+          gatewayItems.push({ lng: lon, lat: lat, value: 1 + (gw.total_heartbeats || 0), color: typeColor('gateway'),
+            label: gw.gateway_id || '', popup: gatewayPopup(gw) });
           if (gw.status === 'active') active++;
         });
         return active;
@@ -331,7 +295,7 @@
   function loadSensors() {
     return fetchJSON(API_BASE + '/api/sensors?limit=200')
       .then(function (data) {
-        sensorLayer.clearLayers();
+        sensorItems = [];
         var list = data.sensors || [];
         totalSensors = list.length;
         var active = 0;
@@ -344,17 +308,13 @@
           var lon = parseFloat(s.longitude || 0);
           if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
 
-          var m = makeCircleMarker(lat, lon, s.type || 'custom', 7);
-          // Lazy-load stats on popup open
-          m.on('click', function () {
-            fetchJSON(API_BASE + '/api/sensors/' + encodeURIComponent(s.sensor_id))
-              .then(function (detail) {
-                m.setPopupContent(sensorPopup(detail.sensor || s, detail.stats));
-              })
-              .catch(function () {});
-          });
-          m.bindPopup(sensorPopup(s, null), { maxWidth: 260 });
-          m.addTo(sensorLayer);
+          sensorItems.push({ lng: lon, lat: lat, value: 1, color: typeColor(s.type || 'custom'),
+            // Stats load when the popup opens.
+            popup: function () {
+              return fetchJSON(API_BASE + '/api/sensors/' + encodeURIComponent(s.sensor_id))
+                .then(function (detail) { return sensorPopup(detail.sensor || s, detail.stats); })
+                .catch(function () { return sensorPopup(s, null); });
+            } });
           if (s.status === 'active') active++;
         });
         return active;
@@ -375,13 +335,15 @@
   }
 
   function refresh() {
-    var badge = document.getElementById('refresh-badge');
+    // The header that held this badge moved into nav.js; keep a detached one so refresh never throws.
+    var badge = document.getElementById('refresh-badge') || document.createElement('span');
     badge.textContent = 'Refreshing…';
     badge.className = 'refresh-badge';
 
     Promise.all([loadGateways(), loadSensors()])
       .then(function (actives) {
         activeCount = actives[0] + actives[1];
+        draw();
         updateStats();
         badge.textContent = 'Live — refreshes every 60s';
         badge.className = 'refresh-badge active';
