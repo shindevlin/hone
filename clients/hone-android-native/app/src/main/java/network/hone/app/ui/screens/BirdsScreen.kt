@@ -462,42 +462,45 @@ private fun BirdMap() {
         onDispose { lifecycle.removeObserver(obs); mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
     }
     var info by remember { mutableStateOf("") }
+    val saver = remember { network.hone.app.ui.map.GlowMap.isSaver(ctx) }
+    var mapRef by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+    var glow by remember { mutableStateOf<network.hone.app.ui.map.GlowMap?>(null) }
+    var items by remember { mutableStateOf<List<network.hone.app.ui.map.GlowMap.Item>>(emptyList()) }
     LaunchedEffect(scale) {
         val res = intArrayOf(9, 5, 3)[scale]
-        val fc = withContext(Dispatchers.IO) {
+        val list = withContext(Dispatchers.IO) {
             runCatching {
                 val a = JSONArray(BirdsSync.getJson("/map?res=$res"))
-                val feats = JSONArray()
+                val out = ArrayList<network.hone.app.ui.map.GlowMap.Item>()
                 for (i in 0 until a.length()) {
                     val c = a.getJSONObject(i)
                     val ring = network.hone.app.sightings.Cells.boundary(c.getString("cell")) ?: continue
-                    val coords = JSONArray().apply {
-                        ring.forEach { (lat, lng) -> put(JSONArray().put(lng).put(lat)) }
-                        put(JSONArray().put(ring[0].second).put(ring[0].first))
-                    }
-                    feats.put(JSONObject().put("type", "Feature")
-                        .put("properties", JSONObject().put("n", c.getInt("sightings")).put("species", c.getInt("species")))
-                        .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(coords))))
+                    val n = c.getInt("sightings"); val sp = c.getInt("species")
+                    out += network.hone.app.ui.map.GlowMap.Item(ring.sumOf { it.first } / ring.size, ring.sumOf { it.second } / ring.size,
+                        n.toDouble(), network.hone.app.ui.map.GlowMap.TEAL, ring, "$n sightings · $sp species")
                 }
                 info = "${a.length()} areas with sightings"
-                JSONObject().put("type", "FeatureCollection").put("features", feats).toString()
-            }.getOrElse { info = "map data unavailable"; """{"type":"FeatureCollection","features":[]}""" }
+                out
+            }.getOrElse { info = "map data unavailable"; emptyList() }
         }
+        items = list
         val fix = network.hone.app.sightings.SightingsEngine.lastFix()
         mapView.getMapAsync { map ->
-            map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(MAP_STYLE)) { style ->
-                style.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>("birds")?.setGeoJson(fc) ?: run {
-                    style.addSource(org.maplibre.android.style.sources.GeoJsonSource("birds", fc))
-                    style.addLayer(org.maplibre.android.style.layers.FillLayer("birds-fill", "birds").withProperties(
-                        org.maplibre.android.style.layers.PropertyFactory.fillColor("#B8F06A"),
-                        org.maplibre.android.style.layers.PropertyFactory.fillOpacity(0.45f),
-                        org.maplibre.android.style.layers.PropertyFactory.fillOutlineColor("#B8F06A"),
-                    ))
-                }
+            map.uiSettings.isLogoEnabled = false
+            val show = { g: network.hone.app.ui.map.GlowMap ->
                 val zoom = doubleArrayOf(12.0, 7.0, 1.2)[scale]
                 val target = if (fix != null && scale < 2) org.maplibre.android.geometry.LatLng(fix.latitude, fix.longitude)
                     else org.maplibre.android.geometry.LatLng(13.7, -89.2)
-                map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, zoom))
+                map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                    org.maplibre.android.camera.CameraPosition.Builder().target(target).zoom(zoom).tilt(if (saver) 0.0 else 45.0).build()))
+                g.setData(map, list)
+                glow = g; mapRef = map
+            }
+            // Switching scale keeps the loaded style and only swaps the data.
+            val g0 = glow
+            if (g0 != null && map.style?.isFullyLoaded == true) show(g0)
+            else map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(network.hone.app.ui.map.GlowMap.STYLE)) { style ->
+                show(network.hone.app.ui.map.GlowMap(style, saver))
             }
         }
     }
@@ -509,13 +512,14 @@ private fun BirdMap() {
         }
         Text(info, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         Spacer(Modifier.height(6.dp))
-        androidx.compose.ui.viewinterop.AndroidView({ mapView },
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)))
+        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp))) {
+            androidx.compose.ui.viewinterop.AndroidView({ mapView }, Modifier.fillMaxSize())
+            network.hone.app.ui.map.GlowOverlay(mapRef, glow, items, saver, Modifier.fillMaxSize())
+        }
         Text("Map: OpenFreeMap · © OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
     }
 }
 
-private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/dark"
 
 private fun ago(t: Long): String =
     DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
@@ -592,7 +596,7 @@ private fun PlacesMap(places: List<network.hone.app.birds.HeardPlace>) {
             map.uiSettings.setAllGesturesEnabled(false)
             map.uiSettings.isAttributionEnabled = false
             map.uiSettings.isLogoEnabled = false
-            map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(MAP_STYLE)) { style ->
+            map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(network.hone.app.ui.map.GlowMap.STYLE)) { style ->
                 style.addSource(org.maplibre.android.style.sources.GeoJsonSource("heard-hex", hexes))
                 style.addSource(org.maplibre.android.style.sources.GeoJsonSource("heard-pin", points))
                 style.addLayer(org.maplibre.android.style.layers.FillLayer("heard-fill", "heard-hex").withProperties(
