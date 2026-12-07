@@ -13,8 +13,6 @@
   const STYLE = "https://tiles.openfreemap.org/styles/dark"; // keyless, the same base the app uses
   const LEVELS = [0.12, 0.3, 0.55, 0.8]; // contour rings, as shares of the densest point
   const RAISED = 3, LABELS = 5;          // how many areas rise, how many get labels
-  // Height shrinks as you zoom in, so a raised area stays "slightly" off the map at every zoom.
-  const lift = (k = 1) => ["interpolate", ["exponential", 2], ["zoom"], ...[[4, 1.2], [7, 1], [10, 0.15], [14, 0.01]].flatMap(([z, f]) => [z, ["*", ["get", "h"], f * k]])];
 
   // Heat radius in screen pixels by zoom; the contour bandwidth uses the same numbers so rings sit on the glow.
   const RADIUS = [[2, 22], [5, 48], [7, 72], [10, 110], [13, 160]];
@@ -148,10 +146,10 @@
       // 6. Raised shapes with a lit top rim (a thin bright band extruded at the very top of the edge).
       map.addLayer({id: "hgm-raised", type: "fill-extrusion", source: "hgm-top", paint: {
         "fill-extrusion-color": ["get", "color"], "fill-extrusion-opacity": 0.55,
-        "fill-extrusion-height": lift(), "fill-extrusion-vertical-gradient": true}});
+        "fill-extrusion-height": ["get", "h"], "fill-extrusion-vertical-gradient": true}});
       map.addLayer({id: "hgm-rim", type: "fill-extrusion", source: "hgm-rim", paint: {
         "fill-extrusion-color": "#E9FFF7", "fill-extrusion-opacity": 0.9,
-        "fill-extrusion-base": lift(0.965), "fill-extrusion-height": lift()}});
+        "fill-extrusion-base": ["*", ["get", "h"], 0.965], "fill-extrusion-height": ["get", "h"]}});
 
       // An item's popup is HTML, or a function returning HTML (or a promise of it) for details fetched on click.
       for (const id of ["hgm-hit", "hgm-dot"]) {
@@ -192,7 +190,12 @@
         map.getSource("hgm-dots").setData(fc(items.filter(i => !i.ring).map(i => ({type: "Feature",
           properties: {color: i.color || TEAL, idx: items.indexOf(i)}, geometry: {type: "Point", coordinates: [i.lng, i.lat]}}))));
         const top = withRing.slice().sort((a, b) => b.value - a.value).slice(0, RAISED);
-        const h = i => 4000 + 16000 * Math.sqrt(i.value / max); // metres at zoom 7, scaled by LIFT
+        // Height in proportion to the area's own width, so it rises "slightly" at every zoom and cell size.
+        const h = i => {
+          const xs = i.ring.map(p => p[0]), ys = i.ring.map(p => p[1]);
+          const w = Math.max((Math.max(...xs) - Math.min(...xs)) * 111320 * Math.cos(i.lat * Math.PI / 180), (Math.max(...ys) - Math.min(...ys)) * 110540);
+          return w * (0.25 + 0.75 * Math.sqrt(i.value / max));
+        };
         map.getSource("hgm-top").setData(fc(top.map(i => ({type: "Feature", properties: {color: i.color || TEAL, h: h(i)},
           geometry: {type: "Polygon", coordinates: [closed(i.ring)]}}))));
         map.getSource("hgm-rim").setData(fc(top.map(i => ({type: "Feature", properties: {h: h(i)},
