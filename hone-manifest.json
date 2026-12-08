@@ -2,7 +2,7 @@
   "schema_version": 1,
   "hone_version": "1.2.2",
   "chain_id": "hone",
-  "surface_hash": "263e90eb26175e138b25adf75264a194768a50207fc687f20889c81dea34e586",
+  "surface_hash": "31a7fbd1ac4bada5503c7192f649aefcff8567a32734ff1b437defe5cefb6f7b",
   "entries": {
     "AccountApiKeySet": {
       "name": "AccountApiKeySet",
@@ -4378,9 +4378,23 @@
         {
           "name": "epoch",
           "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "Option<AccountId>"
         }
       ],
-      "system_only": true,
+      "signing_type": "LINKGIT_SERVE_HEARTBEAT",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "repo_id",
+        "owner",
+        "requester_hash",
+        "epoch",
+        "signed_by"
+      ],
+      "system_only": false,
       "stability": "stable"
     },
     "LinkGitServeReward": {
@@ -6495,6 +6509,52 @@
       "system_only": false,
       "stability": "stable"
     },
+    "SensorStrikeAppeal": {
+      "name": "SensorStrikeAppeal",
+      "summary": "Trust v2: appeal a strike on a sensor seat. `action` \"open\" (the seat's owner),",
+      "fields": [
+        {
+          "name": "seat",
+          "ty": "String"
+        },
+        {
+          "name": "strike_id",
+          "ty": "String"
+        },
+        {
+          "name": "action",
+          "ty": "String"
+        },
+        {
+          "name": "reason",
+          "ty": "String"
+        },
+        {
+          "name": "nonce",
+          "ty": "u64"
+        },
+        {
+          "name": "epoch",
+          "ty": "Epoch"
+        },
+        {
+          "name": "signed_by",
+          "ty": "AccountId"
+        }
+      ],
+      "signing_type": "SENSOR_STRIKE_APPEAL",
+      "signing_fields": [
+        "chain_id",
+        "type",
+        "seat",
+        "strike_id",
+        "action",
+        "reason",
+        "nonce"
+      ],
+      "system_only": false,
+      "stability": "stable"
+    },
     "SensorSummary": {
       "name": "SensorSummary",
       "summary": "One public `(cell, window)` sensor summary, scored for usefulness (spec 2026-11-02",
@@ -6543,7 +6603,6 @@
         "window",
         "metrics"
       ],
-      "signed_by_bound_to": "owner",
       "system_only": false,
       "stability": "stable"
     },
@@ -9252,6 +9311,12 @@
       "handler": "get_runtime_host",
       "stability": "stable"
     },
+    "GET /api/runtime/jobs": {
+      "method": "GET",
+      "path": "/api/runtime/jobs",
+      "handler": "get_runtime_jobs_all",
+      "stability": "stable"
+    },
     "GET /api/science/jobs": {
       "method": "GET",
       "path": "/api/science/jobs",
@@ -9271,6 +9336,20 @@
       "path": "/api/science/jobs/type/:job_type",
       "handler": "get_science_jobs_by_type",
       "summary": "Scientific compute jobs",
+      "stability": "stable"
+    },
+    "GET /api/sensor-batch/:hash": {
+      "method": "GET",
+      "path": "/api/sensor-batch/:hash",
+      "handler": "get_sensor_batch",
+      "summary": "Verasens: Sensors / IoT",
+      "stability": "stable"
+    },
+    "GET /api/sensor-commits": {
+      "method": "GET",
+      "path": "/api/sensor-commits",
+      "handler": "get_sensor_commits",
+      "summary": "Verasens: Sensors / IoT",
       "stability": "stable"
     },
     "GET /api/sensor/:id": {
@@ -10447,6 +10526,12 @@
       "handler": "post_science_start",
       "stability": "stable"
     },
+    "POST /api/sensor/appeal": {
+      "method": "POST",
+      "path": "/api/sensor/appeal",
+      "handler": "post_sensor_appeal",
+      "stability": "stable"
+    },
     "POST /api/sensor/commit": {
       "method": "POST",
       "path": "/api/sensor/commit",
@@ -10457,14 +10542,12 @@
       "method": "POST",
       "path": "/api/sensor/key-register",
       "handler": "post_sensor_key_register",
-      "summary": "Verasens: Sensors / IoT",
       "stability": "stable"
     },
     "POST /api/sensor/register": {
       "method": "POST",
       "path": "/api/sensor/register",
       "handler": "post_sensor_register",
-      "summary": "Verasens: Sensors / IoT",
       "stability": "stable"
     },
     "POST /api/sensor/seat/register": {
