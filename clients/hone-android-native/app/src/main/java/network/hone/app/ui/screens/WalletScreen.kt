@@ -62,7 +62,6 @@ fun WalletScreen(vm: WalletViewModel = viewModel(), onEarnings: () -> Unit = {},
             Text(identity.name, fontSize = 13.sp, color = HoneTextDim)
         }
         YouHave(identity.balanceHunits.toLong().takeIf { identity.balanceKnown }, positions, acct, onEarnings)
-        EventModeCard()
 
         Segmented(listOf("Send", "Back someone"), tab) { tab = it }
         HoneBox {
@@ -207,43 +206,4 @@ private fun ReceiveSheet(name: String, address: String, onDismiss: () -> Unit) {
 private fun copyToClipboard(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("HONE address", text))
-}
-
-/** Event mode on the main screen: on/off at a glance, time left, what the phone sees now, one-tap toggle. */
-@Composable
-fun EventModeCard() {
-    val ctx = LocalContext.current
-    var until by remember { mutableLongStateOf(network.hone.app.raw.EventMode.until(ctx)) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(until) { while (now < until) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
-    val live by network.hone.app.sightings.SightingsEngine.live.collectAsStateWithLifecycle()
-    val on = now < until
-    EventModeCardBody(on, eventLeft(until - now), live.apCount, live.bleCrowd, live.running) { v ->
-        if (v) network.hone.app.raw.EventMode.start(ctx, 4) else network.hone.app.raw.EventMode.stop(ctx)
-        now = System.currentTimeMillis(); until = network.hone.app.raw.EventMode.until(ctx)
-    }
-}
-
-@Composable
-fun EventModeCardBody(on: Boolean, left: String, wifi: Int, bluetooth: Int, scanning: Boolean, onToggle: (Boolean) -> Unit) =
-    HoneBox(border = if (on) HoneOrange else HoneOutline, onClick = { onToggle(!on) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (on) "Event mode is on" else "Event mode", fontWeight = FontWeight.Bold,
-                    color = if (on) HoneOrange else HoneText)
-                Dim(if (on) "$left left · scanning as often as Android allows" else "Off. Tap to scan more often for 4 hours.")
-            }
-            Switch(on, onToggle, colors = SwitchDefaults.colors(checkedTrackColor = HoneOrange))
-        }
-        if (on) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column { Mono("$wifi", 18); Dim("Wi-Fi networks") }
-            Column { Mono("$bluetooth", 18); Dim("Bluetooth nearby") }
-            if (!scanning) Dim("Scanner starting…", color = HoneAmber)
-        }
-    }
-
-/** "3h 12m", "12m", "0m" for a span in ms. */
-fun eventLeft(ms: Long): String {
-    val m = (ms.coerceAtLeast(0) + 59_999) / 60_000
-    return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
 }

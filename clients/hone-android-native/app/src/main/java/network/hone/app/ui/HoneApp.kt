@@ -2,6 +2,7 @@ package network.hone.app.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Dashboard
@@ -121,7 +122,12 @@ private fun AppShell(honeMode: Boolean) {
 
     Scaffold(
         containerColor = HoneBg,
-        topBar = { network.hone.app.update.UpdateBanner() },
+        topBar = {
+            androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding()) {
+                network.hone.app.update.UpdateBanner()
+                network.hone.app.ui.screens.EventModeBar()
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = HoneSurface) {
                 tabs.forEach { dest ->
