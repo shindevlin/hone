@@ -47,7 +47,8 @@
     <!-- Bird photos taken in HONE (capture evidence for rare records). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- No microphone foreground service type: the mic is used only while HONE is on screen (AppOff). -->
+    <!-- Microphone service type only for the owner's "Listen in the background" opt-in (off by default). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -104,7 +105,7 @@
         <service
             android:name=".service.NodeService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|location">
+            android:foregroundServiceType="specialUse|location|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs a HONE sensor node: continuously signs and submits verified sensor readings to the chain." />

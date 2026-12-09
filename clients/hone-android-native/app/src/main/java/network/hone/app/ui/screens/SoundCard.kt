@@ -66,7 +66,17 @@ fun SoundCard() {
             })
         }
         if (enabled) {
+            // Opt-in, off by default: keep listening after leaving HONE (shown in the notification).
+            var bg by remember { mutableStateOf(SoundSensing.background(ctx)) }
             Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.bg_title), style = MaterialTheme.typography.bodyMedium)
+                    Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.bg_desc),
+                        style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                }
+                Switch(bg, { v -> bg = v; SoundSensing.setBackground(ctx, v) })
+            }
             live.lastLeq?.let {
                 Text("Noise: ${"%.1f".format(it)} dBFS (uncalibrated)", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             }

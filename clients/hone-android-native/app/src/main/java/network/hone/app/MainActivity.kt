@@ -46,7 +46,7 @@ class MainActivity : FragmentActivity() {
 
     /** Back, home, a recents swipe or the screen going off all land here: the mic is released now. */
     override fun onStop() {
-        network.hone.app.service.AppOff.hidden()
+        network.hone.app.service.AppOff.hidden(this)
         super.onStop()
     }
 

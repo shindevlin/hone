@@ -329,9 +329,13 @@ class NodeService : Service() {
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             val locT = if (loc) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-            // Never the microphone type: the mic is used only while HONE is on screen, so Android
-            // itself silences any capture once the app is in the background.
-            val ok = listOf(base or locT, base).distinct().any { t ->
+            // The microphone type only for opted-in background listening; otherwise Android itself
+            // silences any capture once HONE is off screen. It can only start while HONE is visible
+            // (Android 14+): from a boot or background start it is refused and listening waits.
+            val s = network.hone.app.sound.SoundSensing
+            val micT = if (network.hone.app.sound.MicSync.wantsMicType(s.isEnabled(this), s.hasMic(this), s.background(this)))
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            val ok = listOf(base or locT or micT, base or locT, base).distinct().any { t ->
                 runCatching { startForeground(NOTIF_ID, n, t) }
                     .onFailure { Log.w(TAG, "FGS types $t refused (${it.message})") }
                     .onSuccess { fgsTypes = t }
@@ -347,6 +351,10 @@ class NodeService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("HONE sensor node")
             .setContentText(status)
+            .also { b ->
+                val s = network.hone.app.sound.SoundSensing
+                if (s.isEnabled(this) && s.background(this)) b.setContentTitle(getString(network.hone.app.R.string.nt_listening_bg))
+            }
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

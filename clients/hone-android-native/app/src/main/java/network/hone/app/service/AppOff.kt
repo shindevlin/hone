@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.SharedFlow
  * Whether HONE is on screen, and the "Turn app off" switch.
  *
  * The microphone is open only while HONE is on screen (Sound sensing on). Leaving it any way (back, home,
- * recents swipe, screen off) ends the clip in progress at once (MainActivity.onStop -> SoundSensing.appHidden).
+ * recents swipe, screen off) ends the clip in progress at once (MainActivity.onStop -> SoundSensing.appHidden),
+ * unless the owner turned on "Listen in the background": then the node notification says so and carries
+ * Turn app off.
  *
  * "Turn app off" (notification action, no confirm): mic switch off, every service stopped, notifications
  * cancelled, wake locks gone with the services, the screen closed. Nothing starts again by itself (boot,
@@ -37,10 +39,10 @@ object AppOff {
         network.hone.app.sound.SoundSensing.appShown()
     }
 
-    /** HONE left the screen: the mic is released now. */
-    fun hidden() {
+    /** HONE left the screen: the mic is released now (unless the owner opted in to background listening). */
+    fun hidden(c: Context) {
         visible = false
-        network.hone.app.sound.SoundSensing.appHidden()
+        network.hone.app.sound.SoundSensing.appHidden(c)
     }
 
     fun turnOff(c: Context) {

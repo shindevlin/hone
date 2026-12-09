@@ -146,10 +146,21 @@ object SoundSensing {
     }
 
     private fun mayRecord(ctx: Context) = job?.isActive == true &&
-        MicSync.mayOpenMic(isEnabled(ctx), hasMic(ctx), network.hone.app.service.AppOff.visible)
+        MicSync.mayOpenMic(isEnabled(ctx), hasMic(ctx), network.hone.app.service.AppOff.visible, background(ctx))
 
-    /** HONE left the screen (back, home, recents swipe, screen off): end the clip in progress now. */
-    fun appHidden() {
+    /** "Listen in the background": the owner's opt-in, off by default. */
+    fun background(ctx: Context) = prefs(ctx).getBoolean("background", false)
+
+    /** Saves the opt-in; the node service re-enters the foreground with (or without) the microphone type. */
+    fun setBackground(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("background", on).commit()
+        if (!on && !network.hone.app.service.AppOff.visible) appHidden(ctx)
+        runCatching { network.hone.app.service.NodeService.start(ctx) }
+    }
+
+    /** HONE left the screen (back, home, recents swipe, screen off): without the opt-in, end the clip now. */
+    fun appHidden(ctx: Context) {
+        if (background(ctx)) return
         current?.let { runCatching { it.stop() } }
         if (_live.value.enabled) _live.value = _live.value.copy(listening = false, status = "paused: HONE is not on screen")
     }

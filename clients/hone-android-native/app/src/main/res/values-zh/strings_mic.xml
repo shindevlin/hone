@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microphone, per-sensor switches and Turn app off. Machine-translated; corrections welcome. -->
+<resources>
+    <string name="nt_turn_app_off">关闭应用</string>
+    <string name="nt_listening_bg">HONE 正在后台收听</string>
+    <string name="bg_title">后台收听</string>
+    <string name="bg_desc">关闭：麦克风只在 HONE 显示在屏幕上时使用。开启：离开 HONE 后仍会继续收听，通知会显示，点“关闭应用”即可停止。</string>
+    <string name="sensors_title">传感器</string>
+    <string name="sensors_each_note">麦克风和其他每个传感器都有各自的开关。</string>
+    <string name="sw_title">每个传感器</string>
+    <string name="sw_note">关闭其中任何一个，其余的照常运行。</string>
+    <string name="sw_location">位置</string>
+    <string name="sw_location_d">为读数定位的 GPS 和网络定位</string>
+    <string name="sw_wifi">Wi-Fi</string>
+    <string name="sw_wifi_d">附近的网络，在手机上加扰处理</string>
+    <string name="sw_bluetooth">蓝牙</string>
+    <string name="sw_bluetooth_d">附近的设备、HONE 设备以及本机的轮换 ID</string>
+    <string name="sw_cell">移动网络</string>
+    <string name="sw_cell_d">基站和信号</string>
+    <string name="sw_climate">气候</string>
+    <string name="sw_climate_d">气压、湿度、气温和光照</string>
+    <string name="sw_motion">运动</string>
+    <string name="sw_motion_d">震动、静止和指南针</string>
+    <string name="sound_notice">开启声音感知前，请先了解当地法律。\n\n声音感知（鸟类识别和环境噪声）只在 HONE 显示在屏幕上时使用麦克风，除非你开启“后台收听”。离开 HONE、锁屏或点“关闭应用”，麦克风会立即释放。\n\n我们的设计会丢弃人声：语音在你的手机上被识别并删除，不保存也不发送任何音频。只有噪声水平和物种信息会离开设备。\n\n你可以自己核实。代码是开源的：\n%1$s\n\n有些地方限制录音，即使不保留任何人声。你有责任了解你使用 HONE 所在地的法律。</string>
+</resources>

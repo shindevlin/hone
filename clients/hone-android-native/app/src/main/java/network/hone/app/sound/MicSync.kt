@@ -17,8 +17,15 @@ import network.hone.app.birds.PartnerHeard
 object MicSync {
     const val ACTION = "network.hone.action.MIC_CHANGED"
 
-    /** The microphone may be opened only with Sound sensing on, the permission, and HONE on screen. */
-    fun mayOpenMic(enabled: Boolean, hasPermission: Boolean, onScreen: Boolean) = enabled && hasPermission && onScreen
+    /**
+     * The microphone may be opened only with Sound sensing on and the permission, and only while HONE is on
+     * screen unless the owner turned on "Listen in the background" (off by default, never forced).
+     */
+    fun mayOpenMic(enabled: Boolean, hasPermission: Boolean, onScreen: Boolean, background: Boolean = false) =
+        enabled && hasPermission && (onScreen || background)
+
+    /** The node service asks Android for the microphone type only for opted-in background listening. */
+    fun wantsMicType(enabled: Boolean, hasPermission: Boolean, background: Boolean) = enabled && hasPermission && background
 
     /** Apply a change from the other app? Only if newer than ours, and not from a clock far ahead (it would win forever). */
     fun applies(incomingMs: Long, oursMs: Long, nowMs: Long): Boolean = incomingMs > oursMs && incomingMs <= nowMs + 60_000

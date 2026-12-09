@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Microphone, per-sensor switches and Turn app off. Every string here ships in values-es too. -->
+<!-- Microphone, per-sensor switches and Turn app off. Every string here ships in every app language. -->
 <resources>
     <string name="nt_turn_app_off">Turn app off</string>
+    <string name="nt_listening_bg">HONE is listening in the background</string>
+    <string name="bg_title">Listen in the background</string>
+    <string name="bg_desc">Off: the microphone is used only while HONE is on screen. On: it keeps listening after you leave HONE, the notification says so, and Turn app off stops it.</string>
     <string name="sensors_title">Sensors</string>
     <string name="sensors_each_note">The microphone and every other sensor each have their own switch.</string>
     <string name="sw_title">Each sensor</string>
@@ -18,5 +21,5 @@
     <string name="sw_climate_d">pressure, humidity, air temperature and light</string>
     <string name="sw_motion">Motion</string>
     <string name="sw_motion_d">shaking, stillness and compass</string>
-    <string name="sound_notice">Check your local laws before turning on Sound sensing.\n\nSound sensing (bird check and ambient noise) uses your microphone only while HONE is on screen. Leave HONE, lock the phone or tap Turn app off and the microphone is released at once.\n\nWe built it to discard human speech: voices are detected and dropped on your phone, and no audio is stored or sent. Only noise levels and species leave the device.\n\nYou can verify this yourself. The code is open source:\n%1$s\n\nSome places restrict recording, even when no voice is kept. You are responsible for checking the law where you use HONE.</string>
+    <string name="sound_notice">Check your local laws before turning on Sound sensing.\n\nSound sensing (bird check and ambient noise) uses your microphone only while HONE is on screen, unless you turn on Listen in the background. Leave HONE, lock the phone or tap Turn app off and the microphone is released at once.\n\nWe built it to discard human speech: voices are detected and dropped on your phone, and no audio is stored or sent. Only noise levels and species leave the device.\n\nYou can verify this yourself. The code is open source:\n%1$s\n\nSome places restrict recording, even when no voice is kept. You are responsible for checking the law where you use HONE.</string>
 </resources>

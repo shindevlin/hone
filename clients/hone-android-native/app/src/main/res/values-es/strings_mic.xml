@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Microphone, per-sensor switches and Turn app off. Spanish is machine-translated; corrections welcome. -->
+<!-- Microphone, per-sensor switches and Turn app off. Machine-translated; corrections welcome. -->
 <resources>
     <string name="nt_turn_app_off">Apagar la app</string>
+    <string name="nt_listening_bg">HONE está escuchando en segundo plano</string>
+    <string name="bg_title">Escuchar en segundo plano</string>
+    <string name="bg_desc">Desactivado: el micrófono solo se usa mientras HONE está en pantalla. Activado: sigue escuchando al salir de HONE, la notificación lo indica y Apagar la app lo detiene.</string>
     <string name="sensors_title">Sensores</string>
     <string name="sensors_each_note">El micrófono y cada uno de los demás sensores tienen su propio interruptor.</string>
     <string name="sw_title">Cada sensor</string>
@@ -18,5 +21,5 @@
     <string name="sw_climate_d">presión, humedad, temperatura del aire y luz</string>
     <string name="sw_motion">Movimiento</string>
     <string name="sw_motion_d">sacudidas, quietud y brújula</string>
-    <string name="sound_notice">Revisa las leyes de tu zona antes de activar la detección de sonido.\n\nLa detección de sonido (aves y ruido ambiental) usa tu micrófono solo mientras HONE está en pantalla. Si sales de HONE, bloqueas el teléfono o tocas Apagar la app, el micrófono se libera al instante.\n\nLa hicimos para descartar la voz humana: las voces se detectan y se eliminan en tu teléfono, y no se guarda ni se envía audio. Solo salen del dispositivo los niveles de ruido y las especies.\n\nPuedes comprobarlo tú mismo. El código es abierto:\n%1$s\n\nAlgunos lugares restringen la grabación, aunque no se guarde ninguna voz. Eres responsable de revisar la ley donde uses HONE.</string>
+    <string name="sound_notice">Revisa las leyes de tu zona antes de activar la detección de sonido.\n\nLa detección de sonido (aves y ruido ambiental) usa tu micrófono solo mientras HONE está en pantalla, salvo que actives Escuchar en segundo plano. Si sales de HONE, bloqueas el teléfono o tocas Apagar la app, el micrófono se libera al instante.\n\nLa hicimos para descartar la voz humana: las voces se detectan y se eliminan en tu teléfono, y no se guarda ni se envía audio. Solo salen del dispositivo los niveles de ruido y las especies.\n\nPuedes comprobarlo tú mismo. El código es abierto:\n%1$s\n\nAlgunos lugares restringen la grabación, aunque no se guarde ninguna voz. Eres responsable de revisar la ley donde uses HONE.</string>
 </resources>
