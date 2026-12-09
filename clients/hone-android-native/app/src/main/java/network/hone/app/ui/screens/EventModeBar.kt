@@ -45,7 +45,7 @@ fun EventModeBar() {
         Icon(Icons.Filled.Sensors, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            if (on) stringResource(R.string.crowd_on, eventLeft(until - now), live.apCount, live.bleCrowd) else stringResource(R.string.crowd_off),
+            if (on) stringResource(R.string.crowd_on, eventLeftMinutes(until - now).let { m -> if (m >= 60) stringResource(R.string.crowd_left_hm, m / 60, m % 60) else stringResource(R.string.crowd_left_m, m) }, live.apCount, live.bleCrowd) else stringResource(R.string.crowd_off),
             Modifier.weight(1f), color = if (on) HoneText else HoneTextDim, fontSize = 13.sp,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -53,8 +53,5 @@ fun EventModeBar() {
     }
 }
 
-/** "3h 12m", "12m", "0m" for a span in ms. */
-fun eventLeft(ms: Long): String {
-    val m = (ms.coerceAtLeast(0) + 59_999) / 60_000
-    return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
-}
+/** Whole minutes left, rounded up, never negative. */
+fun eventLeftMinutes(ms: Long): Long = (ms.coerceAtLeast(0) + 59_999) / 60_000

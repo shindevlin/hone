@@ -83,4 +83,7 @@
     <string name="crowd_desc">Use it where lots of people and signals are around: a market, a game, a festival. Wi-Fi and Bluetooth are scanned as often as Android allows while the app is open. Attach the Wi-Fi board to your Flipper to add crowd counts.</string>
     <string name="crowd_off">Crowd mode off</string>
     <string name="crowd_on">Crowd mode on · %1$s left · %2$d Wi-Fi · %3$d BT</string>
+    <!-- Time left on the Crowd mode strip -->
+    <string name="crowd_left_hm">%1$dh %2$dm</string>
+    <string name="crowd_left_m">%1$dm</string>
 </resources>

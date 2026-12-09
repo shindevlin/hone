@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crowd mode only (header strip and Settings). The rest of the app is not translated into this language yet. -->
+<resources>
+    <string name="crowd_title">Mode foule</string>
+    <string name="crowd_switch">Scanner plus souvent pendant 4 heures</string>
+    <string name="crowd_desc">À utiliser là où il y a beaucoup de monde et de signaux : un marché, un match, un festival. Tant que l\'app est ouverte, le Wi-Fi et le Bluetooth sont scannés aussi souvent qu\'Android le permet. Branchez la carte Wi-Fi sur votre Flipper pour ajouter des comptages de foule.</string>
+    <string name="crowd_off">Mode foule désactivé</string>
+    <string name="crowd_on">Mode foule · %1$s · %2$d Wi-Fi · %3$d BT</string>
+</resources>

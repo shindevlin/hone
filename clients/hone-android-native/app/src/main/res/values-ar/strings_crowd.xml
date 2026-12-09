@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crowd mode only (header strip and Settings). The rest of the app is not translated into this language yet. -->
+<resources>
+    <string name="crowd_title">وضع الزحام</string>
+    <string name="crowd_switch">فحص أكثر تكرارًا لمدة أربع ساعات</string>
+    <string name="crowd_desc">استخدمه حيث يكثر الناس والإشارات: سوق أو مباراة أو مهرجان. أثناء فتح التطبيق، يُفحص الواي فاي والبلوتوث بأكبر قدر يسمح به أندرويد. صِل لوحة الواي فاي بجهاز Flipper لإضافة أعداد الحشود.</string>
+    <string name="crowd_off">وضع الزحام متوقف</string>
+    <string name="crowd_on">وضع الزحام · %1$s · واي فاي %2$d · بلوتوث %3$d</string>
+    <string name="crowd_left_hm">%1$d س %2$d د</string>
+    <string name="crowd_left_m">%1$d د</string>
+</resources>

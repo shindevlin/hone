@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crowd mode only (header strip and Settings). The rest of the app is not translated into this language yet. -->
+<resources>
+    <string name="crowd_title">Trubel-Modus</string>
+    <string name="crowd_switch">4 Stunden lang öfter scannen</string>
+    <string name="crowd_desc">Für Orte mit vielen Menschen und Signalen: ein Markt, ein Spiel, ein Festival. Solange die App offen ist, werden WLAN und Bluetooth so oft gescannt, wie Android es erlaubt. Steck die WLAN-Platine an deinen Flipper, um Personenzählungen hinzuzufügen.</string>
+    <string name="crowd_off">Trubel-Modus aus</string>
+    <string name="crowd_on">Trubel-Modus · %1$s · %2$d WLAN · %3$d BT</string>
+    <string name="crowd_left_hm">%1$d Std. %2$d Min.</string>
+    <string name="crowd_left_m">%1$d Min.</string>
+</resources>

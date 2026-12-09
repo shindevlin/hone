@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crowd mode only (header strip and Settings). The rest of the app is not translated into this language yet. -->
+<resources>
+    <string name="crowd_title">人群模式</string>
+    <string name="crowd_switch">4 小时内更频繁地扫描</string>
+    <string name="crowd_desc">在人多、信号多的地方使用：集市、比赛、音乐节。App 打开时，会在 Android 允许的范围内尽可能频繁地扫描 Wi-Fi 和蓝牙。把 Wi-Fi 板接到你的 Flipper 上，即可加入人群计数。</string>
+    <string name="crowd_off">人群模式已关闭</string>
+    <string name="crowd_on">人群模式 · 剩余 %1$s · Wi-Fi %2$d · 蓝牙 %3$d</string>
+    <string name="crowd_left_hm">%1$d 小时 %2$d 分</string>
+    <string name="crowd_left_m">%1$d 分钟</string>
+</resources>
