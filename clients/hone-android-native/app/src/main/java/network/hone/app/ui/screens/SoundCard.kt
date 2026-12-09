@@ -42,6 +42,8 @@ fun SoundCard() {
         }
     }
 
+    // The switch can also change from Birderlands (MicSync) or another screen: follow the saved state.
+    LaunchedEffect(live.enabled) { enabled = SoundSensing.isEnabled(ctx) }
     LaunchedEffect(enabled) { if (enabled) { SoundSensing.start(ctx); NodeService.start(ctx) } }
 
     Column(
@@ -67,7 +69,17 @@ fun SoundCard() {
             })
         }
         if (enabled) {
+            // Opt-in, off by default: keep listening after leaving HONE (shown in the notification).
+            var bg by remember { mutableStateOf(SoundSensing.background(ctx)) }
             Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.bg_title), style = MaterialTheme.typography.bodyMedium)
+                    Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.bg_desc),
+                        style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                }
+                Switch(bg, { v -> bg = v; SoundSensing.setBackground(ctx, v) })
+            }
             live.lastLeq?.let {
                 Text(stringResource(R.string.hm_sound_noise, "%.1f".format(it)), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             }
@@ -89,7 +101,7 @@ fun SoundCard() {
             title = { Text(stringResource(R.string.hm_sound_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.hm_sound_notice, SoundSensing.CODE_URL), style = MaterialTheme.typography.bodySmall)
+                    Text(SoundSensing.notice(ctx), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { ticked = !ticked }) {
@@ -128,7 +140,8 @@ fun soundStatus(s: String): String {
         s == "paused: moving fast (vehicle)" -> stringResource(R.string.hm_snd_vehicle)
         s == "paused: microphone in use by another app" -> stringResource(R.string.hm_snd_other_app)
         s == "mic busy or blocked" -> stringResource(R.string.hm_snd_busy)
-        s.startsWith("microphone silenced by Android") -> stringResource(R.string.hm_snd_silenced)
+        s.startsWith("microphone silenced by Android") || s == "paused: microphone silenced" -> stringResource(R.string.hm_snd_silenced)
+        s == "paused: HONE is not on screen" -> stringResource(R.string.hm_snd_off_screen)
         s.startsWith("paused: battery low") -> stringResource(R.string.hm_snd_battery, num)
         s.startsWith("quiet: next check in") -> stringResource(R.string.hm_snd_quiet, num)
         s.startsWith("model missing") -> stringResource(R.string.hm_snd_model_missing)

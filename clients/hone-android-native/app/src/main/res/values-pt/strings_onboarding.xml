@@ -84,8 +84,6 @@
     <string name="set_digest">Resumo matinal dos pássaros da noite</string>
     <string name="set_advanced">Avançado</string>
     <string name="nt_alerts_channel">Alertas de escuta</string>
-    <string name="nt_mic_paused">Escuta pausada — toque para retomar</string>
-    <string name="nt_mic_paused_body">O Android desligou o microfone do HONE em segundo plano. Toque para abrir o HONE e continuar ouvindo os pássaros.</string>
     <string name="nt_battery_title">Bateria fraca</string>
     <string name="nt_battery_low">A bateria está em %1$d%%. A escuta de pássaros fica pausada até você conectar o celular na tomada.</string>
     <string name="nt_battery_weak">A bateria está em %1$d%% mesmo carregando. Tente um carregador mais forte para o HONE continuar ouvindo.</string>

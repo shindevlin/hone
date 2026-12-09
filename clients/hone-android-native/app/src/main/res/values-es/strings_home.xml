@@ -286,19 +286,9 @@
     <string name="hm_snd_other_app">en pausa: otra app está usando el micrófono</string>
     <string name="hm_snd_busy">micrófono ocupado o bloqueado</string>
     <string name="hm_snd_silenced">Android silenció el micrófono: abre HONE para reanudar</string>
+    <string name="hm_snd_off_screen">en pausa: HONE no está en pantalla</string>
     <string name="hm_snd_battery">en pausa: batería baja (%1$s%%)</string>
     <string name="hm_snd_quiet">silencio: próxima revisión en %1$s min</string>
     <string name="hm_snd_model_missing">falta el modelo de aves</string>
     <string name="hm_snd_error">error: %1$s</string>
-    <!-- First run: sound sensing notice -->
-    <string name="hm_sound_notice">Revisa las leyes de tu zona antes de activar la Detección de sonido.
-
-La Detección de sonido (revisión de aves y ruido ambiental) usa tu micrófono y escucha con regularidad en segundo plano.
-
-La creamos para descartar el habla humana: las voces se detectan y se eliminan en tu teléfono, y no se guarda ni se envía audio. Solo los niveles de ruido y las especies salen del dispositivo.
-
-Puedes comprobarlo tú mismo. El código es de código abierto:
-%1$s
-
-Algunos lugares restringen las grabaciones, incluso cuando no se guarda ninguna voz. Eres responsable de revisar la ley del lugar donde usas HONE.</string>
 </resources>

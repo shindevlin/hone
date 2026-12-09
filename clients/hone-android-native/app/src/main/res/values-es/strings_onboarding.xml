@@ -83,8 +83,6 @@
     <string name="set_digest">Resumen matutino de las aves de anoche</string>
     <string name="set_advanced">Avanzado</string>
     <string name="nt_alerts_channel">Alertas de escucha</string>
-    <string name="nt_mic_paused">Escucha en pausa: toca para reanudar</string>
-    <string name="nt_mic_paused_body">Android desactivó el micrófono de HONE en segundo plano. Toca para abrir HONE y seguir escuchando aves.</string>
     <string name="nt_battery_title">Batería baja</string>
     <string name="nt_battery_low">La batería está al %1$d%%. La escucha de aves está en pausa hasta que conectes el teléfono al cargador.</string>
     <string name="nt_battery_weak">La batería está al %1$d%% aunque se está cargando. Prueba un cargador más potente para que HONE siga escuchando.</string>

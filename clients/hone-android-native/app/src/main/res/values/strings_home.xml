@@ -286,19 +286,9 @@
     <string name="hm_snd_other_app">paused: microphone in use by another app</string>
     <string name="hm_snd_busy">mic busy or blocked</string>
     <string name="hm_snd_silenced">microphone silenced by Android: open HONE to resume</string>
+    <string name="hm_snd_off_screen">paused: HONE is not on screen</string>
     <string name="hm_snd_battery">paused: battery low (%1$s%%)</string>
     <string name="hm_snd_quiet">quiet: next check in %1$s min</string>
     <string name="hm_snd_model_missing">bird model missing</string>
     <string name="hm_snd_error">error: %1$s</string>
-    <!-- First run: sound sensing notice (was SoundSensing.NOTICE) -->
-    <string name="hm_sound_notice">Check your local laws before turning on Sound sensing.
-
-Sound sensing (bird check and ambient noise) uses your microphone and listens regularly in the background.
-
-We built it to discard human speech: voices are detected and dropped on your phone, and no audio is stored or sent. Only noise levels and species leave the device.
-
-You can verify this yourself. The code is open source:
-%1$s
-
-Some places restrict recording, even when no voice is kept. You are responsible for checking the law where you use HONE.</string>
 </resources>

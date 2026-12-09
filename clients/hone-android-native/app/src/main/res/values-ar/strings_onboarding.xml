@@ -83,8 +83,6 @@
     <string name="set_digest">ملخص صباحي لطيور الليلة الماضية</string>
     <string name="set_advanced">متقدم</string>
     <string name="nt_alerts_channel">تنبيهات الاستماع</string>
-    <string name="nt_mic_paused">الاستماع متوقف مؤقتًا — اضغط للاستئناف</string>
-    <string name="nt_mic_paused_body">أوقف Android ميكروفون HONE في الخلفية. اضغط لفتح HONE ومواصلة الاستماع إلى الطيور.</string>
     <string name="nt_battery_title">البطارية منخفضة</string>
     <string name="nt_battery_low">البطارية عند %1$d%%. الاستماع إلى الطيور متوقف مؤقتًا حتى توصل هاتفك بالشاحن.</string>
     <string name="nt_battery_weak">البطارية عند %1$d%% رغم أنها تُشحن. جرّب شاحنًا أقوى ليواصل HONE الاستماع.</string>

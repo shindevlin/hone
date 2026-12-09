@@ -120,6 +120,7 @@ fun SensorsScreen() {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "coverage") { CoverageCard(coverage, onFindMy = { showFindMy = true }) }
             item(key = "sound") { SoundCard() }
+            item(key = "switches") { SensorSwitchesCard() }
             item(key = "nearby-title") {
                 Text(stringResource(R.string.hm_sen_nearby_title), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)

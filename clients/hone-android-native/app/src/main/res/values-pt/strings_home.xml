@@ -286,19 +286,9 @@
     <string name="hm_snd_other_app">pausada: microfone em uso por outro app</string>
     <string name="hm_snd_busy">microfone ocupado ou bloqueado</string>
     <string name="hm_snd_silenced">microfone silenciado pelo Android: abra o HONE para continuar</string>
+    <string name="hm_snd_off_screen">pausado: o HONE não está na tela</string>
     <string name="hm_snd_battery">pausada: bateria fraca (%1$s%%)</string>
     <string name="hm_snd_quiet">silêncio: próxima verificação em %1$s min</string>
     <string name="hm_snd_model_missing">modelo de pássaros ausente</string>
     <string name="hm_snd_error">erro: %1$s</string>
-    <!-- First run: sound sensing notice -->
-    <string name="hm_sound_notice">Verifique as leis locais antes de ativar a Detecção de som.
-
-A Detecção de som (verificação de pássaros e ruído ambiente) usa seu microfone e ouve regularmente em segundo plano.
-
-Ela foi feita para descartar a fala humana: as vozes são detectadas e descartadas no seu celular, e nenhum áudio é guardado ou enviado. Só os níveis de ruído e as espécies saem do dispositivo.
-
-Você mesmo pode verificar. O código é aberto:
-%1$s
-
-Alguns lugares restringem gravações, mesmo quando nenhuma voz é guardada. Você é responsável por verificar a lei onde usa o HONE.</string>
 </resources>

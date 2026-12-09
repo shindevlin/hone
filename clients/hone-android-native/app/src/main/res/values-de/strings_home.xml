@@ -286,19 +286,9 @@
     <string name="hm_snd_other_app">pausiert: Mikrofon wird von einer anderen App genutzt</string>
     <string name="hm_snd_busy">Mikrofon belegt oder blockiert</string>
     <string name="hm_snd_silenced">Mikrofon von Android stummgeschaltet: öffne HONE, um fortzufahren</string>
+    <string name="hm_snd_off_screen">pausiert: HONE ist nicht im Vordergrund</string>
     <string name="hm_snd_battery">pausiert: Akku schwach (%1$s%%)</string>
     <string name="hm_snd_quiet">ruhig: nächste Prüfung in %1$s Min.</string>
     <string name="hm_snd_model_missing">Vogelmodell fehlt</string>
     <string name="hm_snd_error">Fehler: %1$s</string>
-    <!-- First run: sound sensing notice -->
-    <string name="hm_sound_notice">Prüf die Gesetze an deinem Ort, bevor du die Tonerfassung einschaltest.
-
-Die Tonerfassung (Vogelprüfung und Umgebungslärm) nutzt dein Mikrofon und hört regelmäßig im Hintergrund zu.
-
-Wir haben sie so gebaut, dass sie menschliche Sprache verwirft: Stimmen werden auf deinem Handy erkannt und gelöscht, und es wird kein Audio gespeichert oder gesendet. Nur Lärmpegel und Arten verlassen das Gerät.
-
-Du kannst das selbst überprüfen. Der Code ist Open Source:
-%1$s
-
-Manche Orte schränken Aufnahmen ein, auch wenn keine Stimme gespeichert wird. Du bist dafür verantwortlich, die Gesetze dort zu prüfen, wo du HONE nutzt.</string>
 </resources>

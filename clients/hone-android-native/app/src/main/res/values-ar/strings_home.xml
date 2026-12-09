@@ -330,19 +330,9 @@
     <string name="hm_snd_other_app">متوقف مؤقتًا: الميكروفون يستخدمه تطبيق آخر</string>
     <string name="hm_snd_busy">الميكروفون مشغول أو محظور</string>
     <string name="hm_snd_silenced">أوقف Android الميكروفون: افتح HONE للاستئناف</string>
+    <string name="hm_snd_off_screen">متوقف مؤقتًا: HONE ليس على الشاشة</string>
     <string name="hm_snd_battery">متوقف مؤقتًا: البطارية منخفضة (%1$s%%)</string>
     <string name="hm_snd_quiet">هادئ: الفحص التالي بعد %1$s د</string>
     <string name="hm_snd_model_missing">نموذج الطيور غير موجود</string>
     <string name="hm_snd_error">خطأ: %1$s</string>
-    <!-- First run: sound sensing notice -->
-    <string name="hm_sound_notice">اطّلع على القوانين المحلية قبل تشغيل استشعار الصوت.
-
-يستخدم استشعار الصوت (فحص الطيور والضوضاء المحيطة) الميكروفون ويستمع بانتظام في الخلفية.
-
-صمّمناه ليتخلص من الكلام البشري: تُكتشف الأصوات البشرية وتُحذف على هاتفك، ولا يُحفظ أي صوت ولا يُرسل. لا يغادر الجهاز إلا مستويات الضوضاء وأنواع الطيور.
-
-يمكنك التحقق من ذلك بنفسك. الشيفرة مفتوحة المصدر:
-%1$s
-
-تقيّد بعض الأماكن التسجيل، حتى عندما لا يُحفظ أي صوت بشري. أنت مسؤول عن التحقق من القانون حيث تستخدم HONE.</string>
 </resources>

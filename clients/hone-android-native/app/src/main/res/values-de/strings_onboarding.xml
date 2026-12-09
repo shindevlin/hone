@@ -83,8 +83,6 @@
     <string name="set_digest">Morgens eine Übersicht der Vögel der letzten Nacht</string>
     <string name="set_advanced">Erweitert</string>
     <string name="nt_alerts_channel">Hinweise zum Zuhören</string>
-    <string name="nt_mic_paused">Zuhören pausiert – tippen zum Fortsetzen</string>
-    <string name="nt_mic_paused_body">Android hat das Mikrofon von HONE im Hintergrund ausgeschaltet. Tippe, um HONE zu öffnen und weiter nach Vögeln zu lauschen.</string>
     <string name="nt_battery_title">Akku schwach</string>
     <string name="nt_battery_low">Akku bei %1$d%%. Das Lauschen nach Vögeln ist pausiert, bis du dein Handy einsteckst.</string>
     <string name="nt_battery_weak">Akku bei %1$d%%, obwohl er lädt. Versuch ein stärkeres Ladegerät, damit HONE weiter zuhören kann.</string>

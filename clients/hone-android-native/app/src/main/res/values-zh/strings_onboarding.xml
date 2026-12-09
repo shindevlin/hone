@@ -83,8 +83,6 @@
     <string name="set_digest">每天早上汇总昨晚的鸟</string>
     <string name="set_advanced">高级</string>
     <string name="nt_alerts_channel">聆听提醒</string>
-    <string name="nt_mic_paused">聆听已暂停，点按即可恢复</string>
-    <string name="nt_mic_paused_body">Android 在后台关闭了 HONE 的麦克风。点按打开 HONE，继续聆听鸟鸣。</string>
     <string name="nt_battery_title">电量低</string>
     <string name="nt_battery_low">电量仅剩 %1$d%%。在你给手机充电之前，鸟鸣聆听会暂停。</string>
     <string name="nt_battery_weak">正在充电，但电量仍只有 %1$d%%。请换一个功率更大的充电器，让 HONE 继续聆听。</string>

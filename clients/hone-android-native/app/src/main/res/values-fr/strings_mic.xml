@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microphone, per-sensor switches and Turn app off. Machine-translated; corrections welcome. -->
+<resources>
+    <string name="nt_turn_app_off">Éteindre l\'app</string>
+    <string name="nt_listening_bg">HONE écoute en arrière-plan</string>
+    <string name="bg_title">Écouter en arrière-plan</string>
+    <string name="bg_desc">Désactivé : le micro n\'est utilisé que lorsque HONE est à l\'écran. Activé : il continue d\'écouter après que vous quittez HONE, la notification l\'indique et Éteindre l\'app l\'arrête.</string>
+    <string name="sensors_title">Capteurs</string>
+    <string name="sensors_each_note">Le micro et chacun des autres capteurs ont leur propre interrupteur.</string>
+    <string name="sw_title">Chaque capteur</string>
+    <string name="sw_note">Éteignez-en un et les autres continuent de fonctionner.</string>
+    <string name="sw_location">Position</string>
+    <string name="sw_location_d">positions GPS et réseau qui situent vos relevés</string>
+    <string name="sw_wifi">Wi-Fi</string>
+    <string name="sw_wifi_d">réseaux à proximité, brouillés sur le téléphone</string>
+    <string name="sw_bluetooth">Bluetooth</string>
+    <string name="sw_bluetooth_d">appareils à proximité, appareils HONE et l\'identifiant tournant de ce téléphone</string>
+    <string name="sw_cell">Réseau mobile</string>
+    <string name="sw_cell_d">antennes et signal</string>
+    <string name="sw_climate">Climat</string>
+    <string name="sw_climate_d">pression, humidité, température de l\'air et lumière</string>
+    <string name="sw_motion">Mouvement</string>
+    <string name="sw_motion_d">secousses, immobilité et boussole</string>
+    <string name="sound_notice">Vérifiez les lois locales avant d\'activer la détection sonore.\n\nLa détection sonore (oiseaux et bruit ambiant) utilise votre micro seulement lorsque HONE est à l\'écran, sauf si vous activez Écouter en arrière-plan. Quittez HONE, verrouillez le téléphone ou touchez Éteindre l\'app et le micro est libéré aussitôt.\n\nNous l\'avons conçue pour écarter la parole humaine : les voix sont détectées et supprimées sur votre téléphone, et aucun son n\'est stocké ni envoyé. Seuls les niveaux de bruit et les espèces quittent l\'appareil.\n\nVous pouvez le vérifier vous-même. Le code est ouvert :\n%1$s\n\nCertains lieux restreignent l\'enregistrement, même quand aucune voix n\'est conservée. Il vous revient de vérifier la loi là où vous utilisez HONE.</string>
+    <string name="sensors_still_on">Vos capteurs sont toujours allumés</string>
+    <string name="sensors_still_on_body">Pour les éteindre, touchez Éteindre l\'app, ou éteignez-les un par un dans HONE, sous Réglages, Capteurs. Tant qu\'ils sont éteints, vous n\'envoyez ni ne relayez de données de capteurs.</string>
+</resources>

@@ -275,19 +275,9 @@
     <string name="hm_snd_other_app">已暂停：麦克风正被其他应用使用</string>
     <string name="hm_snd_busy">麦克风被占用或被阻止</string>
     <string name="hm_snd_silenced">麦克风已被 Android 静音：打开 HONE 即可恢复</string>
+    <string name="hm_snd_off_screen">已暂停：HONE 不在屏幕上</string>
     <string name="hm_snd_battery">已暂停：电量低（%1$s%%）</string>
     <string name="hm_snd_quiet">安静：%1$s 分钟后再次检测</string>
     <string name="hm_snd_model_missing">缺少鸟类模型</string>
     <string name="hm_snd_error">错误：%1$s</string>
-    <!-- First run: sound sensing notice -->
-    <string name="hm_sound_notice">开启声音感知前，请先了解当地法律。
-
-声音感知（鸟类检测和环境噪声）会使用你的麦克风，并在后台定期聆听。
-
-我们的设计会丢弃人的说话声：人声在你的手机上被识别并删除，不会保存或发送任何音频。离开设备的只有噪声水平和鸟种。
-
-你可以亲自核实。代码是开源的：
-%1$s
-
-有些地方即使不保留人声也会限制录音。你有责任了解你使用 HONE 所在地的法律。</string>
 </resources>

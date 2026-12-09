@@ -83,8 +83,6 @@
     <string name="set_digest">Résumé matinal des oiseaux de la nuit</string>
     <string name="set_advanced">Avancé</string>
     <string name="nt_alerts_channel">Alertes d\'écoute</string>
-    <string name="nt_mic_paused">Écoute en pause — touchez pour reprendre</string>
-    <string name="nt_mic_paused_body">Android a coupé le micro de HONE en arrière-plan. Touchez pour ouvrir HONE et continuer à écouter les oiseaux.</string>
     <string name="nt_battery_title">Batterie faible</string>
     <string name="nt_battery_low">Batterie à %1$d %%. L\'écoute des oiseaux est en pause jusqu\'à ce que vous branchiez votre téléphone.</string>
     <string name="nt_battery_weak">Batterie à %1$d %% alors qu\'elle est en charge. Essayez un chargeur plus puissant pour que HONE puisse continuer à écouter.</string>
