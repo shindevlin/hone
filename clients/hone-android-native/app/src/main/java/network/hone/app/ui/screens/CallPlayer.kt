@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +28,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.birds.BirdCalls
 import network.hone.app.birds.CallResult
 import network.hone.app.sound.SoundSensing
@@ -66,7 +68,7 @@ fun CallPlayer(latin: String) {
                     if (state == Player.STATE_ENDED) { playWhenReady = false; SoundSensing.resumeAfterPlayback() }
                 }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    err = "could not play this recording"; playWhenReady = false; SoundSensing.resumeAfterPlayback()
+                    err = ctx.getString(R.string.brd_call_play_error); playWhenReady = false; SoundSensing.resumeAfterPlayback()
                 }
             })
         }
@@ -82,12 +84,14 @@ fun CallPlayer(latin: String) {
     }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text("Its call", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.brd_call_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         when (val r = result) {
-            null -> Text("loading reference calls…", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-            is CallResult.Unavailable -> Text(r.reason, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+            null -> Text(stringResource(R.string.brd_call_loading), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+            is CallResult.Unavailable -> Text(stringResource(r.reason, r.code), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             is CallResult.Ok -> {
                 val cur = recs[idx.coerceIn(0, recs.lastIndex)]
+                val playLabel = stringResource(if (playing) R.string.brd_call_pause else R.string.brd_call_play)
+                val nextLabel = stringResource(R.string.brd_call_next)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilledIconButton(onClick = {
                         if (player.isPlaying) { player.playWhenReady = false; SoundSensing.resumeAfterPlayback() }
@@ -97,7 +101,7 @@ fun CallPlayer(latin: String) {
                             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                             player.playWhenReady = true
                         }
-                    }, modifier = Modifier.semantics { contentDescription = if (playing) "Pause call" else "Play call" }) {
+                    }, modifier = Modifier.semantics { contentDescription = playLabel }) {
                         if (buffering && player.playWhenReady) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         else Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
                     }
@@ -109,22 +113,22 @@ fun CallPlayer(latin: String) {
                         val wasPlaying = player.playWhenReady
                         idx = (idx + 1) % recs.size; prepare(idx)
                         if (wasPlaying) { SoundSensing.pauseForPlayback(); player.playWhenReady = true }
-                    }, modifier = Modifier.semantics { contentDescription = "Next recording" }) { Icon(Icons.Filled.SkipNext, null) }
+                    }, modifier = Modifier.semantics { contentDescription = nextLabel }) { Icon(Icons.Filled.SkipNext, null) }
                 }
-                Text("${idx + 1} of ${recs.size}" + (if (cur.type.isNotEmpty()) " · ${cur.type}" else "") +
-                    (if (cur.quality.isNotEmpty()) " · quality ${cur.quality}" else ""),
+                Text(listOfNotNull(stringResource(R.string.brd_call_index, idx + 1, recs.size), cur.type.ifEmpty { null },
+                    if (cur.quality.isNotEmpty()) stringResource(R.string.brd_call_quality, cur.quality) else null).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                Text("${cur.credit} · unmodified", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                Text(stringResource(R.string.brd_call_credit, cur.recordist, cur.xcId, cur.license), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                 Row {
-                    Text("License", style = MaterialTheme.typography.labelSmall, textDecoration = TextDecoration.Underline,
+                    Text(stringResource(R.string.brd_call_license), style = MaterialTheme.typography.labelSmall, textDecoration = TextDecoration.Underline,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { open(ctx, cur.licenseUrl) }.padding(end = 12.dp, top = 2.dp, bottom = 2.dp))
-                    Text("Recording page (xeno-canto)", style = MaterialTheme.typography.labelSmall, textDecoration = TextDecoration.Underline,
+                    Text(stringResource(R.string.brd_call_page), style = MaterialTheme.typography.labelSmall, textDecoration = TextDecoration.Underline,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { open(ctx, cur.pageUrl) }.padding(vertical = 2.dp))
                 }
                 err?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
-                if (sensing.enabled) Text("Sound sensing pauses while a call plays.",
+                if (sensing.enabled) Text(stringResource(R.string.brd_call_pauses),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             }
         }

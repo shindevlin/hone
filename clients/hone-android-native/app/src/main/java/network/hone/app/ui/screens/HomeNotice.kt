@@ -5,11 +5,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.birds.Places
 import network.hone.app.home.HomeState
 import network.hone.app.ui.theme.*
@@ -36,22 +39,27 @@ fun HomeNotice(onChange: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
         containerColor = HoneSurface,
-        title = { Text("Home", fontWeight = FontWeight.Bold, color = HoneText) },
+        title = { Text(stringResource(R.string.hm_home_title), fontWeight = FontWeight.Bold, color = HoneText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("We think this is home. It's kept private and never shared.", color = HoneText)
-                val where = listOfNotNull(place?.let { "Near $it" }, if (nights > 0) "based on $nights nights here" else null)
-                    .joinToString(", ").replaceFirstChar { it.uppercase() }
-                if (where.isNotEmpty()) Text("$where.", color = HoneTextDim)
-                Text("Near home, what this phone shares only shows a rough area of about 5 km², never the house.",
+                Text(stringResource(R.string.hm_home_think), color = HoneText)
+                val p = place
+                val where = when {
+                    p != null && nights > 0 -> pluralStringResource(R.plurals.hm_home_where_both, nights, nights, p)
+                    p != null -> stringResource(R.string.hm_home_where_place, p)
+                    nights > 0 -> pluralStringResource(R.plurals.hm_home_where_nights, nights, nights)
+                    else -> ""
+                }
+                if (where.isNotEmpty()) Text(where, color = HoneTextDim)
+                Text(stringResource(R.string.hm_home_rough),
                     style = MaterialTheme.typography.bodySmall, color = HoneTextFaint)
             }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton({ HomeState.decline(ctx); show = false }) { Text("Not home", color = HoneTextDim) }
-                TextButton({ HomeState.noticeSeen(ctx); show = false; onChange() }) { Text("Change", color = HoneOrange) }
-                TextButton({ HomeState.noticeSeen(ctx); show = false }, Modifier) { Text("OK", fontWeight = FontWeight.Bold, color = HoneOrange) }
+                TextButton({ HomeState.decline(ctx); show = false }) { Text(stringResource(R.string.hm_set_not_home), color = HoneTextDim) }
+                TextButton({ HomeState.noticeSeen(ctx); show = false; onChange() }) { Text(stringResource(R.string.hm_home_change), color = HoneOrange) }
+                TextButton({ HomeState.noticeSeen(ctx); show = false }, Modifier) { Text(stringResource(R.string.hm_ok), fontWeight = FontWeight.Bold, color = HoneOrange) }
             }
         },
     )

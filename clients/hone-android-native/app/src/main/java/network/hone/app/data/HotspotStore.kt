@@ -88,7 +88,7 @@ object HotspotStore {
 
     /** Sends the saved hotspot to one Flipper now. */
     suspend fun send(ctx: Context, devicePubHex: String): FlipperWifi.Outcome {
-        val h = get(ctx) ?: return FlipperWifi.Outcome.Failed("no hotspot saved yet")
+        val h = get(ctx) ?: return FlipperWifi.Outcome.Failed(ctx.getString(network.hone.app.R.string.dev_wf_no_hotspot))
         val out = FlipperWifi.call(ctx, devicePubHex, FlipperWifi.OP_ADD, h.ssid, h.pass, FlipperWifi.NF_HOTSPOT)
         if (out is FlipperWifi.Outcome.Done && out.reply.result == FlipperWifi.Result.OK) {
             val p = prefs(ctx)

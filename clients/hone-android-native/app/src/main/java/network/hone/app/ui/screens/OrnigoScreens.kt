@@ -43,12 +43,13 @@ fun DisclaimerCard(modifier: Modifier = Modifier) {
 }
 
 /** Confidence for people: a word, never a percent. */
-fun confidenceWord(pct: Double, unlikelyHere: Boolean = false): String = when {
-    unlikelyHere -> "unlikely here"
-    pct >= 85 -> "very likely"
-    pct >= 70 -> "likely"
-    else -> "possibly"
-}
+@Composable
+fun confidenceWord(pct: Double, unlikelyHere: Boolean = false): String = androidx.compose.ui.res.stringResource(when {
+    unlikelyHere -> network.hone.app.R.string.orn_unlikely_here
+    pct >= 85 -> network.hone.app.R.string.orn_very_likely
+    pct >= 70 -> network.hone.app.R.string.orn_likely
+    else -> network.hone.app.R.string.orn_possibly
+})
 
 // ── Map (Ornigo home) ────────────────────────────────────────────────────────
 
@@ -229,7 +230,7 @@ fun TodayScreen(onSettings: () -> Unit, onSave: () -> Unit = {}, onHone: () -> U
             TextButton(onSettings) { Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_settings), color = OrnInkDim) }
         }
         SaveYourBirdsCard(onSave)
-        FlipperDevicesCard(onOpen = onFlipper, showEmpty = false, title = "Your devices")
+        FlipperDevicesCard(onOpen = onFlipper, showEmpty = false, title = androidx.compose.ui.res.stringResource(network.hone.app.R.string.brd_your_devices))
         val s = st ?: run { Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_counting), color = OrnInkFaint); return@Column }
         // Streak
         Column(Modifier.fillMaxWidth().background(OrnCanopy, RoundedCornerShape(22.dp)).padding(16.dp),

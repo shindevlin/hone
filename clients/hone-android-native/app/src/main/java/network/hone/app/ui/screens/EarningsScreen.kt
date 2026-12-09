@@ -8,12 +8,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.HoneChain
 import network.hone.app.data.Plain
 import network.hone.app.ui.theme.*
@@ -43,8 +46,8 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HoneTitle("Earnings", Modifier.weight(1f))
-                onBack?.let { TextButton(it) { Text("Back", color = HoneOrange) } }
+                HoneTitle(stringResource(R.string.hm_tab_earnings), Modifier.weight(1f))
+                onBack?.let { TextButton(it) { Text(stringResource(R.string.fw_back), color = HoneOrange) } }
             }
         }
         item {
@@ -52,28 +55,28 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
                 val x = u
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text("PAID · PROVEN USEFUL", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HoneGreen)
+                        Text(stringResource(R.string.hm_earn_paid_head), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HoneGreen)
                         Mono(x?.let { "%,d".format(it.proven) } ?: "—", size = 26)
-                        Dim(x?.let { "finds · %,d points".format(it.provenPoints) } ?: "")
+                        Dim(x?.let { pluralStringResource(R.plurals.hm_earn_finds_points, it.provenPoints.toInt(), "%,d".format(it.provenPoints)) } ?: "")
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("WAITING TO BE CHECKED", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HoneAmber)
+                        Text(stringResource(R.string.hm_earn_wait_head), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HoneAmber)
                         Mono(x?.let { "%,d".format(it.pending) } ?: "—", size = 26, color = HoneTextDim)
-                        Dim(x?.let { "finds" + if (it.queuedPoints > 0) " · %,d points queued".format(it.queuedPoints) else "" } ?: "")
+                        Dim(x?.let { if (it.queuedPoints > 0) pluralStringResource(R.plurals.hm_earn_finds_queued, it.queuedPoints.toInt(), "%,d".format(it.queuedPoints)) else stringResource(R.string.hm_earn_finds) } ?: "")
                     }
                 }
                 if (x != null) SplitBar(x.proven.toFloat(), x.pending.toFloat(),
-                    label = "${x.proven} finds paid, ${x.pending} waiting to be checked")
-                Dim("HONE pays for information that is new and checked by someone else's device. Finds wait up to about $hours h to be checked. Repeats earn nothing.")
-                if (x != null && x.void > 0) Dim("${x.void} finds were not confirmed in time and earn nothing.", color = HoneTextFaint)
+                    label = stringResource(R.string.hm_earn_split, x.proven, x.pending))
+                Dim(stringResource(R.string.hm_earn_explain, hours))
+                if (x != null && x.void > 0) Dim(pluralStringResource(R.plurals.hm_earn_void, x.void, x.void), color = HoneTextFaint)
             }
         }
         when {
-            owner.isEmpty() -> item { Dim("This phone has no HONE account, so there are no earnings to show.") }
-            failed -> item { Dim("Can't reach the network right now. Earnings will show when it answers.") }
-            u == null -> item { Dim("Asking the network…") }
-            claims.isEmpty() -> item { Dim("No finds yet. Your devices report every 15 minutes.") }
-            else -> item { Text("Latest finds", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText) }
+            owner.isEmpty() -> item { Dim(stringResource(R.string.hm_earn_no_account)) }
+            failed -> item { Dim(stringResource(R.string.hm_earn_offline)) }
+            u == null -> item { Dim(stringResource(R.string.hm_earn_asking)) }
+            claims.isEmpty() -> item { Dim(stringResource(R.string.hm_earn_no_finds)) }
+            else -> item { Text(stringResource(R.string.hm_earn_latest), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText) }
         }
         itemsIndexed(claims, key = { _, c -> "${c.cell}-${c.metric}-${c.window}" }) { i, c ->
             val (col, hollow) = when (c.status) { "proven" -> HoneGreen to false; "pending" -> HoneAmber to true; else -> HoneTextFaint to true }
@@ -82,13 +85,13 @@ fun EarningsScreen(onBack: (() -> Unit)? = null) {
                     Dot(col, 14.dp, hollow)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(Plain.metric(c.metric), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText)
-                        Dim(when (c.status) { "proven" -> "Paid"; "pending" -> "Waiting to be checked"; "void" -> "Not paid"; else -> c.status })
+                        Text(Plain.metric(ctx, c.metric), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText)
+                        Dim(when (c.status) { "proven" -> stringResource(R.string.hm_earn_paid); "pending" -> stringResource(R.string.hm_earn_waiting); "void" -> stringResource(R.string.hm_earn_not_paid); else -> c.status })
                     }
-                    Mono(if (c.status == "void") "0 pts" else "${c.points} pts", color = if (c.status == "proven") HoneGreen else HoneTextDim)
+                    Mono(if (c.status == "void") pluralStringResource(R.plurals.hm_earn_pts, 0, 0) else pluralStringResource(R.plurals.hm_earn_pts, c.points.toInt(), c.points), color = if (c.status == "proven") HoneGreen else HoneTextDim)
                 }
                 if (open == i) {
-                    Dim(Plain.reason(c.status, hours))
+                    Dim(Plain.reason(ctx, c.status, hours))
                     Tech("${c.metric} · cell ${c.cell} · window ${c.window} · claimed ${c.claimedEpoch}" + (c.settledEpoch?.let { " · settled $it" } ?: ""))
                 }
             }

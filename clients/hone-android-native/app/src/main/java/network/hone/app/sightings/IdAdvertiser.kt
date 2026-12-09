@@ -1,5 +1,6 @@
 package network.hone.app.sightings
 
+import network.hone.app.R
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
@@ -57,19 +58,19 @@ object IdAdvertiser {
     fun ensure(ctx: Context, key: IdKeys.WindowKey) {
         val now = SystemClock.elapsedRealtime()
         if (key.window == currentWindow && (advertising || now - startingAt < 10_000)) return
-        if (!hasPermission(ctx)) { lastError = "no BLUETOOTH_ADVERTISE permission"; return }
+        if (!hasPermission(ctx)) { lastError = ctx.getString(R.string.sig_adv_no_permission); return }
         val ad = ctx.getSystemService(BluetoothManager::class.java)?.adapter
         val adv = ad?.bluetoothLeAdvertiser
-        if (adv == null) { lastError = "no BLE advertiser (Bluetooth off?)"; advertising = false; return }
+        if (adv == null) { lastError = ctx.getString(R.string.sig_adv_no_advertiser); advertising = false; return }
         stopAll(adv)
         currentWindow = key.window; startingAt = now
         val ext = ad.isLeExtendedAdvertisingSupported && ad.leMaximumAdvertisingDataLength >= 43
         mode = if (ext) "extended" else "legacy x2"
-        frames(key, ext).forEach { start(adv, it, key.window, ext) }
+        frames(key, ext).forEach { start(ctx.applicationContext, adv, it, key.window, ext) }
     }
 
     @SuppressLint("MissingPermission")
-    private fun start(adv: BluetoothLeAdvertiser, frame: ByteArray, window: Long, ext: Boolean) {
+    private fun start(ctx: Context, adv: BluetoothLeAdvertiser, frame: ByteArray, window: Long, ext: Boolean) {
         val p = AdvertisingSetParameters.Builder()
             .setLegacyMode(!ext).setConnectable(false).setScannable(false)
             .setInterval(AdvertisingSetParameters.INTERVAL_HIGH)          // ~1 s
@@ -86,14 +87,14 @@ object IdAdvertiser {
                         Log.i(TAG, "id advert started w=$window mode=$mode frag=${"%02x".format(frame[4])} tx=$txPower")
                     } else {
                         Log.w(TAG, "id advert start failed status=$status mode=$mode")
-                        sets.remove(this); startingAt = 0L; lastError = "advertise failed ($status)"
+                        sets.remove(this); startingAt = 0L; lastError = ctx.getString(R.string.sig_adv_failed, status)
                     }
                 }
             }
         }
         sets.add(cb)
         runCatching { adv.startAdvertisingSet(p.build(), data, null, null, null, cb) }
-            .onFailure { lastError = it.message ?: "advertise error"; Log.e(TAG, "startAdvertisingSet", it) }
+            .onFailure { lastError = it.message ?: ctx.getString(R.string.sig_adv_error); Log.e(TAG, "startAdvertisingSet", it) }
     }
 
     @SuppressLint("MissingPermission")

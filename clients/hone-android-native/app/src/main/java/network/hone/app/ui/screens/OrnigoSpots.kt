@@ -1,5 +1,6 @@
 package network.hone.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -53,7 +54,7 @@ fun SpotsScreen(onBack: () -> Unit) {
     }
     OrnPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("←", color = OrnInkDim, style = MaterialTheme.typography.titleLarge) }
+            TextButton(onBack) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_back), tint = OrnInkDim) }
             Text(stringResource(R.string.orn_spots), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             Text(stringResource(R.string.orn_energy, energy), style = MaterialTheme.typography.labelLarge, color = OrnChorus, fontFamily = HoneMono)
         }
@@ -97,7 +98,7 @@ private fun SpotDetail(s: Spots.Spot, energy: Int, onChallenge: () -> Unit, onBa
     }
     OrnPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("←", color = OrnInkDim, style = MaterialTheme.typography.titleLarge) }
+            TextButton(onBack) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_back), tint = OrnInkDim) }
             Spacer(Modifier.weight(1f))
         }
         Text(stringResource(R.string.orn_spot_kicker), style = MaterialTheme.typography.labelMedium, color = OrnGold)
@@ -163,7 +164,7 @@ fun EnergySpends(energy: Int, onChanged: () -> Unit) {
         }
         msg?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = OrnInkFaint) }
         nearby?.forEach { a ->
-            Text("• " + (Birds.english(ctx, a.latin) ?: a.latin) + " · " + a.status, style = MaterialTheme.typography.bodyMedium)
+            Text("• " + (Birds.english(ctx, a.latin) ?: a.latin) + " · " + statusWord(a.status), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

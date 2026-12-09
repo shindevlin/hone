@@ -12,11 +12,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import network.hone.app.R
 
 /**
  * Renders `content` as a QR code on a Compose Canvas (via ZXing's bit matrix).
@@ -35,6 +37,7 @@ fun QrCode(
             QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 96, 96)
         }.getOrNull()
     }
+    val desc = stringResource(R.string.hm_qr_desc, content)
 
     Canvas(
         modifier
@@ -42,7 +45,7 @@ fun QrCode(
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White)
             .padding(12.dp)
-            .semantics { contentDescription = "QR code for $content" }
+            .semantics { contentDescription = desc }
     ) {
         val m = matrix ?: return@Canvas
         val cells = m.width

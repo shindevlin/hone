@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.ActiveKeyVault
 import network.hone.app.data.VaultPrompt
 import network.hone.app.data.WalletChain
@@ -63,18 +65,18 @@ fun AccountKeysScreen(onBack: () -> Unit, onAddAgent: () -> Unit, onAgentWallet:
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Account keys", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            TextButton(onBack) { Text("Back", color = HoneOrange) }
+            Text(stringResource(R.string.acc_keys_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            TextButton(onBack) { Text(stringResource(R.string.fw_back), color = HoneOrange) }
         }
-        if (acct.isEmpty()) { Text("This phone is not set up with an account yet.", color = HoneTextDim); return@Column }
+        if (acct.isEmpty()) { Text(stringResource(R.string.acc_no_account_setup), color = HoneTextDim); return@Column }
         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { ActiveKeyCard(acct) } }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Agent key", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.acc_agent_key), fontWeight = FontWeight.SemiBold)
                 Text(AgentKeyText.scope(acct), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onAddAgent) { Text("Add agent key") }
-                    OutlinedButton(onAgentWallet) { Text("Agent wallet") }
+                    OutlinedButton(onAddAgent) { Text(stringResource(R.string.acc_add_agent_key)) }
+                    OutlinedButton(onAgentWallet) { Text(stringResource(R.string.acc_agent_wallet)) }
                 }
             }
         }
@@ -82,8 +84,9 @@ fun AccountKeysScreen(onBack: () -> Unit, onAddAgent: () -> Unit, onAgentWallet:
 }
 
 internal object AgentKeyText {
-    /** Josh's wording, with the account filled in. */
-    fun scope(acct: String) = network.hone.app.data.AgentKey.SCOPE_TEXT.replace("josh's", "$acct's")
+    /** Josh's wording (AgentKey.SCOPE_TEXT), with the account filled in. */
+    @Composable
+    fun scope(acct: String) = stringResource(R.string.acc_agent_scope, acct)
 }
 
 /** Import / remove the active key. Checked against the chain, sealed with a password. */
@@ -106,10 +109,10 @@ fun ActiveKeyCard(account: String, onChanged: () -> Unit = {}) {
 
     fun submit() {
         val h = hex.trim().lowercase().removePrefix("0x")
-        if (!h.matches(Regex("[0-9a-f]{64}"))) { err = "Expected 64 hex characters (0-9, a-f); got ${h.length}"; return }
-        if (pw.length < ActiveKeyVault.MIN_PASSWORD) { err = "Use a password of at least ${ActiveKeyVault.MIN_PASSWORD} characters"; return }
-        if (pw != pw2) { err = "The passwords do not match"; return }
-        val act = ctx.fragmentActivity() ?: run { err = "No activity"; return }
+        if (!h.matches(Regex("[0-9a-f]{64}"))) { err = ctx.getString(R.string.acc_err_hex, h.length); return }
+        if (pw.length < ActiveKeyVault.MIN_PASSWORD) { err = ctx.getString(R.string.acc_err_pw_short, ActiveKeyVault.MIN_PASSWORD); return }
+        if (pw != pw2) { err = ctx.getString(R.string.acc_err_pw_mismatch); return }
+        val act = ctx.fragmentActivity() ?: run { err = ctx.getString(R.string.acc_no_activity); return }
         val password = pw.toCharArray()
         hex = ""; pw = ""; pw2 = ""; err = null; busy = true
         scope.launch {
@@ -120,59 +123,61 @@ fun ActiveKeyCard(account: String, onChanged: () -> Unit = {}) {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Sending key", fontWeight = FontWeight.SemiBold)
-        Text("active key · @$account", style = line, color = HoneTextFaint, fontFamily = network.hone.app.ui.theme.HoneMono)
+        Text(stringResource(R.string.acc_sending_key), fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.acc_active_key_tech, account), style = line, color = HoneTextFaint, fontFamily = network.hone.app.ui.theme.HoneMono)
         if (has) {
-            Text("On this phone · ${ActiveKeyVault.pub(ctx)?.take(10)}… · encrypted with your password (Argon2id), " +
-                "wrapped by the phone's ${ActiveKeyVault.protection()} keystore" +
-                (if (ActiveKeyVault.usesBiometric(ctx)) " · fingerprint also required" else "") +
-                ". Every signature shows what it signs and asks for the password.", style = line, color = HoneTextDim)
-            TextButton(onClick = { confirmRemove = true }) { Text("Remove key") }
+            val prot = when (val p = ActiveKeyVault.protection()) {
+                "hardware (TEE)" -> stringResource(R.string.acc_prot_tee); "hardware" -> stringResource(R.string.acc_prot_hardware)
+                "software" -> stringResource(R.string.acc_prot_software); "none" -> stringResource(R.string.acc_prot_none)
+                "unknown" -> stringResource(R.string.acc_prot_unknown); else -> p
+            }
+            Text(stringResource(if (ActiveKeyVault.usesBiometric(ctx)) R.string.acc_key_on_phone_bio else R.string.acc_key_on_phone,
+                ActiveKeyVault.pub(ctx)?.take(10).toString(), prot), style = line, color = HoneTextDim)
+            TextButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.acc_remove_key)) }
         } else {
             if (legacy) {
-                Text("The key stored by an older version is locked by fingerprint only and can no longer sign. Import it again with a password, or remove it.",
+                Text(stringResource(R.string.acc_legacy_key),
                     style = line, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { confirmRemove = true }) { Text("Remove old key") }
+                TextButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.acc_remove_old_key)) }
             }
-            Text("Sending, backing and the agent key need @$account's ACTIVE key (not the posting key used for birds). " +
-                "It is checked against the chain and stored only as ciphertext.", style = line, color = HoneTextDim)
+            Text(stringResource(R.string.acc_needs_active_key, account), style = line, color = HoneTextDim)
             OutlinedTextField(value = hex, onValueChange = { hex = it.trim(); err = null }, singleLine = true,
-                label = { Text("active private key (64 hex)") }, isError = err != null,
+                label = { Text(stringResource(R.string.acc_priv_label)) }, isError = err != null,
                 supportingText = { Text("${hex.removePrefix("0x").length}/64") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-                trailingIcon = { TextButton({ scan = true }) { Text("Scan") } },
+                trailingIcon = { TextButton({ scan = true }) { Text(stringResource(R.string.acc_scan)) } },
                 modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = pw, onValueChange = { pw = it; err = null }, singleLine = true,
-                label = { Text("New password (${ActiveKeyVault.MIN_PASSWORD}+ characters)") },
+                label = { Text(stringResource(R.string.acc_new_pw_label, ActiveKeyVault.MIN_PASSWORD)) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = pw2, onValueChange = { pw2 = it; err = null }, singleLine = true,
-                label = { Text("Password again") },
+                label = { Text(stringResource(R.string.acc_pw_again)) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Also require fingerprint", style = MaterialTheme.typography.bodyMedium)
-                    Text("Extra lock. The password is always required.", style = line, color = HoneTextFaint)
+                    Text(stringResource(R.string.acc_require_fp), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.acc_require_fp_sub), style = line, color = HoneTextFaint)
                 }
                 Switch(bio, { bio = it })
             }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Text("Nobody can recover this password. If you forget it, remove the key and import it again.", style = line, color = HoneTextFaint)
+            Text(stringResource(R.string.acc_no_recover), style = line, color = HoneTextFaint)
             Button(onClick = { submit() }, enabled = hex.isNotEmpty() && pw.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (busy) "Checking and encrypting…" else "Import active key")
+                Text(stringResource(if (busy) R.string.acc_encrypting else R.string.acc_import_key))
             }
         }
     }
     if (scan) SeedScanDialog(onResult = { hex = it; scan = false }, onClose = { scan = false })
     if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false },
-        title = { Text("Remove active key?") },
-        text = { Text("This wipes the encrypted key from this phone. It will no longer be able to send, back anyone or set the agent key. Your account and funds are not affected.") },
-        confirmButton = { TextButton(onClick = { ActiveKeyVault.remove(ctx); confirmRemove = false; tick++; onChanged() }) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } })
+        title = { Text(stringResource(R.string.acc_remove_title)) },
+        text = { Text(stringResource(R.string.acc_remove_body)) },
+        confirmButton = { TextButton(onClick = { ActiveKeyVault.remove(ctx); confirmRemove = false; tick++; onChanged() }) { Text(stringResource(R.string.st_remove)) } },
+        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.acc_cancel)) } })
 }
 
 /** The confirm screen + password for every active-key signature (see [VaultPrompt]). */
@@ -186,25 +191,27 @@ fun VaultPromptHost() {
     val wait = ((c.waitUntil - now) / 1000).coerceAtLeast(0)
     fun answer(v: CharArray?) { pw = ""; req.answer.complete(v) }
     AlertDialog(onDismissRequest = { answer(null) },
-        title = { Text("Confirm and sign") },
+        title = { Text(stringResource(R.string.acc_confirm_sign)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf("Action" to c.action, "Amount" to c.amountText, "Destination" to c.destination) + c.extra).forEach { (k, v) ->
+                (listOf(stringResource(R.string.acc_row_action) to c.action,
+                    stringResource(R.string.acc_row_amount) to (c.amountHunits?.let { WalletChain.fmt(it) } ?: c.amountLabel ?: stringResource(R.string.acc_no_hone_moves)),
+                    stringResource(R.string.acc_row_destination) to c.destination) + c.extra).forEach { (k, v) ->
                     Row { Text(k, color = HoneTextDim, modifier = Modifier.width(96.dp)); Text(v, fontWeight = FontWeight.Medium) }
                 }
-                Text("Signed with your active key. It is unlocked for this one signature, then locked again.",
+                Text(stringResource(R.string.acc_signed_note),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                OutlinedTextField(pw, { pw = it }, singleLine = true, label = { Text("Password") },
+                OutlinedTextField(pw, { pw = it }, singleLine = true, label = { Text(stringResource(R.string.acc_password)) },
                     visualTransformation = PasswordVisualTransformation(), enabled = wait == 0L,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth())
-                (if (wait > 0) "Too many wrong passwords. Try again in $wait s." else c.error)?.let {
+                (if (wait > 0) stringResource(R.string.acc_too_many, wait) else c.error)?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(enabled = pw.isNotEmpty() && wait == 0L, onClick = { answer(pw.toCharArray()) }) { Text("Sign") } },
-        dismissButton = { TextButton(onClick = { answer(null) }) { Text("Cancel") } })
+        confirmButton = { TextButton(enabled = pw.isNotEmpty() && wait == 0L, onClick = { answer(pw.toCharArray()) }) { Text(stringResource(R.string.acc_sign)) } },
+        dismissButton = { TextButton(onClick = { answer(null) }) { Text(stringResource(R.string.acc_cancel)) } })
 }
 
 /** Camera QR scan of a 64-hex seed. Frames are decoded on the phone and never stored. */
@@ -214,18 +221,18 @@ private fun SeedScanDialog(onResult: (String) -> Unit, onClose: () -> Unit) {
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
-    var note by remember { mutableStateOf("Point the camera at the key's QR code") }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Scan active key") },
+    var note by remember { mutableStateOf(ctx.getString(R.string.acc_scan_point)) }
+    AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.acc_scan_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (granted) QrPreview(Modifier.fillMaxWidth().aspectRatio(1f)) { text ->
                     val t = text.trim().lowercase().removePrefix("0x")
-                    if (t.matches(Regex("[0-9a-f]{64}"))) { onResult(t); true } else { note = "That QR code is not a 64-hex key"; false }
-                } else Text("Camera permission is needed to scan.", color = HoneTextDim)
+                    if (t.matches(Regex("[0-9a-f]{64}"))) { onResult(t); true } else { note = ctx.getString(R.string.acc_scan_not_key); false }
+                } else Text(stringResource(R.string.acc_camera_needed), color = HoneTextDim)
                 Text(note, style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             }
         },
-        confirmButton = { TextButton(onClose) { Text("Cancel") } })
+        confirmButton = { TextButton(onClose) { Text(stringResource(R.string.acc_cancel)) } })
 }
 
 @Composable

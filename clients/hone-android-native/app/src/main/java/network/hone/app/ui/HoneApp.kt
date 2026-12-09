@@ -18,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import network.hone.app.R
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -35,17 +37,17 @@ import network.hone.app.ui.theme.OrnInkDim
 import network.hone.app.ui.theme.OrnNight
 
 /** Bottom-nav destinations. Material Symbols icons (Decision #3 — no emoji). */
-private enum class Dest(val route: String, val label: String, val icon: ImageVector) {
-    Map("map", "Map", Icons.Filled.Map),
-    Listen("listen", "Listen", Icons.Filled.Hearing),
-    Birds("birds", "Birds", Icons.Filled.FlutterDash),
-    Today("today", "Today", Icons.Filled.WbSunny),
-    Node("node", "Node", Icons.Filled.Dashboard),
-    Wallet("wallet", "Wallet", Icons.Filled.AccountBalanceWallet),
-    Sensors("sensors", "Sensors", Icons.Filled.Sensors),
-    Earnings("earnings", "Earnings", Icons.Filled.Paid),
-    Devices("devices", "Devices", Icons.Filled.Devices),
-    Settings("settings", "Settings", Icons.Filled.Settings),
+private enum class Dest(val route: String, @androidx.annotation.StringRes val label: Int, val icon: ImageVector) {
+    Map("map", R.string.bd_tab_map, Icons.Filled.Map),
+    Listen("listen", R.string.hm_tab_listen, Icons.Filled.Hearing),
+    Birds("birds", R.string.hm_tab_birds, Icons.Filled.FlutterDash),
+    Today("today", R.string.orn_today, Icons.Filled.WbSunny),
+    Node("node", R.string.hm_tab_node, Icons.Filled.Dashboard),
+    Wallet("wallet", R.string.hm_tab_wallet, Icons.Filled.AccountBalanceWallet),
+    Sensors("sensors", R.string.hm_tab_sensors, Icons.Filled.Sensors),
+    Earnings("earnings", R.string.hm_tab_earnings, Icons.Filled.Paid),
+    Devices("devices", R.string.hm_tab_devices, Icons.Filled.Devices),
+    Settings("settings", R.string.orn_settings, Icons.Filled.Settings),
 }
 
 /**
@@ -132,11 +134,12 @@ private fun AppShell(honeMode: Boolean) {
             NavigationBar(containerColor = HoneSurface) {
                 tabs.forEach { dest ->
                     val selected = current?.hierarchy?.any { it.route == dest.route } == true
+                    val label = stringResource(dest.label)
                     NavigationBarItem(
                         selected = selected,
                         onClick = { go(dest.route) },
-                        icon = { Icon(dest.icon, contentDescription = dest.label) },
-                        label = { FitText(dest.label) },
+                        icon = { Icon(dest.icon, contentDescription = label) },
+                        label = { FitText(label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = if (honeMode) androidx.compose.ui.graphics.Color.White else OrnNight, indicatorColor = HoneOrange,
                             selectedTextColor = HoneOrange, unselectedIconColor = HoneTextDim, unselectedTextColor = HoneTextDim),

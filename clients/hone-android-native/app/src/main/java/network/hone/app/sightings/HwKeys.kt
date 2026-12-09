@@ -1,5 +1,6 @@
 package network.hone.app.sightings
 
+import network.hone.app.R
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -107,10 +108,10 @@ object HwKeys {
      */
     @Synchronized
     fun importBundle(ctx: Context, file: File = File(ctx.getExternalFilesDir(null), BUNDLE_FILE)): String {
-        if (!file.exists()) return "no ${file.name} in ${file.parent}"
+        if (!file.exists()) return ctx.getString(R.string.sig_hw_no_bundle, file.name, file.parent)
         val b = JSONObject(file.readText())
         val me = info()
-        require(b.getString("hw_key") == me.hwKey) { "bundle is for another phone's hardware key" }
+        require(b.getString("hw_key") == me.hwKey) { ctx.getString(R.string.sig_hw_wrong_phone) }
         val ks = ks()
         // Keystore reads the unwrapping parameters (RSA-OAEP, SHA-256, MGF1-SHA-1 default) from a KeyGenParameterSpec.
         val spec = KeyGenParameterSpec.Builder(WRAP_ALIAS, KeyProperties.PURPOSE_WRAP_KEY)
@@ -134,7 +135,8 @@ object HwKeys {
         meta(ctx).apply { parentFile?.mkdirs() }.writeText(m.toString())
         file.delete()
         Log.i(TAG, "find grant imported: ${out.length()} device seed(s) into ${me.securityLevel}")
-        return "imported ${out.length()} device seed(s) into ${me.securityLevel}" + if (m.optBoolean("dry_run")) " (TEST grant)" else ""
+        return ctx.resources.getQuantityString(if (m.optBoolean("dry_run")) R.plurals.sig_hw_imported_test else R.plurals.sig_hw_imported,
+            out.length(), out.length(), me.securityLevel)
     }
 
     fun grant(ctx: Context): JSONObject? = runCatching { JSONObject(meta(ctx).readText()) }.getOrNull()
@@ -168,7 +170,7 @@ object HwKeys {
     /** Self-test against the tool's reference vectors: lids for some windows, and one sealed
      *  test sighting. Returns (matched, total, decrypted plaintext or null). */
     fun selfTest(ctx: Context): Triple<Int, Int, String?> {
-        val t = grant(ctx)?.optJSONObject("selftest") ?: error("no self-test vectors in this grant")
+        val t = grant(ctx)?.optJSONObject("selftest") ?: error(ctx.getString(R.string.sig_hw_no_selftest))
         val dev = t.getString("device"); val g = t.optInt("generation")
         val vec = t.getJSONArray("lids")
         var ok = 0
@@ -176,7 +178,7 @@ object HwKeys {
         try {
             for (i in 0 until vec.length()) {
                 val v = vec.getJSONObject(i); val w = v.getLong("w")
-                val sk = cache.getOrPut(IdKeys.period(w)) { shareKey(dev, g, IdKeys.period(w)) ?: error("seed not in hardware") }
+                val sk = cache.getOrPut(IdKeys.period(w)) { shareKey(dev, g, IdKeys.period(w)) ?: error(ctx.getString(R.string.sig_hw_seed_missing)) }
                 val wk = IdKeys.windowKey(sk, w)
                 if (wk.lid.hex() == v.getString("lid")) ok++
                 wk.sk.fill(0)

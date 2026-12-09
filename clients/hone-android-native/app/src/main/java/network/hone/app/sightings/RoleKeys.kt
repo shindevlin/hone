@@ -1,5 +1,6 @@
 package network.hone.app.sightings
 
+import network.hone.app.R
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -69,10 +70,10 @@ object RoleKeys {
     fun import(ctx: Context, role: String, privHex: String, chainPub: String?): String? {
         require(role in ROLES)
         val h = privHex.trim().lowercase()
-        if (!h.matches(Regex("[0-9a-f]{64}"))) return "expected 64 hex characters"
+        if (!h.matches(Regex("[0-9a-f]{64}"))) return ctx.getString(R.string.sig_key_expected_hex)
         val priv = h.unhex()
         val pub = IdKeys.ed25519Pub(priv).hex()
-        if (!chainPub.isNullOrEmpty() && chainPub != pub) return "does not match the account's on-chain $role key"
+        if (!chainPub.isNullOrEmpty() && chainPub != pub) return ctx.getString(R.string.sig_key_chain_mismatch, role)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, wrapKey())
         val f = file(ctx, role); f.parentFile?.mkdirs()

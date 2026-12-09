@@ -1,5 +1,6 @@
 package network.hone.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -104,7 +105,7 @@ fun EncounterScreen(target: String?, onCollection: () -> Unit, onBack: () -> Uni
     val unlikely = prior?.kind == "out"
     OrnPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("←", color = OrnInkDim, style = MaterialTheme.typography.titleLarge) }
+            TextButton(onBack) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_back), tint = OrnInkDim) }
             Spacer(Modifier.weight(1f))
         }
         val (kicker, title, body) = when (state) {

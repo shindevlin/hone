@@ -2,6 +2,8 @@ package network.hone.app.data
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.StringRes
+import network.hone.app.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -48,10 +50,10 @@ object FlipperWifi {
     const val OP_SCAN = 5
     const val NF_HOTSPOT = 1
 
-    enum class Result(val code: Int, val text: String) {
-        OK(0, "done"), BAD(1, "the Flipper did not accept the request"), REPLAY(2, "out of order, try again"),
-        FULL(3, "the Flipper already has 8 networks; remove one first"), NOT_FOUND(4, "not saved on the Flipper"),
-        NO_BOARD(5, "the Flipper's Wi-Fi board did not answer (it needs hone-esp 0.4.0)");
+    enum class Result(val code: Int, @StringRes val text: Int) {
+        OK(0, R.string.dev_wf_done), BAD(1, R.string.dev_wf_bad), REPLAY(2, R.string.dev_wf_replay),
+        FULL(3, R.string.dev_wf_full), NOT_FOUND(4, R.string.dev_wf_not_found),
+        NO_BOARD(5, R.string.dev_wf_no_board);
         companion object { fun of(c: Int) = values().firstOrNull { it.code == c } ?: BAD }
     }
 
@@ -157,16 +159,16 @@ object FlipperWifi {
     private suspend fun callLocked(ctx: Context, devicePubHex: String, op: Int, ssid: String, pass: String, flags: Int,
                                    timeoutMs: Long): Outcome {
         val pub = runCatching { FlipperSync.unhex(devicePubHex) }.getOrDefault(ByteArray(0))
-        if (pub.size != 32) return Outcome.Failed("unknown Flipper key")
+        if (pub.size != 32) return Outcome.Failed(ctx.getString(R.string.dev_wf_unknown_key))
         val devId = pub.copyOfRange(0, 8)
-        val s = RoleKeys.seedFor(ctx, pub) ?: return Outcome.Failed("this phone has no hide key; import it under Keys first")
+        val s = RoleKeys.seedFor(ctx, pub) ?: return Outcome.Failed(ctx.getString(R.string.dev_wf_no_hide_key))
         val key = ownerKey(s)
         s.fill(0)
         val ssidB = ssid.toByteArray(Charsets.UTF_8)
         val passB = pass.toByteArray(Charsets.UTF_8)
-        if (ssidB.size > SSID_MAX || passB.size > PASS_MAX) return Outcome.Failed("name or password too long")
+        if (ssidB.size > SSID_MAX || passB.size > PASS_MAX) return Outcome.Failed(ctx.getString(R.string.dev_wf_too_long))
         val t = FlipperSync.connect(ctx, FlipperSync.hex(devId))
-            ?: return Outcome.Failed("no link to the Flipper (pair it over Bluetooth or plug in USB)")
+            ?: return Outcome.Failed(ctx.getString(R.string.dev_wf_no_link))
         try {
             val rpc = RpcSession(t)
             // The seed is derived, so writing it again changes nothing; a Flipper claimed before seeds existed needs it.
@@ -177,7 +179,7 @@ object FlipperWifi {
                 val box = seal(key, "HWF2", devId, pt)
                 pt.fill(0)
                 runCatching { rpc.delete(OUT_PATH) }
-                if (!withTimeout(20_000) { rpc.writeFile(IN_PATH, box) { } }) return Outcome.Failed("the Flipper refused the write")
+                if (!withTimeout(20_000) { rpc.writeFile(IN_PATH, box) { } }) return Outcome.Failed(ctx.getString(R.string.dev_wf_refused_write))
                 val deadline = System.currentTimeMillis() + timeoutMs
                 var reply: Reply? = null
                 while (reply == null && System.currentTimeMillis() < deadline) {
@@ -185,18 +187,17 @@ object FlipperWifi {
                     val out = runCatching { rpc.readFile(OUT_PATH) }.getOrNull() ?: continue
                     runCatching { rpc.delete(OUT_PATH) }
                     reply = open(key, "HWO2", devId, out)?.let { parseReply(it) }
-                        ?: return Outcome.Failed("the Flipper's answer did not open (is this your Flipper?)")
+                        ?: return Outcome.Failed(ctx.getString(R.string.dev_wf_answer_closed))
                 }
                 val r = reply ?: return Outcome.Failed(
-                    if (op == OP_SCAN) "the Flipper did not answer (Wi-Fi board busy or missing)"
-                    else "the Flipper did not answer (it needs firmware 2.4.0 or newer)")
+                    ctx.getString(if (op == OP_SCAN) R.string.dev_wf_no_answer_scan else R.string.dev_wf_no_answer_fw))
                 if (r.result == Result.REPLAY) { floor = r.ts; continue }
                 return Outcome.Done(r)
             }
-            return Outcome.Failed("out of order twice, try again")
+            return Outcome.Failed(ctx.getString(R.string.dev_wf_replay_twice))
         } catch (e: Exception) {
             Log.w(TAG, "wifi request failed: ${e.javaClass.simpleName}")   // never the network or the password
-            return Outcome.Failed("link failed: ${e.message ?: e.javaClass.simpleName}")
+            return Outcome.Failed(ctx.getString(R.string.dev_wf_link_failed, e.message ?: e.javaClass.simpleName))
         } finally {
             key.fill(0)
             passB.fill(0)

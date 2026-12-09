@@ -11,8 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import network.hone.app.R
 import network.hone.app.service.NodeService
 import network.hone.app.sightings.SightingsEngine
 import network.hone.app.sound.Perch
@@ -24,8 +26,8 @@ import org.json.JSONObject
 import java.io.File
 
 private val CHANNELS = listOf(
-    "accel" to "Accelerometer", "gyro" to "Gyroscope", "mag" to "Magnetometer", "baro" to "Barometer",
-    "light" to "Light", "proximity" to "Proximity", "steps" to "Steps", "sound" to "Sound (bird + noise reports)",
+    "accel" to R.string.hm_ch_accel, "gyro" to R.string.hm_ch_gyro, "mag" to R.string.hm_ch_mag, "baro" to R.string.hm_ch_baro,
+    "light" to R.string.hm_ch_light, "proximity" to R.string.hm_ch_proximity, "steps" to R.string.hm_ch_steps, "sound" to R.string.hm_ch_sound,
 )
 
 /** Live settings: node connection, what this phone submits, sound, birds privacy, about. */
@@ -55,9 +57,9 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.orn_settings), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
 
-        Section("Account") {
+        Section(stringResource(R.string.hm_set_account)) {
             val acct = network.hone.app.account.AccountStore
             val scope = rememberCoroutineScope()
             var tieMsg by remember { mutableStateOf<String?>(null) }
@@ -65,10 +67,10 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             val onPhone = remember { acct.chainAccount(ctx) }
             if (acct.signedIn(ctx)) {
                 Text(acct.email(ctx) ?: "", style = MaterialTheme.typography.bodyMedium)
-                if (tied != null) Text("Hone account @$tied (the same account and data as the chain account)",
+                if (tied != null) Text(stringResource(R.string.hm_set_tied, tied.orEmpty()),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                 else if (onPhone != null) {
-                    Text("This email isn't tied to @$onPhone yet. Tie it so the website and Birderlands see the same account and data.",
+                    Text(stringResource(R.string.hm_set_not_tied, onPhone),
                         style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                     OutlinedButton({
                         tieMsg = null
@@ -76,7 +78,7 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { acct.tieChain(ctx) } }
                                 .onSuccess { tied = acct.chain(ctx) }.onFailure { tieMsg = it.message }
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Tie this email to @$onPhone") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.hm_set_tie_btn, onPhone)) }
                 }
                 tieMsg?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                 if (!acct.verified(ctx)) Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_verify_nudge),
@@ -84,12 +86,12 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                 Text(acct.referrer(ctx)?.let { androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_consent_ref, it) }
                     ?: androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_consent_pool),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                TextButton({ acct.logout(ctx); onSignIn("login") }) { Text("Sign out") }
+                TextButton({ acct.logout(ctx); onSignIn("login") }) { Text(stringResource(R.string.hm_set_sign_out)) }
             } else {
-                Text(onPhone?.let { "Add an email and password to @$it, so you can sign in to honemesh.net and Birderlands as the same account." }
-                    ?: "Add an email and password, so you can sign in to honemesh.net and Birderlands.",
+                Text(onPhone?.let { stringResource(R.string.hm_set_add_email_to, it) }
+                    ?: stringResource(R.string.hm_set_add_email_plain),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
-                Button({ onSignIn("signup") }, modifier = Modifier.fillMaxWidth()) { Text("Add your email") }
+                Button({ onSignIn("signup") }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.hm_set_add_email_btn)) }
                 OutlinedButton({ onSignIn("login") }, modifier = Modifier.fillMaxWidth()) {
                     Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.ob_have_account))
                 }
@@ -101,31 +103,31 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             }
         }
 
-        Section("Updates") {
+        Section(stringResource(R.string.hm_set_updates)) {
             val up = network.hone.app.update.AppUpdate
             var auto by remember { mutableStateOf(up.auto(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Install updates automatically", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.hm_set_auto_update), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(auto, { auto = it; up.setAuto(ctx, it) })
             }
             Text(when {
-                !auto -> "You'll get a notification and tap Install."
-                up.silentPossible(ctx) -> "On Wi-Fi, HONE installs new versions itself, only when they're signed with the same key as this app."
-                android.os.Build.VERSION.SDK_INT < 31 -> "This Android version needs a tap for each update."
-                else -> "Allow HONE to install apps once, then updates install themselves."
+                !auto -> stringResource(R.string.hm_set_update_tap)
+                up.silentPossible(ctx) -> stringResource(R.string.hm_set_update_silent)
+                android.os.Build.VERSION.SDK_INT < 31 -> stringResource(R.string.hm_set_update_old)
+                else -> stringResource(R.string.hm_set_update_allow)
             }, style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             if (auto && android.os.Build.VERSION.SDK_INT >= 31 && !up.canInstall(ctx))
-                OutlinedButton({ up.openInstallPermission(ctx) }) { Text("Allow installs from HONE") }
-            up.lastStatus(ctx)?.let { Text("Last update: $it", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
+                OutlinedButton({ up.openInstallPermission(ctx) }) { Text(stringResource(R.string.hm_set_allow_installs)) }
+            up.lastStatus(ctx)?.let { Text(stringResource(R.string.hm_set_last_update, it), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
         }
 
-        FlipperDevicesCard(onOpen = { onOpen("flipper") }, title = "Your devices")
+        FlipperDevicesCard(onOpen = { onOpen("flipper") }, title = stringResource(R.string.hm_set_your_devices))
 
-        Section("Account keys") {
+        Section(stringResource(R.string.hm_set_account_keys)) {
             val hasActive = remember { network.hone.app.data.ActiveKeyVault.has(ctx) }
-            Text(if (hasActive) "Sending key on this phone, locked with your password." else "Sending key, agent key and what your agent has staked.",
+            Text(if (hasActive) stringResource(R.string.hm_set_keys_active) else stringResource(R.string.hm_set_keys_none),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
-            OutlinedButton({ onOpen("accountkeys") }, modifier = Modifier.fillMaxWidth()) { Text("Account keys") }
+            OutlinedButton({ onOpen("accountkeys") }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.hm_set_account_keys)) }
         }
 
         Section(androidx.compose.ui.res.stringResource(network.hone.app.R.string.crowd_title)) {
@@ -148,31 +150,31 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.set_advanced) + if (advanced) " ▾" else " ▸")
         }
         if (simple && advanced) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ onOpen("node") }) { Text("Node") }
-            OutlinedButton({ onOpen("wallet") }) { Text("Wallet") }
-            OutlinedButton({ onOpen("sensors") }) { Text("Sensors") }
+            OutlinedButton({ onOpen("node") }) { Text(stringResource(R.string.hm_tab_node)) }
+            OutlinedButton({ onOpen("wallet") }) { Text(stringResource(R.string.hm_tab_wallet)) }
+            OutlinedButton({ onOpen("sensors") }) { Text(stringResource(R.string.hm_tab_sensors)) }
         }
 
-        if (advanced) Section("Node") {
-            OutlinedTextField(nodeUrl, { nodeUrl = it.trim() }, label = { Text("Node URL") }, singleLine = true,
+        if (advanced) Section(stringResource(R.string.hm_tab_node)) {
+            OutlinedTextField(nodeUrl, { nodeUrl = it.trim() }, label = { Text(stringResource(R.string.hm_set_node_url)) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(owner, { owner = it.trim() }, label = { Text("Owner account") }, singleLine = true,
+            OutlinedTextField(owner, { owner = it.trim() }, label = { Text(stringResource(R.string.hm_set_owner)) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(prefix, { prefix = it.trim() }, label = { Text("Sensor ID prefix") }, singleLine = true,
+            OutlinedTextField(prefix, { prefix = it.trim() }, label = { Text(stringResource(R.string.hm_set_prefix)) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
         }
 
-        if (advanced) Section("Submit to chain") {
-            Text("Each checked sensor commits signed readings every 30 s. Location is never submitted.",
+        if (advanced) Section(stringResource(R.string.hm_set_submit)) {
+            Text(stringResource(R.string.hm_set_submit_note),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             CHANNELS.forEach { (id, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(id in chans, { on -> if (on) chans.add(id) else chans.remove(id) })
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Button(onClick = {
-                saved = if (nodeUrl.isBlank() || owner.isBlank() || prefix.isBlank()) "Node URL, owner and prefix are required."
+                saved = if (nodeUrl.isBlank() || owner.isBlank() || prefix.isBlank()) ctx.getString(R.string.hm_set_required)
                 else runCatching {
                     file.parentFile?.mkdirs()
                     file.writeText(JSONObject()
@@ -181,28 +183,28 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                         .put("sensor_type", cur.optString("sensor_type", "continuous"))
                         .put("channels", JSONArray(chans.toList())).toString(2))
                     NodeService.stop(ctx); NodeService.start(ctx)
-                    "Saved. Node restarted."
-                }.getOrElse { "Save failed: ${it.message}" }
-            }) { Text("Save and restart node") }
+                    ctx.getString(R.string.hm_set_saved_restarted)
+                }.getOrElse { ctx.getString(R.string.hm_set_save_failed, it.message) }
+            }) { Text(stringResource(R.string.hm_set_save_restart)) }
             if (saved.isNotEmpty()) Text(saved, style = MaterialTheme.typography.labelSmall, color = HoneGreen)
             val keys = File(ctx.filesDir, "hone-node/sensor_pubkeys.json")
-            if (keys.exists()) Text("Device keys to enroll: " + runCatching { JSONObject(keys.readText()).length() }.getOrDefault(0),
+            if (keys.exists()) Text(stringResource(R.string.hm_set_device_keys, runCatching { JSONObject(keys.readText()).length() }.getOrDefault(0)),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
         }
 
         SoundCard()
 
-        Section("Birds privacy") {
+        Section(stringResource(R.string.hm_set_birds_privacy)) {
             if (advanced) Text(
-                if (network.hone.app.birds.BirdsSync.canSign(ctx)) "Posting key imported: sightings and photos are signed by your account."
-                else "Import your posting key (Sensors > Find my things > keys) to publish sightings and photos.",
+                if (network.hone.app.birds.BirdsSync.canSign(ctx)) stringResource(R.string.hm_set_posting_ok)
+                else stringResource(R.string.hm_set_posting_missing),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (network.hone.app.birds.BirdsSync.canSign(ctx)) HoneGreen else MaterialTheme.colorScheme.error,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Show my name on public sightings", style = MaterialTheme.typography.bodyMedium)
-                    Text("Off: your name is hidden on the public map; HONE still verifies your posting key.",
+                    Text(stringResource(R.string.hm_set_show_name), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.hm_set_show_name_sub),
                         style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                 }
                 Switch(showName, { showName = it; prefs.edit().putBoolean("show_name", it).apply() })
@@ -231,8 +233,8 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                 var honeMode by remember { mutableStateOf(network.hone.app.ui.AppMode.hone(ctx)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("HONE mode", style = MaterialTheme.typography.bodyMedium)
-                        Text("Shows the wallet, node, sensors and keys. Off: Ornigo only (Map, Listen, Birds, Today).",
+                        Text(stringResource(R.string.hm_set_hone_mode), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.hm_set_hone_mode_sub),
                             style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                     }
                     Switch(honeMode, { honeMode = it; network.hone.app.ui.AppMode.setHone(ctx, it); network.hone.app.ui.AppMode.version.intValue++ })
@@ -241,8 +243,8 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                     var light by remember { mutableStateOf(network.hone.app.ui.AppMode.light(ctx)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("HONE light colours (preview)", style = MaterialTheme.typography.bodyMedium)
-                            Text("Paper and ink for the HONE screens. Off: the night colours.",
+                            Text(stringResource(R.string.hm_set_light), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.hm_set_light_sub),
                                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                         }
                         Switch(light, { light = it; network.hone.app.ui.AppMode.setLight(ctx, it); network.hone.app.ui.AppMode.version.intValue++ })
@@ -250,9 +252,9 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                 }
                 VoiceprintExport()
             }
-            Text("Home area: sightings inside it are shown at about 5 km. Elsewhere, at most a block (about 170 m). With no home area, everything is shown at about 5 km.",
+            Text(stringResource(R.string.hm_set_home_area),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-            Text("Radius ${homeRadius.toInt()} m", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.hm_set_radius, homeRadius.toInt()), style = MaterialTheme.typography.bodySmall)
             Slider(homeRadius, { homeRadius = it }, valueRange = 100f..5000f,
                 onValueChangeFinished = { prefs.edit().putFloat("home_radius_m", homeRadius).apply() })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,35 +263,35 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
                         network.hone.app.home.HomeState.setManual(ctx, it.latitude, it.longitude)
                         homeSet = true
                     }
-                }) { Text(if (homeSet) "Move home here" else "Set home here") }
+                }) { Text(if (homeSet) stringResource(R.string.hm_set_move_home) else stringResource(R.string.hm_set_set_home)) }
                 if (homeSet) TextButton(onClick = {
                     network.hone.app.home.HomeState.decline(ctx); homeSet = false
-                }) { Text("Not home") }
+                }) { Text(stringResource(R.string.hm_set_not_home)) }
             }
-            if (!homeSet) Text("No home yet. It is set automatically after a few nights at home, or set it here (needs a location fix).",
+            if (!homeSet) Text(stringResource(R.string.hm_set_no_home),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             if (homeSet) {
                 var homeWifiN by remember { mutableStateOf(network.hone.app.home.HomeState.homeWifiCount(ctx)) }
-                Text(if (network.hone.app.home.HomeState.auto(ctx)) "Set automatically from where this phone spends its nights. Kept private, never shared." else "Set by you. Kept private, never shared.",
+                Text(if (network.hone.app.home.HomeState.auto(ctx)) stringResource(R.string.hm_set_home_auto) else stringResource(R.string.hm_set_home_manual),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                 if (homeWifiN > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Home Wi-Fi remembered as a scrambled code on this phone. While connected, the phone counts as at home.",
+                    Text(stringResource(R.string.hm_set_home_wifi),
                         Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                    TextButton({ network.hone.app.home.HomeState.forgetWifi(ctx); homeWifiN = 0 }) { Text("Forget") }
+                    TextButton({ network.hone.app.home.HomeState.forgetWifi(ctx); homeWifiN = 0 }) { Text(stringResource(R.string.hm_set_forget)) }
                 }
             }
         }
 
         DeviceHistorySection()
 
-        Section("About") {
+        Section(stringResource(R.string.hm_set_about)) {
             val pi = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
             Text("HONE ${pi.versionName} · ${ctx.packageName}", style = MaterialTheme.typography.bodySmall)
-            Text("Species model: ${Perch.MODEL_ID}", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.hm_set_model, Perch.MODEL_ID), style = MaterialTheme.typography.bodySmall)
             Text("sha256 ${Perch.MODEL_SHA256.take(16)}…", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
-            Text("Perch v2 © Google, Apache-2.0. English names: Wikidata (CC0). Species photos: Wikimedia Commons, credited per photo.",
+            Text(stringResource(R.string.hm_set_credits),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-            Text("Source: ${SoundSensing.CODE_URL}", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+            Text(stringResource(R.string.hm_set_source, SoundSensing.CODE_URL), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         }
     }
 }
@@ -315,12 +317,12 @@ private fun VoiceprintExport() {
         if (uri != null) Thread {
             msg = runCatching {
                 ctx.contentResolver.openOutputStream(uri)!!.use { it.write(network.hone.app.sound.VoiceprintShadow.export(ctx).toByteArray()) }
-                "Saved."
-            }.getOrElse { "Could not save: ${it.message}" }
+                ctx.getString(R.string.hm_set_saved)
+            }.getOrElse { ctx.getString(R.string.hm_set_could_not_save, it.message) }
         }.start()
     }
     TextButton({ save.launch("hone-voiceprint-shadow-${System.currentTimeMillis() / 1000}.json") }) {
-        Text("Voiceprint test export", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+        Text(stringResource(R.string.hm_set_vp_export), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
     }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
 }
@@ -337,33 +339,32 @@ private fun DeviceHistorySection() {
     val paused = remember(tick) { network.hone.app.data.DeviceSync.paused(ctx) }
     val flippers = remember(tick) { network.hone.app.data.FlipperSync.mismatched(ctx) }
     var msg by remember { mutableStateOf("") }
-    Section("Device history") {
+    Section(stringResource(R.string.hm_set_device_history)) {
         if (paused.isEmpty() && flippers.isEmpty())
-            Text("Every device this phone signs for matches the chain.",
+            Text(stringResource(R.string.hm_set_devices_match),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         for ((key, reason) in paused) {
             Text(key, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Text(network.hone.app.data.DeviceSync.MISMATCH_TEXT, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.dev_hist_mismatch), style = MaterialTheme.typography.bodySmall)
             if (reason.isNotEmpty()) Text(reason, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             OutlinedButton(onClick = {
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    msg = if (network.hone.app.data.DeviceSync.reanchor(ctx, key)) "$key re-anchored on the chain's head."
-                          else "No node answered; try again when online."
+                    msg = if (network.hone.app.data.DeviceSync.reanchor(ctx, key)) ctx.getString(R.string.hm_set_reanchored, key)
+                          else ctx.getString(R.string.hm_set_no_node)
                     tick++
                 }
-            }) { Text("Re-anchor $key") }
+            }) { Text(stringResource(R.string.hm_set_reanchor, key)) }
         }
         for (dev in flippers) {
-            Text("Flipper $dev", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Text(network.hone.app.data.DeviceSync.MISMATCH_TEXT, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.hm_set_flipper_dev, dev), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.dev_hist_mismatch), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = {
-                msg = "Connecting to the Flipper\u2026"
+                msg = ctx.getString(R.string.hm_set_connecting_flipper)
                 network.hone.app.data.FlipperSync.reanchor(ctx, dev) { r -> msg = r; tick++ }
-            }) { Text("Re-anchor Flipper") }
+            }) { Text(stringResource(R.string.hm_set_reanchor_flipper)) }
         }
         if (paused.isNotEmpty() || flippers.isNotEmpty())
-            Text("Re-anchor only if this is the only copy of the device. It continues after the chain's last commit " +
-                "with a new sequence number; nothing already signed is re-used.",
+            Text(stringResource(R.string.hm_set_reanchor_note),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.labelSmall)
     }

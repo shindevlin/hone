@@ -7,12 +7,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -21,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.HoneChain
 import network.hone.app.data.Plain
 import network.hone.app.ui.theme.*
@@ -57,35 +61,35 @@ fun DevicesScreen(vm: NodeViewModel = viewModel(), onNode: () -> Unit, onSensors
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HoneTitle("Your devices")
-        val roles = myRoles.orEmpty().map { Plain.role(it).lowercase() }.sorted()
-        Section("Open")
-        NavRow(Icons.Filled.Sensors, "Sensors on this phone", "Each sensor, what it reads and what it shares.", onSensors)
-        NavRow(Icons.Filled.Dashboard, "Node", "This phone's helper: start, stop and details.", onNode)
-        NavRow(Icons.Filled.TravelExplore, "Find my things", "Where your tags, Flippers and old phones were last seen.", onFindMy)
-        NavRow(Icons.Filled.Groups, "Help run the network",
-            if (roles.isEmpty()) "Timekeeper, checking panel and sensor jobs." else "Your jobs: " + roles.joinToString(", ") + ".", onRoles)
+        HoneTitle(stringResource(R.string.dev_your_devices))
+        val roles = myRoles.orEmpty().map { Plain.role(ctx, it).lowercase() }.sorted()
+        Section(stringResource(R.string.dev_open))
+        NavRow(Icons.Filled.Sensors, stringResource(R.string.dev_sensors_phone), stringResource(R.string.dev_sensors_phone_sub), onSensors)
+        NavRow(Icons.Filled.Dashboard, stringResource(R.string.dev_node), stringResource(R.string.dev_node_sub), onNode)
+        NavRow(Icons.Filled.TravelExplore, stringResource(R.string.dev_find_things), stringResource(R.string.dev_find_things_sub), onFindMy)
+        NavRow(Icons.Filled.Groups, stringResource(R.string.dev_help_run),
+            if (roles.isEmpty()) stringResource(R.string.dev_help_run_sub) else stringResource(R.string.dev_your_jobs, roles.joinToString(", ")), onRoles)
         Spacer(Modifier.height(6.dp))
         FlipperDevicesCard(onOpen = onFlipper, title = "Flipper")
         Spacer(Modifier.height(6.dp))
-        Section("Status")
-        DeviceCard("This phone", if (s.running) "Running" else "Stopped", if (s.running) HoneGreen else HoneAmber,
-            sub = if (s.running) "Helping the network" + (s.seat?.let { " · timekeeper seat" } ?: "") else "Not helping right now",
-            detail = "Its sensors and microphone report every 15 minutes while it runs.",
-            tech = "node · ${s.seat ?: "no seat"} · device ${myDevice.take(8)}")
+        Section(stringResource(R.string.dev_status))
+        DeviceCard(stringResource(R.string.dev_this_phone), stringResource(if (s.running) R.string.dev_running else R.string.dev_stopped), if (s.running) HoneGreen else HoneAmber,
+            sub = stringResource(if (!s.running) R.string.dev_not_helping else if (s.seat != null) R.string.dev_helping_seat else R.string.dev_helping),
+            detail = stringResource(R.string.dev_phone_detail),
+            tech = stringResource(R.string.dev_phone_tech, s.seat ?: stringResource(R.string.dev_no_seat), myDevice.take(8)))
         others?.forEach { (d, on) ->
-            DeviceCard(if (d.startsWith("pc") || d.contains("listener")) "PC listener" else "Device ${d.take(6)}",
-                if (on) "Online" else "Quiet", if (on) HoneGreen else HoneAmber,
-                sub = if (on) "Reported in the last 15 minutes" else "No report lately",
-                detail = if (on) "Reporting normally." else "Probably asleep or off Wi-Fi. Nothing is lost; it catches up when it wakes.",
-                tech = "device $d")
+            DeviceCard(if (d.startsWith("pc") || d.contains("listener")) stringResource(R.string.dev_pc_listener) else stringResource(R.string.dev_device_id, d.take(6)),
+                stringResource(if (on) R.string.dev_online else R.string.dev_quiet), if (on) HoneGreen else HoneAmber,
+                sub = stringResource(if (on) R.string.dev_reported else R.string.dev_no_report),
+                detail = stringResource(if (on) R.string.dev_reporting else R.string.dev_asleep),
+                tech = stringResource(R.string.dev_tech_device, d))
         }
         things.forEach { (label, pub) ->
-            DeviceCard(label, "Yours", HoneBlue, sub = "Spotted by HONE devices that pass by",
-                detail = "Its readings are relayed by any HONE device that hears it. Only you can see where it was.",
-                tech = "owned device · ${pub.take(16)}…") { LineButton("Find it") { onFindMy() } }
+            DeviceCard(label, stringResource(R.string.dev_yours), HoneBlue, sub = stringResource(R.string.dev_spotted),
+                detail = stringResource(R.string.dev_relayed_any),
+                tech = stringResource(R.string.dev_owned_tech, pub.take(16))) { LineButton(stringResource(R.string.dev_find_it)) { onFindMy() } }
         }
-        if (others == null && acct.isNotEmpty()) Dim("Asking for your other devices…")
+        if (others == null && acct.isNotEmpty()) Dim(stringResource(R.string.dev_asking_others))
         NodeCard(s, onToggle = { vm.toggleNode(s) }, onNode = onNode)
     }
 }
@@ -100,7 +104,7 @@ private fun DeviceCard(name: String, status: String, color: Color, sub: String, 
             Text(name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = HoneText, modifier = Modifier.weight(1f))
             Text(status, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
             Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (open) "Less" else "More", tint = HoneTextDim)
+                contentDescription = stringResource(if (open) R.string.dev_less else R.string.dev_more), tint = HoneTextDim)
         }
         Dim(sub)
         if (open) { Dim(detail); Tech(tech) }
@@ -116,19 +120,19 @@ private fun NodeCard(s: network.hone.app.data.NodeSnapshot, onToggle: () -> Unit
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(if (s.running) Color(0xFF7ED37A) else Color(0xFFE0B860)); Spacer(Modifier.width(8.dp))
-            Text(if (s.running) "This phone's helper is connected" else "This phone's helper is stopped", fontWeight = FontWeight.Bold, color = ink)
+            Text(stringResource(if (s.running) R.string.dev_helper_connected else R.string.dev_helper_stopped), fontWeight = FontWeight.Bold, color = ink)
         }
-        Text(buildString {
-            append("Talking to ${s.peers} devices")
-            s.epoch?.let { append(" · round %,d".format(it.toLong())) }
-            s.sealedToday?.let { append(" · $it sealed today") }
-        }, fontSize = 13.sp, color = dim)
+        Text(listOfNotNull(
+            pluralStringResource(R.plurals.dev_talking, s.peers, s.peers),
+            s.epoch?.let { stringResource(R.string.dev_round, "%,d".format(it.toLong())) },
+            s.sealedToday?.let { stringResource(R.string.dev_sealed_today, it) },
+        ).joinToString(" · "), fontSize = 13.sp, color = dim)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onToggle, Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(22.dp)) {
-                Text(if (s.running) "Stop helper" else "Start helper", color = ink, fontWeight = FontWeight.Bold)
+                Text(stringResource(if (s.running) R.string.dev_stop_helper else R.string.dev_start_helper), color = ink, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(onNode, Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(22.dp)) {
-                Text("Node details", color = Color(0xFFFFB677), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dev_node_details), color = Color(0xFFFFB677), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -149,7 +153,7 @@ private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title:
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = HoneText)
                 Dim(sub)
             }
-            Icon(Icons.Filled.ChevronRight, contentDescription = "Open", tint = HoneTextDim)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.dev_open), tint = HoneTextDim)
         }
     }
 }

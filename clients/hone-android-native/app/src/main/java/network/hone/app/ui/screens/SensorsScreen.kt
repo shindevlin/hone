@@ -1,5 +1,6 @@
 package network.hone.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,9 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import network.hone.app.R
 import network.hone.app.data.HoneAnnounceScanner
 import network.hone.app.data.HoneDevice
 import network.hone.app.data.SensorCapture
@@ -58,10 +62,10 @@ fun SensorsScreen() {
     if (showFindMy) { FindMyScreen(onBack = { showFindMy = false }); return }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 24.dp)) {
-        Text("Sensors", style = MaterialTheme.typography.headlineMedium,
+        Text(stringResource(R.string.hm_tab_sensors), style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
-        Text("Contribute verified readings to earn.", style = MaterialTheme.typography.bodyMedium,
+        Text(stringResource(R.string.hm_sen_sub), style = MaterialTheme.typography.bodyMedium,
             color = HoneTextDim)
         Spacer(Modifier.height(16.dp))
 
@@ -76,14 +80,14 @@ fun SensorsScreen() {
                 tint = if (running) HoneGreen else HoneTextFaint, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Sensor node", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.hm_sen_node), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     when {
                         running -> network.hone.app.telemetry.Telemetry.let { t ->
                             val a = t.sensorAccepted.get(); val r = t.sensorRejected.get()
-                            if (a + r == 0L) "running" else "running · $a commits accepted by the chain, $r refused"
+                            if (a + r == 0L) stringResource(R.string.hm_sen_running) else stringResource(R.string.hm_sen_running_stats, a, r)
                         }
-                        else -> "${capture.availableCount()} sensors ready"
+                        else -> capture.availableCount().let { pluralStringResource(R.plurals.hm_sen_ready, it, it) }
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (running) HoneGreen else HoneTextFaint,
@@ -117,7 +121,7 @@ fun SensorsScreen() {
             item(key = "coverage") { CoverageCard(coverage, onFindMy = { showFindMy = true }) }
             item(key = "sound") { SoundCard() }
             item(key = "nearby-title") {
-                Text("Nearby HONE devices", style = MaterialTheme.typography.titleMedium,
+                Text(stringResource(R.string.hm_sen_nearby_title), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
             }
             if (!bleAllowed) {
@@ -128,11 +132,11 @@ fun SensorsScreen() {
                                 Manifest.permission.BLUETOOTH_SCAN
                             else Manifest.permission.ACCESS_FINE_LOCATION
                         )
-                    }) { Text("Allow Bluetooth to hear devices") }
+                    }) { Text(stringResource(R.string.hm_sen_allow_bt)) }
                 }
             } else if (devices.isEmpty()) {
                 item(key = "nearby-none") {
-                    Text("Listening… none heard yet", style = MaterialTheme.typography.labelSmall,
+                    Text(stringResource(R.string.hm_sen_none_heard), style = MaterialTheme.typography.labelSmall,
                         color = HoneTextFaint)
                 }
             }
@@ -141,7 +145,7 @@ fun SensorsScreen() {
             }
             item(key = "sensors-title") {
                 Spacer(Modifier.height(4.dp))
-                Text("This phone", style = MaterialTheme.typography.titleMedium,
+                Text(stringResource(R.string.hm_sen_this_phone), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
             }
             items(channels, key = { it.id }) { SensorCard(it) }
@@ -166,7 +170,7 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "baro" -> Icons.Filled.Speed
     "light" -> Icons.Filled.LightMode
     "proximity" -> Icons.Filled.SocialDistance
-    "steps" -> Icons.Filled.DirectionsWalk
+    "steps" -> Icons.AutoMirrored.Filled.DirectionsWalk
     else -> Icons.Filled.Sensors
 }
 
@@ -186,7 +190,7 @@ private fun SensorCard(ch: SensorChannel) {
             Text(ch.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
             Text(
                 when {
-                    !ch.available -> "not on this device"
+                    !ch.available -> stringResource(R.string.hm_sen_not_on_device)
                     ch.detail.isNotEmpty() -> ch.detail
                     else -> ch.unit
                 },
@@ -215,22 +219,29 @@ private fun HoneDeviceCard(d: HoneDevice) {
             modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("Flipper ${d.deviceId.take(8)} · @${d.owner.ifEmpty { "?" }}",
+            Text(stringResource(R.string.hm_sen_flipper_owner, d.deviceId.take(8), d.owner.ifEmpty { "?" }),
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
             Text(
                 when {
-                    !d.signatureOk -> "signature BAD — ignored"
-                    d.chainOwnerOk == true -> "signed ✓ · owner verified on chain"
-                    d.chainOwnerOk == false -> "signed ✓ · owner NOT enrolled on chain"
-                    else -> "signed ✓ · checking chain…"
+                    !d.signatureOk -> stringResource(R.string.hm_sen_sig_bad)
+                    d.chainOwnerOk == true -> stringResource(R.string.hm_sen_owner_ok)
+                    d.chainOwnerOk == false -> stringResource(R.string.hm_sen_owner_not)
+                    else -> stringResource(R.string.hm_sen_checking)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (verified) HoneGreen else HoneTextFaint,
             )
             Text(
-                "${d.batteryPct}%${if (d.extPower) " ⚡" else ""}${if (d.paused) " · paused" else ""} · " +
-                    "${d.caps.joinToString(" ")} · reading #${d.newestReading} · ${d.rssi} dBm · ${ago}s ago" +
-                    " · relayed ${d.relayed}${if (d.queued > 0) " (${d.queued} queued)" else ""}",
+                listOfNotNull(
+                    "${d.batteryPct}%${if (d.extPower) " ⚡" else ""}",
+                    if (d.paused) stringResource(R.string.hm_sen_paused) else null,
+                    d.caps.joinToString(" "),
+                    stringResource(R.string.hm_sen_reading, d.newestReading),
+                    "${d.rssi} dBm",
+                    stringResource(R.string.hm_sen_ago, ago),
+                    if (d.queued > 0) stringResource(R.string.hm_sen_relayed_queued, d.relayed, d.queued)
+                    else stringResource(R.string.hm_sen_relayed, d.relayed),
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim,
             )
         }

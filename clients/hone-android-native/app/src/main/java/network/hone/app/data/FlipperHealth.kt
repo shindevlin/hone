@@ -27,7 +27,7 @@ object FlipperHealth {
         prefs(ctx).getStringSet("unreg_$devId", emptySet()) ?: emptySet()
 
     fun reasons(ctx: Context, devId: String): List<String> =
-        unregistered(ctx, devId).sorted().map { "sensor $it not registered on chain" }
+        unregistered(ctx, devId).sorted().map { ctx.getString(network.hone.app.R.string.dev_held_reason, it) }
 
     @Synchronized
     fun noteUnregistered(ctx: Context, devId: String, group: String) {

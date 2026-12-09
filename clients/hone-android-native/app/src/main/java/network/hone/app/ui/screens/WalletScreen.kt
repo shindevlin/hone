@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import network.hone.app.R
 import network.hone.app.data.Tx
 import network.hone.app.data.TxDirection
 import network.hone.app.data.TxStatus
@@ -63,34 +66,34 @@ fun WalletScreen(vm: WalletViewModel = viewModel(), onEarnings: () -> Unit = {},
         }
         YouHave(identity.balanceHunits.toLong().takeIf { identity.balanceKnown }, positions, acct, onEarnings)
 
-        Segmented(listOf("Send", "Back someone"), tab) { tab = it }
+        Segmented(listOf(stringResource(R.string.acc_tab_send), stringResource(R.string.acc_back_title)), tab) { tab = it }
         HoneBox {
-            if (acct.isEmpty()) Dim("This phone has no HONE account yet.")
+            if (acct.isEmpty()) Dim(stringResource(R.string.acc_no_account_yet))
             else if (tab == 0) SendFlow(acct, inline = true) else DelegateFlow(acct, inline = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LineButton("Receive", Modifier.weight(1f)) { showReceive = true }
-            LineButton("Sending key", Modifier.weight(1f)) { showKey = true }
+            LineButton(stringResource(R.string.acc_receive), Modifier.weight(1f)) { showReceive = true }
+            LineButton(stringResource(R.string.acc_sending_key), Modifier.weight(1f)) { showKey = true }
         }
         if (onSponsor != null) HoneBox(onClick = onSponsor) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bring people in", fontWeight = FontWeight.Bold, color = HoneText, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HoneTextDim)
+                Text(stringResource(R.string.acc_bring_people), fontWeight = FontWeight.Bold, color = HoneText, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = HoneTextDim)
             }
-            Dim("Invite someone, back a new listener, or make vouchers.")
+            Dim(stringResource(R.string.acc_bring_people_sub))
         }
         if (onCards != null) HoneBox(onClick = onCards) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bird cards", fontWeight = FontWeight.Bold, color = HoneText, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HoneTextDim)
+                Text(stringResource(R.string.acc_bird_cards), fontWeight = FontWeight.Bold, color = HoneText, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = HoneTextDim)
             }
-            Dim("Claim, send and keep cards for birds you found first.")
+            Dim(stringResource(R.string.acc_bird_cards_sub))
         }
 
-        Text("Recent", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText)
-        if (history.isEmpty()) Dim(if (identity.balanceKnown) "Nothing yet." else "Asking the network…")
+        Text(stringResource(R.string.acc_recent), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = HoneText)
+        if (history.isEmpty()) Dim(stringResource(if (identity.balanceKnown) R.string.acc_nothing_yet else R.string.acc_asking_network))
         if (history.isNotEmpty()) HoneBox { groupTx(history).take(20).forEach { (tx, n, sum) -> TxRow(tx, n, sum) } }
-        if (onKeys != null) TextButton(onKeys) { Text("Keys and grants (for experts)", color = HoneOrange, fontWeight = FontWeight.Bold) }
+        if (onKeys != null) TextButton(onKeys) { Text(stringResource(R.string.acc_keys_experts), color = HoneOrange, fontWeight = FontWeight.Bold) }
     }
 
     if (showReceive) ReceiveSheet(identity.name, identity.address) { showReceive = false }
@@ -104,7 +107,7 @@ private fun YouHave(free: Long?, positions: List<network.hone.app.data.HoneChain
     val others = positions?.filterNot { network.hone.app.data.HoneChain.isMine(acct, it.node) }?.sumOf { it.amount }
     fun f(h: Long?) = h?.let { network.hone.app.data.Plain.hone(it) } ?: "—"
     HoneBox {
-        Dim("You have")
+        Dim(stringResource(R.string.acc_you_have))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(f(if (free == null || own == null || others == null) null else free + own + others),
                 fontFamily = HoneMono, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = HoneText)
@@ -112,13 +115,13 @@ private fun YouHave(free: Long?, positions: List<network.hone.app.data.HoneChain
             Text("HONE", fontSize = 16.sp, color = HoneOrange, fontFamily = HoneMono, modifier = Modifier.padding(bottom = 6.dp))
         }
         Row(Modifier.fillMaxWidth()) {
-            listOf("Free to use" to free, "Set aside" to own, "Backing others" to others).forEach { (k, v) ->
+            listOf(stringResource(R.string.acc_free) to free, stringResource(R.string.acc_set_aside) to own, stringResource(R.string.acc_backing_others) to others).forEach { (k, v) ->
                 Column(Modifier.weight(1f)) { Dim(k); Mono(f(v)) }
             }
         }
         TextButton(onEarnings, contentPadding = PaddingValues(0.dp)) {
-            Text("Earnings: paid and waiting", color = HoneOrange, fontWeight = FontWeight.Bold)
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HoneOrange)
+            Text(stringResource(R.string.acc_earnings_link), color = HoneOrange, fontWeight = FontWeight.Bold)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = HoneOrange)
         }
     }
 }
@@ -148,9 +151,10 @@ private fun TxRow(tx: Tx, count: Int = 1, sum: Long = tx.amountHunits.toLong()) 
     val inbound = tx.direction == TxDirection.IN
     val sign = if (inbound) "+" else "−"
     val isTransfer = tx.counterparty.startsWith("@")
+    val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(network.hone.app.data.Plain.entry(if (isTransfer) "transfer" else tx.counterparty, !inbound, tx.counterparty) + if (count > 1) " ×$count" else "",
+            Text(network.hone.app.data.Plain.entry(ctx, if (isTransfer) "transfer" else tx.counterparty, !inbound, tx.counterparty) + if (count > 1) " ×$count" else "",
                 fontSize = 14.sp, color = HoneText)
             tx.memo?.let { Text(it, fontSize = 12.sp, color = HoneTextFaint) }
         }
@@ -164,9 +168,9 @@ private fun TxRow(tx: Tx, count: Int = 1, sum: Long = tx.amountHunits.toLong()) 
 @Composable
 private fun StatusChip(status: TxStatus) {
     val (text, color) = when (status) {
-        TxStatus.CONFIRMED -> "confirmed" to HoneGreen
-        TxStatus.PENDING -> "pending" to HoneAmber
-        TxStatus.FAILED -> "failed" to HoneRed
+        TxStatus.CONFIRMED -> stringResource(R.string.acc_tx_confirmed) to HoneGreen
+        TxStatus.PENDING -> stringResource(R.string.acc_tx_pending) to HoneAmber
+        TxStatus.FAILED -> stringResource(R.string.acc_tx_failed) to HoneRed
     }
     Text(text, style = MaterialTheme.typography.labelSmall, color = color)
 }
@@ -181,7 +185,7 @@ private fun ReceiveSheet(name: String, address: String, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Receive HONE", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.acc_receive_title), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(name, style = MaterialTheme.typography.bodyMedium, color = HoneTextDim)
             Spacer(Modifier.height(20.dp))
@@ -196,7 +200,7 @@ private fun ReceiveSheet(name: String, address: String, onDismiss: () -> Unit) {
                 Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
                     contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (copied) "Copied" else "Copy address")
+                Text(stringResource(if (copied) R.string.acc_copied else R.string.acc_copy_address))
             }
             Spacer(Modifier.height(24.dp))
         }

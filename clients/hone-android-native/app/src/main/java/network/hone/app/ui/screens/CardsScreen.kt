@@ -8,10 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.HoneChain
 import network.hone.app.ui.theme.*
 
@@ -30,19 +33,17 @@ fun CardsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HoneTitle("Bird cards", Modifier.weight(1f))
-            TextButton(onBack) { Text("Back", color = HoneOrange) }
+            HoneTitle(stringResource(R.string.hm_cards_title), Modifier.weight(1f))
+            TextButton(onBack) { Text(stringResource(R.string.fw_back), color = HoneOrange) }
         }
-        ComingSoon("Claim, send and keep cards",
-            "A card is made for a bird that was found first, or named, with proof (a voiceprint, a second listener or a photo). " +
-            "Claim it to your wallet, send it to someone, and every card keeps its story. \"Found by\" never changes.", gate)
-        if (gate == ChainGate.Live) Dim("Claiming and sending from the phone arrive in a coming app update.")
+        ComingSoon(stringResource(R.string.hm_cards_cs_title), stringResource(R.string.hm_cards_cs_body), gate)
+        if (gate == ChainGate.Live) Dim(stringResource(R.string.hm_cards_live_note))
         HoneBox {
-            Text("Your birds so far", fontWeight = FontWeight.Bold, color = HoneText)
-            Dim(kinds?.let { if (it == 0) "No catches on this phone yet. Catch birds in Listen." else "$it ${if (it == 1) "kind" else "kinds"} caught on this phone. Firsts and named birds can become cards." }
+            Text(stringResource(R.string.hm_cards_so_far), fontWeight = FontWeight.Bold, color = HoneText)
+            Dim(kinds?.let { if (it == 0) stringResource(R.string.hm_cards_none) else pluralStringResource(R.plurals.hm_cards_kinds, it, it) }
                 ?: "…")
         }
-        Dim("Cards are earned, never sold.", color = HoneTextFaint)
+        Dim(stringResource(R.string.hm_cards_earned), color = HoneTextFaint)
         Tech("BIRD_CARD_CLAIM · BIRD_CARD_SEND · /api/bird/:bird_id · /api/bird/card/:card")
     }
 }

@@ -15,12 +15,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import network.hone.app.R
 import network.hone.app.data.NodeSnapshot
 import network.hone.app.ui.components.StatCard
 import network.hone.app.ui.theme.HoneGreen
@@ -61,7 +63,7 @@ private fun Header(s: NodeSnapshot) {
         Spacer(Modifier.weight(1f))
         // Seat id + sealed epochs today from the chain; nothing when this device has no seat.
         s.seat?.let { seat ->
-            Text(seat + (s.sealedToday?.let { " · $it sealed today" } ?: ""),
+            Text(s.sealedToday?.let { stringResource(R.string.hm_node_seat_sealed, seat, it) } ?: seat,
                 style = MaterialTheme.typography.labelLarge, color = HoneTextDim)
         }
     }
@@ -75,7 +77,7 @@ private fun BalanceHero(s: NodeSnapshot) {
         animationSpec = tween(800, easing = FastOutSlowInEasing), label = "balance",
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("BALANCE", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+        Text(stringResource(R.string.hm_node_balance), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -94,14 +96,14 @@ private fun BalanceHero(s: NodeSnapshot) {
 private fun StatGrid(s: NodeSnapshot) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("EPOCH", s.epoch?.toString() ?: "—", Icons.Filled.Schedule,
+            StatCard(stringResource(R.string.hm_node_epoch), s.epoch?.toString() ?: "—", Icons.Filled.Schedule,
                 Modifier.weight(1f), accent = s.running)
-            StatCard("PEERS", s.peers.toString(), Icons.Filled.Hub, Modifier.weight(1f))
+            StatCard(stringResource(R.string.hm_node_peers), s.peers.toString(), Icons.Filled.Hub, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("MINER", if (s.isMiner) "ON" else "OFF", Icons.Filled.Memory,
+            StatCard(stringResource(R.string.hm_node_miner), stringResource(if (s.isMiner) R.string.hm_on else R.string.hm_off), Icons.Filled.Memory,
                 Modifier.weight(1f), valueMono = false, accent = s.isMiner && s.running)
-            StatCard("CLOCK", if (s.isClock) "ON" else "OFF", Icons.Filled.Timer,
+            StatCard(stringResource(R.string.hm_node_clock), stringResource(if (s.isClock) R.string.hm_on else R.string.hm_off), Icons.Filled.Timer,
                 Modifier.weight(1f), valueMono = false, accent = s.isClock && s.running)
         }
     }
@@ -114,7 +116,7 @@ private fun MineToggle(s: NodeSnapshot, onToggle: () -> Unit) {
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "press")
     val bg = if (s.running) HoneRed.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary
     val fg = if (s.running) HoneRed else MaterialTheme.colorScheme.onPrimary
-    val label = if (s.running) "Stop node" else "Start mining"
+    val label = stringResource(if (s.running) R.string.hm_node_stop else R.string.hm_node_start)
 
     Button(
         onClick = {

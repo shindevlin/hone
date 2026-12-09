@@ -1,5 +1,7 @@
 package network.hone.app.data
 
+import androidx.annotation.StringRes
+import network.hone.app.R
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.bouncycastle.math.ec.rfc8032.Ed25519
@@ -57,10 +59,11 @@ object VaultCrypto {
         return pk.toHex()
     }
 
-    /** Null when [seed] is the on-chain active key [chainPub]; otherwise why it is refused. */
-    fun checkAgainstChain(seed: ByteArray, chainPub: String?): String? = when {
-        chainPub.isNullOrBlank() -> "Could not read the account's active key from the chain; not imported"
-        pubOf(seed) != chainPub.trim().lowercase() -> "This is not the account's active key (public key does not match the chain); not imported"
+    /** Null when [seed] is the on-chain active key [chainPub]; otherwise a string resource saying why it is refused. */
+    @StringRes
+    fun checkAgainstChain(seed: ByteArray, chainPub: String?): Int? = when {
+        chainPub.isNullOrBlank() -> R.string.acc_err_chain_unread
+        pubOf(seed) != chainPub.trim().lowercase() -> R.string.acc_err_not_active_key
         else -> null
     }
 

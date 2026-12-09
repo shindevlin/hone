@@ -39,7 +39,7 @@ fun FirmwareScreen(onBack: () -> Unit, onHowTo: () -> Unit = {}) {
     LaunchedEffect(Unit) { while (true) { link = inst.link(); delay(2_000) } }
     LaunchedEffect(url) {
         rel = null; relErr = null
-        runCatching { inst.fetchRelease(url, appCode) }.onSuccess { rel = it }.onFailure { relErr = it.message }
+        runCatching { inst.fetchRelease(url, appCode) }.onSuccess { rel = it }.onFailure { relErr = (it as? FirmwarePackage.Refused)?.res?.takeIf { r -> r != 0 }?.let { r -> ctx.getString(r) } ?: it.message }
     }
     val busy = st is FirmwareInstaller.State.Working
     val noKey = FirmwarePackage.RELEASE_KEYS.isEmpty()
@@ -70,7 +70,7 @@ fun FirmwareScreen(onBack: () -> Unit, onHowTo: () -> Unit = {}) {
         if (noKey) Dim(stringResource(R.string.fw_no_key))
         when {
             rel != null -> Text(stringResource(R.string.fw_latest, rel!!.version))
-            relErr != null -> Dim(if (relErr!!.contains("(404)")) stringResource(R.string.fw_none_yet) else relErr!!)
+            relErr != null -> Dim(if (relErr!!.contains("404")) stringResource(R.string.fw_none_yet) else relErr!!)
             else -> Dim(stringResource(R.string.fw_checking))
         }
 

@@ -16,9 +16,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import network.hone.app.R
 import network.hone.app.service.NodeService
 import network.hone.app.sound.SoundSensing
 import network.hone.app.ui.theme.*
@@ -51,10 +54,10 @@ fun SoundCard() {
                 tint = if (enabled) HoneGreen else HoneTextFaint, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Sound sensing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.hm_sound_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (enabled) "${live.status} · ${live.framesHeard} clips · ${live.framesHuman} with voices dropped"
-                    else "bird check + ambient noise · off",
+                    if (enabled) stringResource(R.string.hm_sound_status, soundStatus(live.status), live.framesHeard, live.framesHuman)
+                    else stringResource(R.string.hm_sound_off),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (enabled) HoneGreen else HoneTextFaint,
                 )
@@ -66,15 +69,15 @@ fun SoundCard() {
         if (enabled) {
             Spacer(Modifier.height(10.dp))
             live.lastLeq?.let {
-                Text("Noise: ${"%.1f".format(it)} dBFS (uncalibrated)", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+                Text(stringResource(R.string.hm_sound_noise, "%.1f".format(it)), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             }
-            Text("This window: " + if (live.windowSpecies.isEmpty()) "no species yet" else "",
+            Text(if (live.windowSpecies.isEmpty()) stringResource(R.string.hm_sound_window_none) else stringResource(R.string.hm_sound_window),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             live.windowSpecies.take(6).forEach {
                 Text("  ${it.name} · ${(it.conf * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
             }
             if (live.reportsStored > 0) {
-                Text("${live.reportsStored} window reports kept", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+                Text(pluralStringResource(R.plurals.hm_sound_reports, live.reportsStored, live.reportsStored), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             }
         }
     }
@@ -83,15 +86,15 @@ fun SoundCard() {
         var ticked by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showNotice = false },
-            title = { Text("Sound sensing") },
+            title = { Text(stringResource(R.string.hm_sound_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(SoundSensing.NOTICE, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.hm_sound_notice, SoundSensing.CODE_URL), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { ticked = !ticked }) {
                         Checkbox(checked = ticked, onCheckedChange = { ticked = it })
-                        Text("I have checked my local laws and want to turn on Sound sensing.",
+                        Text(stringResource(R.string.hm_sound_laws),
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -103,9 +106,33 @@ fun SoundCard() {
                         add(Manifest.permission.RECORD_AUDIO)
                         if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
                     }.toTypedArray())
-                }) { Text("Turn on") }
+                }) { Text(stringResource(R.string.hm_sound_turn_on)) }
             },
-            dismissButton = { TextButton(onClick = { showNotice = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showNotice = false }) { Text(stringResource(R.string.hm_cancel)) } },
         )
+    }
+}
+
+/** SoundSensing keeps English status words (telemetry and DeviceStatus read them); this shows them translated. */
+@Composable
+fun soundStatus(s: String): String {
+    val num = Regex("""\d+""").find(s)?.value ?: ""
+    return when {
+        s == "starting…" -> stringResource(R.string.hm_snd_starting)
+        s == "off" -> stringResource(R.string.hm_snd_off)
+        s == "listening" -> stringResource(R.string.hm_snd_listening)
+        s == "waiting" -> stringResource(R.string.hm_snd_waiting)
+        s == "checking for birds" -> stringResource(R.string.hm_snd_checking)
+        s == "paused: playing a reference call" -> stringResource(R.string.hm_snd_reference)
+        s == "microphone permission needed" -> stringResource(R.string.hm_snd_permission)
+        s == "paused: moving fast (vehicle)" -> stringResource(R.string.hm_snd_vehicle)
+        s == "paused: microphone in use by another app" -> stringResource(R.string.hm_snd_other_app)
+        s == "mic busy or blocked" -> stringResource(R.string.hm_snd_busy)
+        s.startsWith("microphone silenced by Android") -> stringResource(R.string.hm_snd_silenced)
+        s.startsWith("paused: battery low") -> stringResource(R.string.hm_snd_battery, num)
+        s.startsWith("quiet: next check in") -> stringResource(R.string.hm_snd_quiet, num)
+        s.startsWith("model missing") -> stringResource(R.string.hm_snd_model_missing)
+        s.startsWith("error:") -> stringResource(R.string.hm_snd_error, s.removePrefix("error:").trim())
+        else -> s
     }
 }

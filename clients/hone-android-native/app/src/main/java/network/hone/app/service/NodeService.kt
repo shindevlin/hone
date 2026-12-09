@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import network.hone.app.R
 import network.hone.app.data.AndroidSensorKeyStore
 import network.hone.app.data.DeviceSensorIdentity
 import network.hone.app.data.NodeSensorTransport
@@ -73,7 +74,7 @@ class NodeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundCompat(buildNotification("Starting sensor node…"))
+        startForegroundCompat(buildNotification(getString(R.string.hm_svc_starting)))
         if (network.hone.app.telemetry.Telemetry.serviceStartedMs == 0L)
             network.hone.app.telemetry.Telemetry.serviceStartedMs = System.currentTimeMillis()
         // Only what an operator asked to submit; nothing when no channels are configured (battery).
@@ -226,7 +227,7 @@ class NodeService : Service() {
             publishPublic()
             val avail = capture.availableCount()
             if (sub == null || keystore == null || coordinator == null) {
-                updateNotification("$avail sensors · read-only capture")
+                updateNotification(resources.getQuantityString(R.plurals.hm_svc_readonly, avail, avail))
                 continue
             }
             for (ch in capture.channels.value) {
@@ -281,7 +282,7 @@ class NodeService : Service() {
             network.hone.app.telemetry.Telemetry.sensorAccepted.set(accepted)
             network.hone.app.telemetry.Telemetry.sensorRejected.set(rejected)
             network.hone.app.telemetry.Telemetry.sensorLastError = lastError
-            updateNotification("$avail sensors · $accepted accepted · $rejected rejected")
+            updateNotification(resources.getQuantityString(R.plurals.hm_svc_stats, avail, avail, accepted, rejected))
         }
     }
 
@@ -346,7 +347,7 @@ class NodeService : Service() {
 
     private fun buildNotification(status: String): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("HONE sensor node")
+            .setContentTitle(getString(R.string.hm_svc_title))
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
@@ -376,8 +377,8 @@ class NodeService : Service() {
         fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
-                    CHANNEL_ID, "HONE node", NotificationManager.IMPORTANCE_LOW,
-                ).apply { description = "Keeps your sensor node submitting in the background." }
+                    CHANNEL_ID, ctx.getString(R.string.hm_svc_channel), NotificationManager.IMPORTANCE_LOW,
+                ).apply { description = ctx.getString(R.string.hm_svc_channel_desc) }
                 ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
             }
         }

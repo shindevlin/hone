@@ -1,5 +1,7 @@
 package network.hone.app.data
 
+import android.content.Context
+import network.hone.app.R
 import org.json.JSONObject
 
 /**
@@ -61,8 +63,52 @@ object HoneChain {
     fun seatsOn(): Boolean? = gate("/api/sensor/seat/$ZERO", "seat_register_from_epoch")
 }
 
-/** Plain words for chain names. Technical names stay in expert rows. */
+/**
+ * Plain words for chain names. Technical names stay in expert rows.
+ * The Context overloads give the phone's language; the English-only ones without a Context
+ * stay for callers that have not moved to them yet.
+ */
 object Plain {
+    private val ROLE_RES = mapOf(
+        "clock" to R.string.acc_role_clock, "decide" to R.string.acc_role_decide, "sensor" to R.string.acc_role_sensor,
+        "storage" to R.string.acc_role_storage, "service" to R.string.acc_role_service, "verifier" to R.string.acc_role_verifier,
+        "miner" to R.string.acc_role_miner, "mempool" to R.string.acc_role_mempool,
+    )
+    fun role(ctx: Context, r: String) = ROLE_RES[r]?.let { ctx.getString(it) } ?: r
+
+    fun metric(ctx: Context, m: String): String = when {
+        m == "ble.crowd" -> ctx.getString(R.string.acc_metric_ble_crowd)
+        m == "hone.devices" -> ctx.getString(R.string.acc_metric_hone_devices)
+        m == "mobile_ap" -> ctx.getString(R.string.acc_metric_mobile_ap)
+        m == "wifi.ap_count" -> ctx.getString(R.string.acc_metric_wifi_aps)
+        m == "wifi.rssi_max" -> ctx.getString(R.string.acc_metric_wifi_max)
+        m == "wifi.rssi_p50" -> ctx.getString(R.string.acc_metric_wifi_p50)
+        m.startsWith("wifi.band.") -> ctx.getString(R.string.acc_metric_wifi_band, m.removePrefix("wifi.band.").removeSuffix("g"))
+        m.startsWith("subghz") -> ctx.getString(R.string.acc_metric_subghz)
+        m.startsWith("ir") -> ctx.getString(R.string.acc_metric_ir)
+        m.startsWith("sound") || m.startsWith("bird") -> ctx.getString(R.string.acc_metric_sound)
+        else -> metric(m)
+    }
+
+    fun reason(ctx: Context, status: String, windowHours: Long): String = when (status) {
+        "proven" -> ctx.getString(R.string.acc_reason_proven)
+        "pending" -> ctx.getString(R.string.acc_reason_pending, windowHours)
+        "void" -> ctx.getString(R.string.acc_reason_void)
+        else -> status
+    }
+
+    fun entry(ctx: Context, type: String, out: Boolean, other: String): String = when (type) {
+        "transfer", "" -> ctx.getString(if (out) R.string.acc_entry_sent_to else R.string.acc_entry_from, other)
+        "clock-reward" -> ctx.getString(R.string.acc_entry_clock)
+        "storage-reward" -> ctx.getString(R.string.acc_entry_storage)
+        "mempool-reward" -> ctx.getString(R.string.acc_entry_mempool)
+        "service-reward" -> ctx.getString(R.string.acc_entry_service)
+        "miner-reward", "mine-reward" -> ctx.getString(R.string.acc_entry_miner)
+        "sensor-reward" -> ctx.getString(R.string.acc_entry_sensor)
+        "decide-reward" -> ctx.getString(R.string.acc_entry_decide)
+        else -> entry(type, out, other)
+    }
+
     val ROLE = mapOf(
         "clock" to "Timekeeper", "decide" to "Checking panel", "sensor" to "Sensor", "storage" to "Storage",
         "service" to "Services", "verifier" to "Verifier", "miner" to "Miner", "mempool" to "Relay",

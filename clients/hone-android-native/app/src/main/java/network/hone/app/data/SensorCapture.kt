@@ -12,6 +12,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.hone.app.R
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.sqrt
 
@@ -62,13 +63,13 @@ class SensorCapture(private val ctx: Context) : SensorEventListener, LocationLis
     val channels: StateFlow<List<SensorChannel>> = _channels
 
     private fun labelFor(id: String) = when (id) {
-        "gnss" -> "GNSS"; "accel" -> "Accelerometer"; "gyro" -> "Gyroscope"
-        "mag" -> "Magnetometer"; "baro" -> "Barometer"; "light" -> "Light"
-        "proximity" -> "Proximity"; "steps" -> "Step counter"; else -> id
+        "gnss" -> "GNSS"; "accel" -> ctx.getString(R.string.dev_sensor_accel); "gyro" -> ctx.getString(R.string.dev_sensor_gyro)
+        "mag" -> ctx.getString(R.string.dev_sensor_mag); "baro" -> ctx.getString(R.string.dev_sensor_baro); "light" -> ctx.getString(R.string.dev_sensor_light)
+        "proximity" -> ctx.getString(R.string.dev_sensor_proximity); "steps" -> ctx.getString(R.string.dev_sensor_steps); else -> id
     }
     private fun unitFor(id: String) = when (id) {
         "gnss" -> "° lat/lon"; "accel", "gyro" -> "m/s²"; "mag" -> "µT"
-        "baro" -> "hPa"; "light" -> "lux"; "proximity" -> "cm"; "steps" -> "steps"; else -> ""
+        "baro" -> "hPa"; "light" -> "lux"; "proximity" -> "cm"; "steps" -> ctx.getString(R.string.dev_sensor_unit_steps); else -> ""
     }
 
     private fun discover(): List<SensorChannel> {

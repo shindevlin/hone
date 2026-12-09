@@ -1,6 +1,7 @@
 package network.hone.app.account
 
 import android.content.Context
+import network.hone.app.R
 import network.hone.app.sightings.RoleKeys
 import network.hone.app.telemetry.Canonical
 import network.hone.app.telemetry.Telemetry
@@ -112,10 +113,10 @@ object AccountStore {
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             val j = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
-            if (code >= 400) throw Failure(j.optString("error").ifEmpty { "Something went wrong ($code). Try again." })
+            if (code >= 400) throw Failure(j.optString("error").ifEmpty { ctx.getString(R.string.acc_err_generic, code) })
             return j
         } catch (e: java.io.IOException) {
-            throw Failure("No connection. Check your internet and try again.")
+            throw Failure(ctx.getString(R.string.acc_err_offline))
         } finally { c.disconnect() }
     }
 
@@ -158,8 +159,8 @@ object AccountStore {
 
     /** Settings › Account: tie the signed-in email account to this phone's chain account (posting key). */
     fun tieChain(ctx: Context) {
-        val email = email(ctx) ?: throw Failure("Please sign in first.")
-        val proof = chainProof(ctx, email) ?: throw Failure("Import your posting key first (Settings › Account keys).")
+        val email = email(ctx) ?: throw Failure(ctx.getString(R.string.acc_err_sign_in_first))
+        val proof = chainProof(ctx, email) ?: throw Failure(ctx.getString(R.string.acc_err_import_posting))
         saveSession(ctx, call(ctx, "POST", "/chain", JSONObject().put("chain", proof), auth = true))
     }
 

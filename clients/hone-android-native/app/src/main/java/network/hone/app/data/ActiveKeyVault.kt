@@ -21,6 +21,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import kotlin.coroutines.resume
+import network.hone.app.R
 
 /**
  * The account's ACTIVE key (sends HONE, backs people, sets the agent key).
@@ -114,14 +115,14 @@ object ActiveKeyVault {
     suspend fun import(activity: FragmentActivity, privHex: String, password: CharArray, chainActivePub: String?, biometric: Boolean): String? {
         var seed: ByteArray? = null
         try {
-            if (password.size < MIN_PASSWORD) return "Use a password of at least $MIN_PASSWORD characters"
-            seed = runCatching { VaultCrypto.parseSeedHex(privHex) }.getOrElse { return it.message }
-            VaultCrypto.checkAgainstChain(seed, chainActivePub)?.let { return it }
+            if (password.size < MIN_PASSWORD) return activity.getString(R.string.acc_err_pw_short, MIN_PASSWORD)
+            seed = runCatching { VaultCrypto.parseSeedHex(privHex) }.getOrElse { return activity.getString(R.string.acc_err_hex, privHex.trim().length) }
+            VaultCrypto.checkAgainstChain(seed, chainActivePub)?.let { return activity.getString(it) }
             val s = seed
             val inner = withContext(Dispatchers.Default) { VaultCrypto.seal(s, password) }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, newKey(activity, biometric)) }
-            val ready = if (biometric) authenticate(activity, cipher, "Add fingerprint lock", "Your password is still needed for every use")
-                ?: run { remove(activity); return "Fingerprint cancelled; not imported" } else cipher
+            val ready = if (biometric) authenticate(activity, cipher, activity.getString(R.string.acc_bio_add_title), activity.getString(R.string.acc_bio_add_sub))
+                ?: run { remove(activity); return activity.getString(R.string.acc_fp_cancel_import) } else cipher
             val blob = VaultCrypto.wrap(ready, inner)
             withContext(Dispatchers.IO) {
                 val d = dir(activity); d.mkdirs()
@@ -135,7 +136,7 @@ object ActiveKeyVault {
             prefs(activity).edit().clear().apply()
             return null
         } catch (e: Exception) {
-            return "Could not store the key (${e.javaClass.simpleName})"
+            return activity.getString(R.string.acc_err_store, e.javaClass.simpleName)
         } finally { seed?.fill(0); password.fill('\u0000') }
     }
 
@@ -165,23 +166,23 @@ object ActiveKeyVault {
      */
     suspend fun sign(activity: FragmentActivity, message: String, confirm: VaultPrompt.Confirm): Signed {
         if (!has(activity)) return Signed.Failed(if (hasLegacy(activity))
-            "The sending key on this phone uses the old fingerprint-only lock. Remove it and import it again with a password." else "No active key on this phone")
+            activity.getString(R.string.acc_legacy_sign) else activity.getString(R.string.acc_no_active_key))
         var error: String? = null
         while (true) {
             val password = VaultPrompt.ask(confirm.copy(error = error, waitUntil = System.currentTimeMillis() + waitMs(activity)))
-                ?: return Signed.Failed("Cancelled; nothing was signed")
+                ?: return Signed.Failed(activity.getString(R.string.acc_cancelled))
             try {
                 val wait = waitMs(activity)
-                if (wait > 0) { error = "Too many wrong passwords. Try again in ${(wait + 999) / 1000} s."; continue }
+                if (wait > 0) { error = activity.getString(R.string.acc_too_many, (wait + 999) / 1000); continue }
                 val outer = withContext(Dispatchers.IO) { file(activity).readBytes() }
-                val key = existingKey() ?: return Signed.Failed("Active key protection is missing; remove and import the key again")
+                val key = existingKey() ?: return Signed.Failed(activity.getString(R.string.acc_protection_missing))
                 val cipher = try {
                     Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, VaultCrypto.outerIv(outer)) }
                 } catch (e: KeyPermanentlyInvalidatedException) {
-                    return Signed.Failed("Your fingerprints changed, which retired the stored key. Remove it and import again.")
+                    return Signed.Failed(activity.getString(R.string.acc_fp_changed))
                 }
-                val ready = if (usesBiometric(activity)) authenticate(activity, cipher, confirm.action, "Fingerprint, then your password is checked")
-                    ?: return Signed.Failed("Fingerprint cancelled; nothing was signed") else cipher
+                val ready = if (usesBiometric(activity)) authenticate(activity, cipher, confirm.action, activity.getString(R.string.acc_bio_sign_sub))
+                    ?: return Signed.Failed(activity.getString(R.string.acc_fp_cancel_sign)) else cipher
                 val inner = VaultCrypto.unwrap(ready, outer)
                 val (sig, pub) = withContext(Dispatchers.Default) {
                     VaultCrypto.signOnce(inner, password, message.toByteArray(Charsets.UTF_8))
@@ -191,11 +192,11 @@ object ActiveKeyVault {
             } catch (e: VaultCrypto.WrongPassword) {
                 failed(activity)
                 val left = VaultBackoff.FREE - failures(activity)
-                error = if (left > 0) "Wrong password ($left more before a wait)" else "Wrong password. Wait ${(waitMs(activity) + 999) / 1000} s."
+                error = if (left > 0) activity.getString(R.string.acc_wrong_pw_left, left) else activity.getString(R.string.acc_wrong_pw_wait, (waitMs(activity) + 999) / 1000)
             } catch (e: VaultCrypto.Tampered) {
-                return Signed.Failed("The stored key is damaged or was changed. Remove it and import it again.")
+                return Signed.Failed(activity.getString(R.string.acc_tampered))
             } catch (e: Exception) {
-                return Signed.Failed("Signing failed (${e.javaClass.simpleName})")
+                return Signed.Failed(activity.getString(R.string.acc_sign_failed, e.javaClass.simpleName))
             } finally { password.fill('\u0000') }
         }
     }
@@ -214,7 +215,7 @@ object ActiveKeyVault {
                         }
                     })
                 val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle)
-                    .setAllowedAuthenticators(BIOMETRIC_STRONG).setNegativeButtonText("Cancel").build()
+                    .setAllowedAuthenticators(BIOMETRIC_STRONG).setNegativeButtonText(activity.getString(R.string.acc_cancel)).build()
                 prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
                 cont.invokeOnCancellation { runCatching { prompt.cancelAuthentication() } }
             }

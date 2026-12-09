@@ -190,7 +190,7 @@ class BleFlipper private constructor(private val gatt: BluetoothGatt, private va
         suspend fun open(ctx: Context, d: BluetoothDevice): BleFlipper {
             val cb = Cb()
             val g = d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
-            if (!withTimeout(20_000) { cb.ready.await() }) { runCatching { g.close() }; error("Flipper serial service not found; is Bluetooth on and paired?") }
+            if (!withTimeout(20_000) { cb.ready.await() }) { runCatching { g.close() }; error(ctx.getString(network.hone.app.R.string.dev_fw_ble_no_service)) }
             return BleFlipper(g, cb)
         }
     }

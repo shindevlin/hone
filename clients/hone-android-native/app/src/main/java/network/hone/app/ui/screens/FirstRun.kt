@@ -83,6 +83,7 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var verify by remember { mutableStateOf(false) }
+    val googleFailed = stringResource(R.string.acc_google_failed_short)
     val consent = if (ref.isBlank() || ref == "none") stringResource(R.string.ob_consent_pool) else stringResource(R.string.ob_consent_ref, ref.trim().lowercase())
 
     if (verify) { VerifyForm(onDone = onSignedIn); return }
@@ -95,7 +96,7 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
     Page {
         Title(stringResource(R.string.ob_welcome_title))
         Body(stringResource(R.string.ob_welcome_sub), dim = true)
-        AccountStore.chainAccount(ctx)?.let { Body("This email account becomes @$it: the same account and data as this phone.", dim = true) }
+        AccountStore.chainAccount(ctx)?.let { Body(stringResource(R.string.acc_email_becomes, it), dim = true) }
         if (mode == "signup") OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.ob_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
@@ -130,15 +131,15 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
                         AccountStore.google(ctx, credential.idToken, credential.id, mode == "signup" && tick, consent, ref)
                     }
                     if (needsVerify) { verify = true; busy = false } else onSignedIn()
-                } catch (e: Exception) { err = e.message ?: "Couldn't sign in with Google." }
+                } catch (e: Exception) { err = e.message ?: googleFailed }
                 busy = false
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
+        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.acc_google_continue)) }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         TextButton({ mode = if (mode == "signup") "code" else "signup"; err = null }) {
             Text(stringResource(if (mode == "signup") R.string.ob_have_account else R.string.ob_new_account))
         }
-        if (mode == "login") TextButton({ mode = "reset"; err = null }) { Text("Forgot your password?") }
+        if (mode == "login") TextButton({ mode = "reset"; err = null }) { Text(stringResource(R.string.acc_forgot_pw)) }
         if (mode == "login") TextButton({ mode = "code"; err = null }) { Text(stringResource(R.string.ob_use_code)) }
         TextButton(onSkip) { Text(stringResource(R.string.ob_skip), color = HoneTextDim) }
         Spacer(Modifier.height(12.dp))
@@ -164,7 +165,7 @@ fun CodeForm(startEmail: String, ref: String, consent: String, onSignedIn: () ->
     Page {
         Title(stringResource(R.string.ob_sign_in))
         Body(stringResource(R.string.ob_code_hint), dim = true)
-        AccountStore.chainAccount(ctx)?.let { Body("This email account becomes @$it: the same account and data as this phone.", dim = true) }
+        AccountStore.chainAccount(ctx)?.let { Body(stringResource(R.string.acc_email_becomes, it), dim = true) }
         OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true, enabled = !sent,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
         if (sent) {
@@ -213,27 +214,27 @@ fun ResetForm(startEmail: String, onDone: (String) -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     Page {
-        Title("Reset your password")
-        Body("We'll email you a 6-digit code. It works for 10 minutes.", dim = true)
+        Title(stringResource(R.string.acc_reset_title))
+        Body(stringResource(R.string.acc_reset_body), dim = true)
         OutlinedTextField(email, { email = it.trim() }, label = { Text(stringResource(R.string.ob_email)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
         if (sent) {
-            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit code") }, singleLine = true,
+            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.ob_code_label)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(pw, { pw = it }, label = { Text("New password (10 characters or more)") }, singleLine = true,
+            OutlinedTextField(pw, { pw = it }, label = { Text(stringResource(R.string.acc_reset_new_pw)) }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth())
         }
         msg?.let { Body(it, dim = true) }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-        if (!sent) BigButton("Send code", enabled = email.contains("@") && !busy) {
+        if (!sent) BigButton(stringResource(R.string.acc_send_code), enabled = email.contains("@") && !busy) {
             busy = true; err = null
             scope.launch {
                 withContext(Dispatchers.IO) { runCatching { AccountStore.resetStart(ctx, email) } }
                     .onSuccess { msg = it.ifEmpty { null }; sent = true }.onFailure { err = it.message }
                 busy = false
             }
-        } else BigButton("Set new password", enabled = code.length == 6 && pw.length >= 10 && !busy) {
+        } else BigButton(stringResource(R.string.acc_set_new_pw), enabled = code.length == 6 && pw.length >= 10 && !busy) {
             busy = true; err = null
             scope.launch {
                 withContext(Dispatchers.IO) { runCatching { AccountStore.resetFinish(ctx, email, code, pw) } }
@@ -242,7 +243,7 @@ fun ResetForm(startEmail: String, onDone: (String) -> Unit) {
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        TextButton({ onDone(email) }) { Text("Back to sign in") }
+        TextButton({ onDone(email) }) { Text(stringResource(R.string.acc_back_to_sign_in)) }
     }
 }
 
@@ -336,7 +337,7 @@ fun AddCameraFlow(onDone: () -> Unit) {
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(c.name ?: "Camera", style = MaterialTheme.typography.titleMedium)
+                            Text(c.name ?: stringResource(R.string.acc_camera), style = MaterialTheme.typography.titleMedium)
                             Text(c.host, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                         }
                         Button({ pick = c; err = null; step = "login" }) { Text(stringResource(R.string.fr_use_this)) }
@@ -374,14 +375,15 @@ fun AddCameraFlow(onDone: () -> Unit) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(when (p.tier) { "A" -> stringResource(R.string.fr_tier_a); "B" -> stringResource(R.string.fr_tier_b); else -> stringResource(R.string.fr_tier_c) },
                         style = MaterialTheme.typography.titleMedium)
-                    Text("Tier ${p.tier} · ${p.rate / 1000} kHz ${p.codec} · ${p.kbps} kbps" + (p.noiseDb?.let { " · background $it dB" } ?: ""),
+                    Text(p.noiseDb?.let { stringResource(R.string.acc_tier_tech_noise, p.tier, p.rate / 1000, p.codec, p.kbps, it) }
+                        ?: stringResource(R.string.acc_tier_tech, p.tier, p.rate / 1000, p.codec, p.kbps),
                         style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                 }
             }
             BigButton(stringResource(R.string.fr_continue)) { step = "privacy" }
         }
         "privacy" -> {
-            Body(if (mic) network.hone.app.sound.SoundSensing.NOTICE else stringResource(R.string.fr_privacy))
+            Body(if (mic) stringResource(R.string.hm_sound_notice, network.hone.app.sound.SoundSensing.CODE_URL) else stringResource(R.string.fr_privacy))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(tick, { tick = it }); Text(stringResource(R.string.fr_rules_tick), style = MaterialTheme.typography.bodyMedium)
             }
@@ -398,7 +400,7 @@ fun AddCameraFlow(onDone: () -> Unit) {
                 } else {
                     val p = probe!!
                     val seat = network.hone.app.telemetry.Telemetry.seatPub(ctx)
-                    val st = Station(StationSetup.stationId(p.idSource, p.idValue, seat), p.model ?: "Camera", p.host, p.port, p.path,
+                    val st = Station(StationSetup.stationId(p.idSource, p.idValue, seat), p.model ?: ctx.getString(R.string.acc_camera), p.host, p.port, p.path,
                         pick?.onvif, p.codec, p.rate, p.tier, stationCell(ctx), p.idSource, true, System.currentTimeMillis())
                     StationStore.saveCreds(ctx, st.id, user, pass); pass = ""
                     StationStore.save(ctx, st)

@@ -11,6 +11,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import network.hone.app.MainActivity
+import network.hone.app.R
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -69,14 +70,14 @@ object DeviceSync {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Device history", NotificationManager.IMPORTANCE_HIGH))
+            NotificationChannel(CHANNEL, ctx.getString(R.string.dev_hist_channel), NotificationManager.IMPORTANCE_HIGH))
         val pi = PendingIntent.getActivity(ctx, key.hashCode(), Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(key, NOTIFY_ID, NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("HONE: $key paused")
-            .setContentText(MISMATCH_TEXT)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$MISMATCH_TEXT\n\nSettings → Device history → Re-anchor, once you are sure this is the only copy."))
+            .setContentTitle(ctx.getString(R.string.dev_hist_paused, key))
+            .setContentText(ctx.getString(R.string.dev_hist_mismatch))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(ctx.getString(R.string.dev_hist_mismatch) + "\n\n" + ctx.getString(R.string.dev_hist_reanchor_hint)))
             .setContentIntent(pi).setAutoCancel(false).build())
     }
 

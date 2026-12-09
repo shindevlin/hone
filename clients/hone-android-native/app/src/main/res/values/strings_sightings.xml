@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things (FindThingsScreen + FindMyScreen) -->
+    <string name="sig_findmy_title">Find my things</string>
+    <string name="sig_search_again">Search again</string>
+    <string name="sig_unlocated">unlocated</string>
+
+    <!-- Find my things, plain view (FindThingsScreen) -->
+    <string name="sig_things_loading">Looking through the last 7 days…</string>
+    <string name="sig_things_empty">No things yet. Add a tag, a Flipper or an old phone under Keys and sharing.</string>
+    <string name="sig_seen">Seen %1$s</string>
+    <string name="sig_seen_within">Seen %1$s · within about %2$d m</string>
+    <string name="sig_not_seen">Not seen in the last 7 days</string>
+    <string name="sig_things_cell_line">cell %1$s · %2$d dBm · via %3$s</string>
+    <string name="sig_show_on_map">Show on a map</string>
+    <string name="sig_keys_and_sharing">Keys and sharing</string>
+    <string name="sig_things_privacy">Other HONE devices spot your things without knowing what or whose they are. Only you, and people you share with, can read where they were.</string>
+    <string name="sig_just_now">just now</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="one">%1$d min ago</item>
+        <item quantity="other">%1$d min ago</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="one">%1$d h ago</item>
+        <item quantity="other">%1$d h ago</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing (FindMyScreen) -->
+    <string name="sig_findmy_intro">Last 7 days. Sightings: this phone only (indexer later). Account: %1$s</string>
+    <string name="sig_wallet_keys_title">Wallet keys on this phone</string>
+    <string name="sig_role_has">%1$s yes</string>
+    <string name="sig_role_missing">%1$s no</string>
+    <string name="sig_active_in_wallet">active: Wallet</string>
+    <string name="sig_help_memo">memo key: decrypts location shares sent to your account.</string>
+    <string name="sig_help_posting">posting key: signs bird uploads from this phone.</string>
+    <string name="sig_key_bad_hex">Expected 64 hex characters (0-9, a-f); got %1$d</string>
+    <string name="sig_key_imported_unregistered">%1$s key imported (not registered on chain)</string>
+    <string name="sig_key_imported_matches">%1$s key imported (matches chain)</string>
+    <string name="sig_key_field">%1$s private key (64 hex)</string>
+    <string name="sig_key_import">Import %1$s key</string>
+    <string name="sig_my_devices">My devices</string>
+    <string name="sig_device_name">Device name</string>
+    <string name="sig_device_pub">Device public key (64 hex)</string>
+    <string name="sig_add_device">Add device</string>
+    <string name="sig_share_title">Share a device\'s location</string>
+    <string name="sig_share_with">Account to share with</string>
+    <string name="sig_unknown_device">unknown device</string>
+    <string name="sig_error">error</string>
+    <string name="sig_share_status">share %1$s -> %2$s: %3$s</string>
+    <string name="sig_revoke_status">revoke %1$s -> %2$s: %3$s</string>
+    <string name="sig_sign_share">Share location</string>
+    <string name="sig_sign_revoke">Revoke location share</string>
+    <string name="sig_sign_what">Your account memory (Find My sharing entry)</string>
+    <string name="sig_share_btn">Share (this month + next)</string>
+    <string name="sig_revoke">Revoke</string>
+    <string name="sig_revoke_note">Revoking deletes the grant; month keys already received stay valid until those months end.</string>
+    <string name="sig_shared_with_me">Shared with me</string>
+    <string name="sig_shared_with_me_count">shared with me: %1$d</string>
+    <string name="sig_import_memo_first">import your memo key to receive shares</string>
+    <string name="sig_refresh">Refresh</string>
+    <string name="sig_shared_from">from: %1$s</string>
+    <string name="sig_none">none</string>
+    <string name="sig_months">months %1$s</string>
+    <string name="sig_sightings">Sightings</string>
+    <string name="sig_searching">Searching…</string>
+    <string name="sig_no_sightings">No sightings yet.</string>
+    <string name="sig_accuracy_m"> · ±%1$d m</string>
+    <string name="sig_sighting_line">cell %1$s%2$s · %3$d dBm · window %4$d · via %5$s</string>
+
+    <!-- Find my things, hardware grant card (FindMyScreen) -->
+    <string name="sig_hw_title">Hardware grant</string>
+    <string name="sig_hw_body">Your hide key stays on your wallet host. It grants this phone\'s hardware key; device seeds are imported into the phone\'s secure hardware and never leave it.</string>
+    <string name="sig_hw_key_none">hardware key: not created yet</string>
+    <string name="sig_hw_key">hardware key %1$s… in %2$s</string>
+    <string name="sig_hw_no_grant">no grant imported</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="one">grant from \@%1$s: %2$d device</item>
+        <item quantity="other">grant from \@%1$s: %2$d devices</item>
+    </plurals>
+    <string name="sig_hw_test_grant">TEST grant</string>
+    <string name="sig_hw_export_failed">export failed: %1$s</string>
+    <string name="sig_hw_import_failed">import failed: %1$s</string>
+    <string name="sig_hw_selftest_failed">self-test failed: %1$s</string>
+    <string name="sig_hw_forget_failed">forget failed: %1$s</string>
+    <string name="sig_hw_exported">hardware key exported: %1$s</string>
+    <string name="sig_hw_export">Export hardware key</string>
+    <string name="sig_hw_import">Import grant</string>
+    <string name="sig_hw_selftest_ok">self-test: lids %1$d/%2$d match · test sighting decrypted</string>
+    <string name="sig_hw_selftest_bad">self-test: lids %1$d/%2$d match · test sighting NOT decrypted</string>
+    <string name="sig_hw_selftest">Self-test</string>
+    <string name="sig_hw_removed">grant removed from this phone</string>
+    <string name="sig_hw_remove">Remove grant</string>
+
+    <!-- Find my things, messages from the sightings code (FindMy, HwKeys, RoleKeys) -->
+    <string name="sig_src_this_phone">this phone</string>
+    <string name="sig_no_memo_key">%1$s has no memo key on chain</string>
+    <string name="sig_not_in_grant">this device is not in this phone\'s hardware grant</string>
+    <string name="sig_no_node">no node reachable</string>
+    <string name="sig_not_signed">not signed</string>
+    <string name="sig_key_expected_hex">expected 64 hex characters</string>
+    <string name="sig_key_chain_mismatch">does not match the account\'s on-chain %1$s key</string>
+    <string name="sig_hw_no_bundle">no %1$s in %2$s</string>
+    <string name="sig_hw_wrong_phone">bundle is for another phone\'s hardware key</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="one">imported %1$d device seed into %2$s</item>
+        <item quantity="other">imported %1$d device seeds into %2$s</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="one">imported %1$d device seed into %2$s (TEST grant)</item>
+        <item quantity="other">imported %1$d device seeds into %2$s (TEST grant)</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">no self-test vectors in this grant</string>
+    <string name="sig_hw_seed_missing">seed not in hardware</string>
+
+    <!-- Coverage card issues (SightingsEngine, IdAdvertiser) -->
+    <string name="sig_issue_location_denied">location denied: readings kept unlocated, nothing queued</string>
+    <string name="sig_issue_location_foreground">location only while app open (allow \'all the time\')</string>
+    <string name="sig_issue_h3">H3 unavailable</string>
+    <string name="sig_issue_no_grant">no hardware grant: provisional identity (Find my things > hardware grant)</string>
+    <string name="sig_issue_adv_permission">Bluetooth advertise permission missing</string>
+    <string name="sig_adv_no_permission">no BLUETOOTH_ADVERTISE permission</string>
+    <string name="sig_adv_no_advertiser">no BLE advertiser (Bluetooth off?)</string>
+    <string name="sig_adv_failed">advertise failed (%1$d)</string>
+    <string name="sig_adv_error">advertise error</string>
+</resources>

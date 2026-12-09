@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -35,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.hone.app.MainActivity
+import network.hone.app.R
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -202,13 +204,13 @@ object AppUpdate {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.dev_upd_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(ctx, 7, Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(7101, NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("HONE update available")
-            .setContentText("Open HONE to download and install it.")
+            .setContentTitle(ctx.getString(R.string.dev_upd_available_title))
+            .setContentText(ctx.getString(R.string.dev_upd_available_text))
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 }
@@ -233,12 +235,12 @@ class UpdateStatusReceiver : android.content.BroadcastReceiver() {
                 if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) return
                 val nm = ctx.getSystemService(NotificationManager::class.java)
-                nm.createNotificationChannel(NotificationChannel("hone_update", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+                nm.createNotificationChannel(NotificationChannel("hone_update", ctx.getString(R.string.dev_upd_channel), NotificationManager.IMPORTANCE_DEFAULT))
                 val pi = PendingIntent.getActivity(ctx, 7102, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 nm.notify(7101, NotificationCompat.Builder(ctx, "hone_update")
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("HONE update ready").setContentText("Tap to install it.")
+                    .setContentTitle(ctx.getString(R.string.dev_upd_ready)).setContentText(ctx.getString(R.string.dev_upd_tap))
                     .setContentIntent(pi).setAutoCancel(true).build())
             }
             else -> AppUpdate.setStatus(ctx, "update failed ($st): " +
@@ -265,23 +267,23 @@ fun UpdateBanner() {
     val i = info ?: return
     Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(status.ifEmpty { "Update available" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(status.ifEmpty { stringResource(R.string.dev_upd_available) }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             TextButton(enabled = !busy, onClick = {
-                if (!AppUpdate.canInstall(ctx)) { status = "Allow installs from HONE, then tap Install"; AppUpdate.openInstallPermission(ctx); return@TextButton }
+                if (!AppUpdate.canInstall(ctx)) { status = ctx.getString(R.string.dev_upd_allow); AppUpdate.openInstallPermission(ctx); return@TextButton }
                 busy = true
                 scope.launch {
-                    status = "Downloading…"
+                    status = ctx.getString(R.string.dev_upd_downloading)
                     val r = withContext(Dispatchers.IO) {
-                        runCatching { AppUpdate.download(ctx, i) { got, total -> if (total > 0) status = "Downloading ${got * 100 / total}%" } }
+                        runCatching { AppUpdate.download(ctx, i) { got, total -> if (total > 0) status = ctx.getString(R.string.dev_upd_downloading_pct, (got * 100 / total).toInt()) } }
                     }
                     busy = false
                     r.onSuccess {
-                        if (AppUpdate.installSilently(ctx, it)) status = "Verified, installing (HONE restarts)"
-                        else { status = "Verified, opening installer"; AppUpdate.install(ctx, it) }
+                        if (AppUpdate.installSilently(ctx, it)) status = ctx.getString(R.string.dev_upd_installing)
+                        else { status = ctx.getString(R.string.dev_upd_opening); AppUpdate.install(ctx, it) }
                     }
-                        .onFailure { status = "Update failed: ${it.message}" }
+                        .onFailure { status = ctx.getString(R.string.dev_upd_failed, it.message ?: "") }
                 }
-            }) { Text("Install") }
+            }) { Text(stringResource(R.string.dev_upd_install)) }
         }
     }
 }

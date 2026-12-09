@@ -1,6 +1,15 @@
 package network.hone.app.data
 
+import android.content.Context
+import androidx.annotation.StringRes
+import network.hone.app.R
 import org.json.JSONObject
+
+/** An error the UI shows: [res] with [args] is resolved by [shown]; the English message stays for logs and older callers. */
+class ShownError(@StringRes val res: Int, english: String, vararg val args: Any) : Exception(english)
+
+/** The text to show for this failure, in the phone's language when it is a [ShownError]. */
+fun Throwable.shown(ctx: Context): String? = (this as? ShownError)?.let { ctx.getString(it.res, *it.args) } ?: message
 
 /**
  * Chain reads and signed submissions for the wallet (Transfer, NodeRoleStake/Unstake).
@@ -22,7 +31,7 @@ object WalletChain {
     fun validName(s: String) = NAME.matches(s)
 
     fun account(name: String): Account? {
-        val (code, body) = ChainHttp.getWithCode("/api/account/$name") ?: error("no HONE node reachable")
+        val (code, body) = ChainHttp.getWithCode("/api/account/$name") ?: throw ShownError(R.string.acc_err_no_node, "no HONE node reachable")
         if (code == 404 || body == null) return null
         val o = JSONObject(body)
         return Account(o.getString("account"), o.optLong("nonce", 0),
@@ -30,7 +39,7 @@ object WalletChain {
     }
 
     fun nodeInfo(): NodeInfo {
-        val o = JSONObject(ChainHttp.get("/api/node/info") ?: error("no HONE node reachable"))
+        val o = JSONObject(ChainHttp.get("/api/node/info") ?: throw ShownError(R.string.acc_err_no_node, "no HONE node reachable"))
         return NodeInfo(o.optString("chain_id", "hone"), o.getLong("epoch"))
     }
 
@@ -41,12 +50,12 @@ object WalletChain {
     /** An account name, or a name resolved via /api/resolve/name. Returns the account or an error. */
     fun resolveRecipient(input: String): Result<String> = runCatching {
         val r = input.trim().removePrefix("@").lowercase()
-        require(validName(r)) { "Not a valid account or name" }
+        if (!validName(r)) throw ShownError(R.string.acc_err_bad_name, "Not a valid account or name")
         if (account(r) != null) return@runCatching r
         val res = ChainHttp.getWithCode("/api/resolve/name/$r")?.second?.let { JSONObject(it) }
         val acct = res?.optString("account")?.takeIf { it.isNotEmpty() && it != "null" }
-            ?: error("No account or name \"$r\" on chain")
-        require(account(acct) != null) { "\"$r\" points to $acct, which does not exist" }
+            ?: throw ShownError(R.string.acc_err_no_name, "No account or name \"$r\" on chain", r)
+        if (account(acct) == null) throw ShownError(R.string.acc_err_name_dangling, "\"$r\" points to $acct, which does not exist", r, acct)
         acct
     }
 

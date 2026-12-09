@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import network.hone.app.R
 import network.hone.app.ui.theme.*
 
 /** Shared pieces of the HONE-mode screens (spec: HONE section, paper theme, plain words). */
@@ -139,15 +141,15 @@ fun ComingSoon(title: String, body: String, state: ChainGate) {
     HoneBox {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = HoneText)
-            Text(when (state) { ChainGate.Live -> "ON"; ChainGate.Off -> "COMING SOON"; ChainGate.Unknown -> "CHECKING" },
+            Text(stringResource(when (state) { ChainGate.Live -> R.string.hm_on; ChainGate.Off -> R.string.hm_kit_coming_soon; ChainGate.Unknown -> R.string.hm_kit_checking }),
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (state == ChainGate.Live) HoneGreen else HoneAmber)
         }
         Dim(body)
-        Dim(when (state) {
-            ChainGate.Off -> "The network has not switched this on yet. This screen turns on by itself when it does."
-            ChainGate.Unknown -> "Asking the network whether this is on…"
-            ChainGate.Live -> "On."
-        }, color = HoneTextFaint)
+        Dim(stringResource(when (state) {
+            ChainGate.Off -> R.string.hm_kit_off_note
+            ChainGate.Unknown -> R.string.hm_kit_unknown_note
+            ChainGate.Live -> R.string.hm_kit_on_note
+        }), color = HoneTextFaint)
     }
 }
 

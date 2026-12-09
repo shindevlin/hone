@@ -2,12 +2,14 @@ package network.hone.app.birds
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import network.hone.app.R
 import org.json.JSONObject
 import java.io.File
 
@@ -20,13 +22,12 @@ import java.io.File
 data class XcRecording(
     val xcId: String, val recordist: String, val license: String, val licenseUrl: String,
     val quality: String, val fileUrl: String, val pageUrl: String, val length: String, val type: String,
-) {
-    val credit get() = "Recording: $recordist, XC$xcId, $license"
-}
+)
 
 sealed class CallResult {
     data class Ok(val recordings: List<XcRecording>) : CallResult()
-    data class Unavailable(val reason: String) : CallResult()
+    /** [reason] is a string resource; [code] fills its %1$d when it has one. */
+    data class Unavailable(@StringRes val reason: Int, val code: Int = 0) : CallResult()
 }
 
 @UnstableApi
@@ -43,8 +44,8 @@ object BirdCalls {
             val c = java.net.URL("${BirdsSync.BASE}/call/" + Uri.encode(latin)).openConnection() as java.net.HttpURLConnection
             c.connectTimeout = 10_000; c.readTimeout = 40_000; c.setRequestProperty("User-Agent", "HONE-app/1.0")
             val code = c.responseCode
-            if (code == 503 || code == 404) return CallResult.Unavailable("reference calls are not available yet")
-            if (code >= 400) return CallResult.Unavailable("could not load calls (HTTP $code)")
+            if (code == 503 || code == 404) return CallResult.Unavailable(R.string.brd_calls_not_yet)
+            if (code >= 400) return CallResult.Unavailable(R.string.brd_calls_http, code)
             val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             val arr = o.optJSONArray("recordings")
             val list = (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }.mapNotNull { r ->
@@ -54,9 +55,9 @@ object BirdCalls {
                     r.optString("license_url"), r.optString("quality"), file, r.optString("page_url"),
                     r.optString("length"), r.optString("type"))
             }
-            if (list.isEmpty()) CallResult.Unavailable("no reference recordings for this species")
+            if (list.isEmpty()) CallResult.Unavailable(R.string.brd_calls_none)
             else CallResult.Ok(list).also { synchronized(meta) { meta[latin] = it } }
-        }.getOrElse { CallResult.Unavailable("could not load calls (offline?)") }
+        }.getOrElse { CallResult.Unavailable(R.string.brd_calls_offline) }
     }
 
     @Synchronized

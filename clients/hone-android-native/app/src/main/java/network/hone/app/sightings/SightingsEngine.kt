@@ -1,5 +1,6 @@
 package network.hone.app.sightings
 
+import network.hone.app.R
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
@@ -430,11 +431,11 @@ object SightingsEngine {
         val s = stamp()
         val f = bestFix()
         val issues = buildList {
-            if (!hasLocation(c)) add("location denied: readings kept unlocated, nothing queued")
-            else if (!hasBackgroundLocation(c)) add("location only while app open (allow 'all the time')")
-            if (!Cells.available()) add("H3 unavailable")
-            if (!seedDerived) add("no hardware grant: provisional identity (Find my things > hardware grant)")
-            if (!IdAdvertiser.hasPermission(c)) add("Bluetooth advertise permission missing")
+            if (!hasLocation(c)) add(c.getString(R.string.sig_issue_location_denied))
+            else if (!hasBackgroundLocation(c)) add(c.getString(R.string.sig_issue_location_foreground))
+            if (!Cells.available()) add(c.getString(R.string.sig_issue_h3))
+            if (!seedDerived) add(c.getString(R.string.sig_issue_no_grant))
+            if (!IdAdvertiser.hasPermission(c)) add(c.getString(R.string.sig_issue_adv_permission))
             else if (IdAdvertiser.lastError.isNotEmpty()) add(IdAdvertiser.lastError)
         }
         val (n, q) = runCatching { store?.summaryCounts() }.getOrNull() ?: (0 to 0)

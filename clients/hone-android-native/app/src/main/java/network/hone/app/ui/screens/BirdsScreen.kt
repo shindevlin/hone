@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FlutterDash
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,12 +29,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.birds.Birds
 import network.hone.app.birds.BirdsSync
 import org.json.JSONArray
@@ -101,8 +104,7 @@ private fun MineList(mine: List<MySpecies>, around: List<BirdsSync.Around>?, ena
     val ctx = LocalContext.current
     if (mine.isEmpty()) {
         Text(
-            if (enabled) "Listening. Species show up here as soon as they're heard."
-            else "Turn on listening (Settings > Sound sensing) to start hearing birds.",
+            stringResource(if (enabled) R.string.brd_mine_listening else R.string.brd_mine_off),
             style = MaterialTheme.typography.bodyMedium, color = HoneTextFaint,
         )
         return
@@ -127,7 +129,8 @@ private fun MineList(mine: List<MySpecies>, around: List<BirdsSync.Around>?, ena
                     Names(s.latin, s.english)
                     if (!s.rare) RarityLine(card)
                     Text((if (s.rare) androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_unlikely_review) + " · " else "") +
-                        "heard ${s.count}× · last ${ago(s.last)}" + (if (card.caught > 0) " · caught ${card.caught}×" else ""),
+                        (if (card.caught > 0) stringResource(R.string.brd_row_heard_caught, s.count, ago(s.last), card.caught)
+                        else stringResource(R.string.brd_row_heard, s.count, ago(s.last))),
                         style = MaterialTheme.typography.labelSmall, color = if (s.rare) OrnAlarm else HoneTextDim)
                 }
             }
@@ -163,7 +166,7 @@ private fun AroundHere(onOpen: (String) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Names(s.latin, runCatching { Birds.english(ctx, s.latin) }.getOrNull())
-                    Text(s.status, style = MaterialTheme.typography.labelMedium,
+                    Text(statusWord(s.status), style = MaterialTheme.typography.labelMedium,
                         color = if (s.status == "Regular here" || s.status == "Heard recently") HoneGreen else HoneTextDim)
                 }
             }
@@ -210,7 +213,7 @@ private fun SpeciesDetail(s: MySpecies, around: List<BirdsSync.Around>?, onBack:
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.fw_back)) }
                 Column { Names(s.latin, s.english) }
             }
         }
@@ -223,7 +226,7 @@ private fun SpeciesDetail(s: MySpecies, around: List<BirdsSync.Around>?, onBack:
                     modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant))
                 img?.let {
-                    Text("Photo: ${it.credit} · ${it.license}" + if (it.pageUrl.contains("wikimedia")) " · Wikimedia Commons" else "",
+                    Text(photoCredit(it),
                         style = MaterialTheme.typography.labelSmall, color = HoneTextFaint,
                         modifier = Modifier.clickable {
                             if (it.pageUrl.isNotEmpty()) ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it.pageUrl)))
@@ -232,7 +235,8 @@ private fun SpeciesDetail(s: MySpecies, around: List<BirdsSync.Around>?, onBack:
             }
         }
         item {
-            Text("Heard ${s.count}× · first ${ago(s.first)} · last ${ago(s.last)}" + (if (card.caught > 0) " · caught ${card.caught}×" else ""),
+            Text(if (card.caught > 0) stringResource(R.string.brd_detail_heard_caught, s.count, ago(s.first), ago(s.last), card.caught)
+                else stringResource(R.string.brd_detail_heard, s.count, ago(s.first), ago(s.last)),
                 style = MaterialTheme.typography.bodyMedium)
             if (!s.rare) RarityLine(card)
         }
@@ -245,13 +249,13 @@ private fun SpeciesDetail(s: MySpecies, around: List<BirdsSync.Around>?, onBack:
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your photos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                Text(stringResource(R.string.brd_your_photos), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) { Text("From gallery") }
+                }) { Text(stringResource(R.string.brd_from_gallery)) }
                 Spacer(Modifier.width(6.dp))
-                Button(onClick = { camera = true }) { Text("Take photo") }
+                Button(onClick = { camera = true }) { Text(stringResource(R.string.brd_take_photo)) }
             }
         }
         if (photos.isNotEmpty()) item {
@@ -261,30 +265,29 @@ private fun SpeciesDetail(s: MySpecies, around: List<BirdsSync.Around>?, onBack:
                     Column {
                         if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop,
                             modifier = Modifier.size(110.dp).clip(RoundedCornerShape(10.dp)))
-                        Text(p.status, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+                        Text(photoStatus(p.status), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                     }
                 }
             }
         }
         item {
-            Text("History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.brd_history), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             val (yes, no) = remember(verdicts) { Birds.trainingCounts(ctx) }
-            Text("Only answer if you're sure. Not sure? Leave it blank, or play its call to compare. " +
-                "Answers train HONE's local model and keep wrong ones off the map. $yes yes · $no no so far.",
+            Text(stringResource(R.string.brd_history_note, yes, no),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         }
         items(s.history.distinctBy { it.t }.take(200), key = { "h-${it.t}" }) { h ->
             val v = verdicts["${h.t}|${h.name}"]
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${DateUtils.formatDateTime(ctx, h.t, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)} · ${confidenceWord(h.conf, s.rare)}" +
-                    (if (h.rare && !s.rare) " · unlikely here" else ""),
+                    (if (h.rare && !s.rare) " · " + stringResource(R.string.orn_unlikely_here) else ""),
                     style = MaterialTheme.typography.bodySmall, color = HoneTextDim, modifier = Modifier.weight(1f))
                 FilterChip(selected = v == true, onClick = {
                     Birds.label(ctx, h, true); verdicts = Birds.labels(ctx)
-                }, label = { Text("Yes, sure") }, modifier = Modifier.padding(end = 6.dp))
+                }, label = { Text(stringResource(R.string.brd_yes_sure)) }, modifier = Modifier.padding(end = 6.dp))
                 FilterChip(selected = v == false, onClick = {
                     Birds.label(ctx, h, false); verdicts = Birds.labels(ctx)
-                }, label = { Text("No, sure") })
+                }, label = { Text(stringResource(R.string.brd_no_sure)) })
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -313,24 +316,23 @@ private fun UflDialog(name: String, onCancel: () -> Unit, onAgree: (Long) -> Uni
     var ticked by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Share your photo") },
+        title = { Text(stringResource(R.string.brd_ufl_title)) },
         text = {
             Column {
-                Text("You confirm you took this photo of $name. It will be published on HONE under HONE's " +
-                    "license (UFL). Location and camera data are removed before it leaves your phone.",
+                Text(stringResource(R.string.brd_ufl_body, name),
                     style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
-                Text("Read the UFL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                Text(stringResource(R.string.brd_ufl_read), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UFL_URL))) })
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { ticked = !ticked }) {
                     Checkbox(ticked, { ticked = it })
-                    Text("I agree to publish this photo under the HONE license (UFL).", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.brd_ufl_tick), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(enabled = ticked, onClick = { onAgree(System.currentTimeMillis()) }) { Text("Agree") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        confirmButton = { TextButton(enabled = ticked, onClick = { onAgree(System.currentTimeMillis()) }) { Text(stringResource(R.string.brd_agree)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.brd_cancel)) } },
     )
 }
 
@@ -353,8 +355,8 @@ private fun EveryoneList(onOpen: (String) -> Unit) {
         }
     }
     when {
-        list == null -> Text("Loading…", color = HoneTextFaint)
-        list!!.isEmpty() -> Text("No public sightings yet. Yours appear here after each 15-minute window.",
+        list == null -> Text(stringResource(R.string.brd_loading), color = HoneTextFaint)
+        list!!.isEmpty() -> Text(stringResource(R.string.brd_everyone_empty),
             style = MaterialTheme.typography.bodyMedium, color = HoneTextFaint)
         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list!!.distinctBy { it.latin }, key = { it.latin }) { s ->
@@ -367,8 +369,13 @@ private fun EveryoneList(onOpen: (String) -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Names(s.latin, Birds.english(ctx, s.latin))
-                        Text("${s.sightings} sightings · ${s.cells} places · ${s.photos} photos" +
-                            (if (s.rare > 0) " · ${s.rare} rare" else "") + " · last ${ago(s.lastWindow * 900_000L)}",
+                        Text(listOfNotNull(
+                            pluralStringResource(R.plurals.brd_n_sightings, s.sightings, s.sightings),
+                            pluralStringResource(R.plurals.brd_n_places, s.cells, s.cells),
+                            pluralStringResource(R.plurals.brd_n_photos, s.photos, s.photos),
+                            if (s.rare > 0) stringResource(R.string.brd_n_rare, s.rare) else null,
+                            stringResource(R.string.brd_last, ago(s.lastWindow * 900_000L)),
+                        ).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
                     }
                 }
@@ -388,7 +395,7 @@ private fun PublicDetail(latin: String, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.fw_back)) }
                 Column { Names(latin, Birds.english(ctx, latin)) }
             }
         }
@@ -400,14 +407,14 @@ private fun PublicDetail(latin: String, onBack: () -> Unit) {
                 Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant))
-                img?.let { Text("Photo: ${it.credit} · ${it.license}" + if (it.pageUrl.contains("wikimedia")) " · Wikimedia Commons" else "",
+                img?.let { Text(photoCredit(it),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
             }
         }
         item { CallPlayer(latin) }
         val photos = data?.optJSONArray("photos")
         if (photos != null && photos.length() > 0) {
-            item { Text("Community photos (UFL)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+            item { Text(stringResource(R.string.brd_community_photos), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((0 until photos.length()).map { photos.getJSONObject(it) }, key = { it.getString("id") }) { p ->
@@ -419,18 +426,23 @@ private fun PublicDetail(latin: String, onBack: () -> Unit) {
                         Column {
                             b?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(140.dp).clip(RoundedCornerShape(10.dp))) }
-                            Text(p.optString("account").ifEmpty { "anonymous" }, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+                            Text(p.optString("account").ifEmpty { stringResource(R.string.brd_anonymous) }, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
                         }
                     }
                 }
             }
         }
         val sightings = data?.optJSONArray("sightings")
-        item { Text("Sightings: ${sightings?.length() ?: 0}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+        item { Text(stringResource(R.string.brd_sightings_count, sightings?.length() ?: 0), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
         if (sightings != null) items((0 until minOf(sightings.length(), 100)).map { sightings.getJSONObject(it) }) { s ->
-            Text("${DateUtils.formatDateTime(ctx, s.getLong("window") * 900_000L, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)} · " +
-                "${(s.getInt("conf_q8") * 100 / 255)}% · ${s.optString("account").ifEmpty { "hidden name" }} · cell res ${s.getInt("res")}" +
-                    when (s.optString("rare")) { "unconfirmed" -> " · rare, unconfirmed"; "confirmed" -> " · rare, confirmed"; else -> "" },
+            Text(stringResource(R.string.brd_sighting_row,
+                DateUtils.formatDateTime(ctx, s.getLong("window") * 900_000L, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
+                s.getInt("conf_q8") * 100 / 255, s.optString("account").ifEmpty { stringResource(R.string.brd_hidden_name) }, s.getInt("res")) +
+                    when (s.optString("rare")) {
+                        "unconfirmed" -> " · " + stringResource(R.string.brd_rare_unconfirmed)
+                        "confirmed" -> " · " + stringResource(R.string.brd_rare_confirmed)
+                        else -> ""
+                    },
                 style = MaterialTheme.typography.bodySmall, color = HoneTextDim)
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -479,9 +491,9 @@ private fun BirdMap() {
                         .put("properties", JSONObject().put("n", c.getInt("sightings")).put("species", c.getInt("species")))
                         .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(coords))))
                 }
-                info = "${a.length()} areas with sightings"
+                info = ctx.resources.getQuantityString(R.plurals.brd_map_areas, a.length(), a.length())
                 JSONObject().put("type", "FeatureCollection").put("features", feats).toString()
-            }.getOrElse { info = "map data unavailable"; """{"type":"FeatureCollection","features":[]}""" }
+            }.getOrElse { info = ctx.getString(R.string.brd_map_unavailable); """{"type":"FeatureCollection","features":[]}""" }
         }
         val fix = network.hone.app.sightings.SightingsEngine.lastFix()
         mapView.getMapAsync { map ->
@@ -503,7 +515,8 @@ private fun BirdMap() {
     }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Local", "Regional", "World").forEachIndexed { i, t ->
+            listOf(stringResource(R.string.brd_scale_local), stringResource(R.string.brd_scale_regional),
+                stringResource(R.string.brd_scale_world)).forEachIndexed { i, t ->
                 FilterChip(selected = scale == i, onClick = { scale = i }, label = { network.hone.app.ui.FitText(t) })
             }
         }
@@ -511,7 +524,7 @@ private fun BirdMap() {
         Spacer(Modifier.height(6.dp))
         androidx.compose.ui.viewinterop.AndroidView({ mapView },
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)))
-        Text("Map: OpenFreeMap · © OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+        Text(stringResource(R.string.brd_map_credit), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
     }
 }
 
@@ -530,21 +543,21 @@ private fun WhereHeard(s: MySpecies) {
     }
     val r = hp ?: return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (r.places.size == 1) "Heard in 1 place" else "Heard in ${r.places.size} places",
+        Text(pluralStringResource(R.plurals.brd_heard_in_places, r.places.size, r.places.size),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (r.places.isNotEmpty()) PlacesMap(r.places)
         r.places.forEach { p ->
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
                 Text(p.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("${p.count}× · first ${ago(p.first)} · last ${ago(p.last)} · ${confidenceWord(p.bestConf, s.rare)}",
+                Text(stringResource(R.string.brd_place_row, p.count, ago(p.first), ago(p.last), confidenceWord(p.bestConf, s.rare)),
                     style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             }
         }
         if (r.unlocated > 0) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
-            Text("Place not recorded", style = MaterialTheme.typography.bodyMedium, color = HoneTextDim)
-            Text("${r.unlocated}× heard without a location fix", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+            Text(stringResource(R.string.brd_place_not_recorded), style = MaterialTheme.typography.bodyMedium, color = HoneTextDim)
+            Text(stringResource(R.string.brd_heard_no_fix, r.unlocated), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         }
-        Text("From this phone's own log. Place names: GeoNames, offline. Stays on this phone.",
+        Text(stringResource(R.string.brd_places_note),
             style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
     }
 }
@@ -622,7 +635,7 @@ private fun PlacesMap(places: List<network.hone.app.birds.HeardPlace>) {
     }
     androidx.compose.ui.viewinterop.AndroidView({ mapView },
         Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(14.dp)))
-    Text("Map: OpenFreeMap · © OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+    Text(stringResource(R.string.brd_map_credit), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
 }
 
 
@@ -664,4 +677,30 @@ private fun WeekStrip(s: MySpecies) {
             Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_this_week), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         }
     }
+}
+
+@Composable
+private fun photoCredit(img: SpeciesImage): String =
+    if (img.pageUrl.contains("wikimedia")) stringResource(R.string.brd_photo_credit_commons, img.credit, img.license)
+    else stringResource(R.string.brd_photo_credit, img.credit, img.license)
+
+/** Local photo upload state (machine word in the photo's json) as words for people. */
+@Composable
+private fun photoStatus(st: String): String = when (st) {
+    "queued" -> stringResource(R.string.brd_photo_queued)
+    "published" -> stringResource(R.string.brd_photo_published)
+    "refused" -> stringResource(R.string.brd_photo_refused)
+    else -> st
+}
+
+/** Indexer status words (hone_occupancy.py STATUS_WORDS) as translated text; unknown words pass through. */
+@Composable
+fun statusWord(st: String): String = when (st) {
+    "Regular here" -> stringResource(R.string.orn_regular_here)
+    "Heard recently" -> stringResource(R.string.orn_heard_recently)
+    "Possible" -> stringResource(R.string.orn_possible)
+    "Fading" -> stringResource(R.string.orn_fading)
+    "Gone for the season" -> stringResource(R.string.orn_gone)
+    "No longer heard" -> stringResource(R.string.brd_status_no_longer_heard)
+    else -> st
 }

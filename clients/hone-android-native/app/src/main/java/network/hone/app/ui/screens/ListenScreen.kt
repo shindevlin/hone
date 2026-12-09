@@ -40,11 +40,11 @@ fun ListenScreen() {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
             .border(1.dp, if (singing.isNotEmpty()) network.hone.app.ui.theme.OrnChorus else network.hone.app.ui.theme.OrnTwig, RoundedCornerShape(18.dp))
             .padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(if (singing.isNotEmpty()) "SINGING NOW" else if (sound.enabled) "LISTENING" else "NOT LISTENING",
+            Text(stringResource(if (singing.isNotEmpty()) R.string.orn_singing_now else if (sound.enabled) R.string.orn_listening else R.string.orn_not_listening).uppercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (singing.isNotEmpty()) network.hone.app.ui.theme.OrnChorus else HoneTextDim)
-            if (singing.isEmpty()) Text(if (sound.enabled) "Quiet for now. Birds show up here the moment they sing." else
-                "Turn on Sound sensing in Settings to start.", style = MaterialTheme.typography.bodyMedium, color = HoneTextDim)
+            if (singing.isEmpty()) Text(if (sound.enabled) stringResource(R.string.orn_quiet) else
+                stringResource(R.string.hm_listen_turn_on), style = MaterialTheme.typography.bodyMedium, color = HoneTextDim)
             singing.forEach { d ->
                 Text(network.hone.app.birds.Birds.english(ctx, d.name) ?: d.name, style = MaterialTheme.typography.titleLarge)
                 Text(network.hone.app.ui.screens.confidenceWord(d.conf * 100.0, network.hone.app.birds.Birds.unlikelyHere(ctx, d.name)) + " · " +

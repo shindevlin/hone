@@ -12,12 +12,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.ActiveKeyVault
 import network.hone.app.sightings.FindMy
 import network.hone.app.sightings.RoleKeys
@@ -50,46 +53,51 @@ fun KeysScreen(onBack: () -> Unit, onFindMy: () -> Unit, onNode: () -> Unit, vm:
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Settings · for experts", fontSize = 12.sp, color = HoneTextDim)
-                HoneTitle("Keys, grants and node")
+                Text(stringResource(R.string.acc_keys_kicker), fontSize = 12.sp, color = HoneTextDim)
+                HoneTitle(stringResource(R.string.acc_keys_grants_title))
             }
-            TextButton(onBack) { Text("Back", color = HoneOrange) }
+            TextButton(onBack) { Text(stringResource(R.string.fw_back), color = HoneOrange) }
         }
-        Dim("You never need these to earn or send. Each row says what it is in plain words, with the technical name under it.")
+        Dim(stringResource(R.string.acc_keys_intro))
+        val onPhone = stringResource(R.string.acc_on_phone)
+        val notHere = stringResource(R.string.acc_not_here)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HoneSurface).border(1.dp, HoneOutline, RoundedCornerShape(18.dp))) {
-            ExpertRow("Your account", "account · owner key", if (acct.isEmpty()) "None" else "@$acct",
-                detail = "The owner key controls the account and stays off this phone. Keep its backup safe; nobody at Honemesh can recover it.")
+            ExpertRow(stringResource(R.string.acc_your_account), stringResource(R.string.acc_tech_account), if (acct.isEmpty()) stringResource(R.string.acc_none) else "@$acct",
+                detail = stringResource(R.string.acc_owner_detail))
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Sending key", "active key", if (hasActive) "On this phone" else "Not here", if (hasActive) HoneGreen else HoneTextDim,
-                detail = "Sends HONE and backs people. Encrypted with your password; every use shows what it signs and asks for the password.") {
-                LineButton(if (hasActive) "Manage" else "Add sending key") { keySheet = true }
+            ExpertRow(stringResource(R.string.acc_sending_key), stringResource(R.string.acc_tech_active), if (hasActive) onPhone else notHere, if (hasActive) HoneGreen else HoneTextDim,
+                detail = stringResource(R.string.acc_sending_detail)) {
+                LineButton(stringResource(if (hasActive) R.string.acc_manage else R.string.acc_add_sending_key)) { keySheet = true }
             }
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Posting key", "posting key", if (has("posting")) "On this phone" else "Not here",
-                detail = "Signs your bird reports and photos. It cannot move HONE.")
+            ExpertRow(stringResource(R.string.acc_posting_key), stringResource(R.string.acc_tech_posting), if (has("posting")) onPhone else notHere,
+                detail = stringResource(R.string.acc_posting_detail))
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Share key", "memo key", if (has("memo")) "On this phone" else "Not here",
-                detail = "Opens locations other people share with you.")
+            ExpertRow(stringResource(R.string.acc_share_key), stringResource(R.string.acc_tech_memo), if (has("memo")) onPhone else notHere,
+                detail = stringResource(R.string.acc_share_detail))
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Hide key", "hide key · hardware grant · Find My", if (has("hide")) "On this phone" else "Granted or not set",
-                detail = "Lets your devices say \"this is mine\" without telling anyone else.")
+            ExpertRow(stringResource(R.string.acc_hide_key), stringResource(R.string.acc_tech_hide), if (has("hide")) onPhone else stringResource(R.string.acc_granted_or_not),
+                detail = stringResource(R.string.acc_hide_detail))
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Sharing permissions", "grants · monthly keys", grants?.let { if (it == 1) "1 shared with you" else "$it shared with you" } ?: "…",
-                detail = "Who can see where your things were, and whose things you can see. Revoke any time; past months stay readable until they end.") {
-                LineButton("Keys and sharing") { onFindMy() }
+            ExpertRow(stringResource(R.string.acc_sharing_perms), stringResource(R.string.acc_tech_grants), grants?.let { pluralStringResource(R.plurals.acc_shared_with_you, it, it) } ?: "…",
+                detail = stringResource(R.string.acc_sharing_detail)) {
+                LineButton(stringResource(R.string.acc_keys_and_sharing)) { onFindMy() }
             }
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Device keys", "role keys · seat key · sensor ids", if (owned == 0) "This phone" else "${owned + 1} devices",
-                detail = "One key per device. This phone: ${Telemetry.deviceId(ctx)}.")
+            ExpertRow(stringResource(R.string.acc_device_keys), stringResource(R.string.acc_tech_device),
+                if (owned == 0) stringResource(R.string.orn_this_phone) else pluralStringResource(R.plurals.acc_n_devices, owned + 1, owned + 1),
+                detail = stringResource(R.string.acc_device_detail, Telemetry.deviceId(ctx)))
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("This phone's helper", "node · bootstrap peers · rounds 30 s", if (s.running) "Connected" else "Stopped",
+            ExpertRow(stringResource(R.string.acc_helper), stringResource(R.string.acc_tech_node), stringResource(if (s.running) R.string.acc_connected else R.string.acc_stopped),
                 if (s.running) HoneGreen else HoneAmber,
-                detail = "Talking to ${s.peers} devices" + (s.epoch?.let { " · round %,d".format(it.toLong()) } ?: "") + (s.seat?.let { " · seat $it" } ?: "") + ".") {
-                LineButton("Node details") { onNode() }
+                detail = pluralStringResource(R.plurals.acc_talking_to, s.peers, s.peers) +
+                    (s.epoch?.let { stringResource(R.string.acc_detail_round, "%,d".format(it.toLong())) } ?: "") +
+                    (s.seat?.let { stringResource(R.string.acc_detail_seat, it) } ?: "") + ".") {
+                LineButton(stringResource(R.string.acc_node_details)) { onNode() }
             }
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("Name on birds you named", "namer identity", if (showName && acct.isNotEmpty()) "@$acct" else "Hidden",
-                detail = "Whether your account name shows on birds you named (Settings › Birds).")
+            ExpertRow(stringResource(R.string.acc_name_on_birds), stringResource(R.string.acc_tech_namer), if (showName && acct.isNotEmpty()) "@$acct" else stringResource(R.string.acc_hidden),
+                detail = stringResource(R.string.acc_name_detail))
         }
     }
     if (keySheet) ModalBottomSheet({ keySheet = false; tick++ }, containerColor = HoneSurface) {

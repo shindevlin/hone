@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.ChainHttp
 import network.hone.app.sightings.DeviceSighting
 import network.hone.app.sightings.FindMy
@@ -36,8 +39,8 @@ import java.util.Date
 import java.util.Locale
 
 private val ROLE_HELP = mapOf(
-    "memo" to "memo key: decrypts location shares sent to your account.",
-    "posting" to "posting key: signs bird uploads from this phone.",
+    "memo" to R.string.sig_help_memo,
+    "posting" to R.string.sig_help_posting,
 )
 // The hide key no longer goes on phones (hardware grant below); the active key lives only in the wallet.
 private val PHONE_ROLES = listOf("hide", "posting", "memo")
@@ -61,43 +64,44 @@ fun FindMyScreen(onBack: () -> Unit) {
     var label by remember { mutableStateOf("") }
     var pub by remember { mutableStateOf("") }
     var grantee by remember { mutableStateOf("") }
-    var shareDev by remember { mutableStateOf("This phone") }
+    val thisPhone = stringResource(R.string.orn_this_phone)
+    var shareDev by remember { mutableStateOf(thisPhone) }
     val myPub = remember { RoleKeys.devicePub(ctx).hx() }
 
     LaunchedEffect(refresh) {
         withContext(Dispatchers.IO) {
             owned = store.ownedDevices(); shared = store.sharedDevices()
-            results = FindMy.search(ctx, store, listOf(LocalSightingIndex(store)))
+            results = FindMy.search(ctx, store, listOf(LocalSightingIndex(store, ctx.getString(R.string.sig_src_this_phone))))
         }
     }
-    fun devicePubFor(name: String): String? = if (name == "This phone") myPub else owned.firstOrNull { it.first == name }?.second
+    fun devicePubFor(name: String): String? = if (name == thisPhone) myPub else owned.firstOrNull { it.first == name }?.second
     val line = MaterialTheme.typography.labelSmall
 
     // imePadding: the key field and its Import button stay above the keyboard.
     LazyColumn(Modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Find my things", style = MaterialTheme.typography.headlineMedium,
+                Text(stringResource(R.string.sig_findmy_title), style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(onClick = onBack) { Text("Back") }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.fw_back)) }
             }
-            Text("Last 7 days. Sightings: this phone only (indexer later). Account: ${FindMy.account(ctx).ifEmpty { "?" }}",
+            Text(stringResource(R.string.sig_findmy_intro, FindMy.account(ctx).ifEmpty { "?" }),
                 style = line, color = HoneTextDim)
             if (status.isNotEmpty()) Text(status, style = line, color = HoneGreen)
         }
         // ── keys ──
         item {
-            Text("Wallet keys on this phone", fontWeight = FontWeight.SemiBold)
-            Text(PHONE_ROLES.joinToString(" · ") { "$it ${if (RoleKeys.has(ctx, it)) "yes" else "no"}" } +
-                " · active: Wallet", style = line, color = HoneTextDim)
+            Text(stringResource(R.string.sig_wallet_keys_title), fontWeight = FontWeight.SemiBold)
+            Text(PHONE_ROLES.joinToString(" · ") { ctx.getString(if (RoleKeys.has(ctx, it)) R.string.sig_role_has else R.string.sig_role_missing, it) } +
+                " · " + stringResource(R.string.sig_active_in_wallet), style = line, color = HoneTextDim)
             Row { PHONE_ROLES.forEach { r -> FilterChip(selected = keyRole == r, onClick = { keyRole = r }, label = { Text(r) }, modifier = Modifier.padding(end = 6.dp)) } }
-            Text(ROLE_HELP[keyRole] ?: "", style = line, color = HoneTextDim)
+            Text(ROLE_HELP[keyRole]?.let { stringResource(it) } ?: "", style = line, color = HoneTextDim)
             // The key is never logged and never leaves the phone: RoleKeys wraps it with a
             // non-exportable AndroidKeyStore key. Masked on screen.
             fun submit() {
                 val hex = keyHex.trim().lowercase()
                 if (!hex.matches(Regex("[0-9a-f]{64}"))) {
-                    keyErr = "Expected 64 hex characters (0-9, a-f); got ${hex.length}"; return
+                    keyErr = ctx.getString(R.string.sig_key_bad_hex, hex.length); return
                 }
                 keyErr = null
                 val role = keyRole; keyHex = ""
@@ -107,102 +111,104 @@ fun FindMyScreen(onBack: () -> Unit) {
                     }
                     val err = withContext(Dispatchers.IO) { RoleKeys.import(ctx, role, hex, chainPub) }
                     keyErr = err
-                    status = if (err != null) "" else ("$role key imported" + if (chainPub.isNullOrEmpty()) " (not registered on chain)" else " (matches chain)")
+                    status = if (err != null) "" else ctx.getString(if (chainPub.isNullOrEmpty()) R.string.sig_key_imported_unregistered else R.string.sig_key_imported_matches, role)
                     if (err == null && role == "memo") withContext(Dispatchers.IO) { runCatching { FindMy.refreshShared(ctx, store) } }
                     if (err == null && role == "hide") withContext(Dispatchers.IO) { network.hone.app.sightings.HwKeys.forgetGrant(ctx); SightingsEngine.reloadIdentity() }
                     refresh++
                 }
             }
             OutlinedTextField(value = keyHex, onValueChange = { keyHex = it.trim(); keyErr = null }, singleLine = true,
-                label = { Text("$keyRole private key (64 hex)") }, isError = keyErr != null,
+                label = { Text(stringResource(R.string.sig_key_field, keyRole)) }, isError = keyErr != null,
                 supportingText = { Text(keyErr ?: "${keyHex.length}/64") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth())
             Button(onClick = { submit() }, enabled = keyHex.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                Text("Import $keyRole key")
+                Text(stringResource(R.string.sig_key_import, keyRole))
             }
         }
         // ── hardware grant ──
         item { HardwareGrantCard(onChanged = { refresh++ }) { status = it } }
         // ── my devices ──
         item {
-            Text("My devices", fontWeight = FontWeight.SemiBold)
-            Text("This phone · ${myPub.take(16)}…", style = line, color = HoneTextDim)
+            Text(stringResource(R.string.sig_my_devices), fontWeight = FontWeight.SemiBold)
+            Text("$thisPhone · ${myPub.take(16)}…", style = line, color = HoneTextDim)
         }
         items(owned, key = { "own-" + it.first }) { (l, p) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$l · ${p.take(16)}…", style = line, modifier = Modifier.weight(1f))
-                TextButton(onClick = { store.removeOwnedDevice(l); refresh++ }) { Text("Remove") }
+                TextButton(onClick = { store.removeOwnedDevice(l); refresh++ }) { Text(stringResource(R.string.st_remove)) }
             }
         }
         item {
             OutlinedTextField(value = label, onValueChange = { label = it }, singleLine = true,
-                label = { Text("Device name") }, modifier = Modifier.fillMaxWidth())
+                label = { Text(stringResource(R.string.sig_device_name)) }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = pub, onValueChange = { pub = it.trim().lowercase() }, singleLine = true,
-                label = { Text("Device public key (64 hex)") }, modifier = Modifier.fillMaxWidth())
+                label = { Text(stringResource(R.string.sig_device_pub)) }, modifier = Modifier.fillMaxWidth())
             TextButton(enabled = label.isNotBlank() && pub.matches(Regex("[0-9a-f]{64}")), onClick = {
                 store.putOwnedDevice(label.trim(), pub); label = ""; pub = ""; refresh++
-            }) { Text("Add device") }
+            }) { Text(stringResource(R.string.sig_add_device)) }
         }
         // ── sharing ──
         item {
-            Text("Share a device's location", fontWeight = FontWeight.SemiBold)
-            Row { (listOf("This phone") + owned.map { it.first }).forEach { n ->
+            Text(stringResource(R.string.sig_share_title), fontWeight = FontWeight.SemiBold)
+            Row { (listOf(thisPhone) + owned.map { it.first }).forEach { n ->
                 FilterChip(selected = shareDev == n, onClick = { shareDev = n }, label = { Text(n) }, modifier = Modifier.padding(end = 6.dp)) } }
             OutlinedTextField(value = grantee, onValueChange = { grantee = it.trim() }, singleLine = true,
-                label = { Text("Account to share with") }, modifier = Modifier.fillMaxWidth())
+                label = { Text(stringResource(R.string.sig_share_with)) }, modifier = Modifier.fillMaxWidth())
             Row {
                 TextButton(enabled = grantee.isNotBlank(), onClick = {
                     scope.launch {
                         status = withContext(Dispatchers.IO) {
                             runCatching {
-                                val dev = devicePubFor(shareDev) ?: error("unknown device")
+                                val dev = devicePubFor(shareDev) ?: error(ctx.getString(R.string.sig_unknown_device))
                                 val (k, v) = FindMy.buildGrant(ctx, grantee, dev.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), shareDev)
                                 k to v
                             }
-                        }.let { r -> r.fold({ (k, v) -> "share $shareDev -> $grantee: " + FindMy.submitMemory(ctx, k, v, signer(ctx, "Share location")) },
-                            { it.message ?: "error" }) }
+                        }.let { r -> r.fold({ (k, v) -> ctx.getString(R.string.sig_share_status, shareDev, grantee,
+                                FindMy.submitMemory(ctx, k, v, signer(ctx, ctx.getString(R.string.sig_sign_share)))) },
+                            { it.message ?: ctx.getString(R.string.sig_error) }) }
                     }
-                }) { Text("Share (this month + next)") }
+                }) { Text(stringResource(R.string.sig_share_btn)) }
                 TextButton(enabled = grantee.isNotBlank(), onClick = {
                     scope.launch {
                         status = runCatching {
-                            val dev = devicePubFor(shareDev) ?: error("unknown device")
-                            "revoke $shareDev -> $grantee: " + FindMy.submitMemory(ctx, FindMy.grantKeyName(grantee, dev), null, signer(ctx, "Revoke location share"))
-                        }.getOrElse { it.message ?: "error" }
+                            val dev = devicePubFor(shareDev) ?: error(ctx.getString(R.string.sig_unknown_device))
+                            ctx.getString(R.string.sig_revoke_status, shareDev, grantee,
+                                FindMy.submitMemory(ctx, FindMy.grantKeyName(grantee, dev), null, signer(ctx, ctx.getString(R.string.sig_sign_revoke))))
+                        }.getOrElse { it.message ?: ctx.getString(R.string.sig_error) }
                     }
-                }) { Text("Revoke") }
+                }) { Text(stringResource(R.string.sig_revoke)) }
             }
-            Text("Revoking deletes the grant; month keys already received stay valid until those months end.",
+            Text(stringResource(R.string.sig_revoke_note),
                 style = line, color = HoneTextFaint)
         }
         // ── shared with me ──
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Shared with me", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.sig_shared_with_me), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch {
                     val n = withContext(Dispatchers.IO) { runCatching { FindMy.refreshShared(ctx, store) }.getOrDefault(-1) }
-                    status = if (RoleKeys.has(ctx, "memo")) "shared with me: $n" else "import your memo key to receive shares"; refresh++
-                } }) { Text("Refresh") }
+                    status = if (RoleKeys.has(ctx, "memo")) ctx.getString(R.string.sig_shared_with_me_count, n) else ctx.getString(R.string.sig_import_memo_first); refresh++
+                } }) { Text(stringResource(R.string.sig_refresh)) }
             }
-            Text("from: ${FindMy.grantors(ctx).joinToString(", ")}", style = line, color = HoneTextFaint)
-            if (shared.isEmpty()) Text("none", style = line, color = HoneTextFaint)
+            Text(stringResource(R.string.sig_shared_from, FindMy.grantors(ctx).joinToString(", ")), style = line, color = HoneTextFaint)
+            if (shared.isEmpty()) Text(stringResource(R.string.sig_none), style = line, color = HoneTextFaint)
         }
         items(shared, key = { "sh-" + it.grantor + it.device }) { s ->
             val months = runCatching { JSONObject(s.keysJson).keys().asSequence().toList().sorted() }.getOrDefault(emptyList())
-            Text("@${s.grantor} · ${s.label} · ${s.device.take(12)}… · months ${months.joinToString(",")}", style = line)
+            Text("@${s.grantor} · ${s.label} · ${s.device.take(12)}… · ${stringResource(R.string.sig_months, months.joinToString(","))}", style = line)
         }
         // ── results ──
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sightings", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { refresh++ }) { Text("Search again") }
+                Text(stringResource(R.string.sig_sightings), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.sig_search_again)) }
             }
             when {
-                results == null -> Text("Searching…", color = HoneTextFaint)
-                results!!.isEmpty() -> Text("No sightings yet.", style = line, color = HoneTextFaint)
+                results == null -> Text(stringResource(R.string.sig_searching), color = HoneTextFaint)
+                results!!.isEmpty() -> Text(stringResource(R.string.sig_no_sightings), style = line, color = HoneTextFaint)
             }
         }
         val fmt = SimpleDateFormat("MMM d HH:mm", Locale.US)
@@ -210,7 +216,8 @@ fun FindMyScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
                 Text("${s.device} (@${s.owner}) · ${fmt.format(Date(s.ts))}", fontWeight = FontWeight.Medium)
-                Text("cell ${s.cellf ?: s.cell ?: "unlocated"}${s.accM?.let { " · ±$it m" } ?: ""} · ${s.rssi} dBm · window ${s.window} · via ${s.source}",
+                Text(stringResource(R.string.sig_sighting_line, s.cellf ?: s.cell ?: stringResource(R.string.sig_unlocated),
+                    s.accM?.let { stringResource(R.string.sig_accuracy_m, it) } ?: "", s.rssi, s.window, s.source),
                     style = line, color = HoneGreen)
             }
         }
@@ -224,7 +231,7 @@ private fun signer(ctx: android.content.Context, title: String): suspend (String
     val act = c as? androidx.fragment.app.FragmentActivity
     if (act == null || !network.hone.app.data.ActiveKeyVault.has(ctx)) null
     else (network.hone.app.data.ActiveKeyVault.sign(act, msg,
-            network.hone.app.data.VaultPrompt.Confirm(title, null, "Your account memory (Find My sharing entry)"))
+            network.hone.app.data.VaultPrompt.Confirm(title, null, ctx.getString(R.string.sig_sign_what)))
         as? network.hone.app.data.ActiveKeyVault.Signed.Ok)?.signatureHex
 }
 
@@ -238,29 +245,29 @@ private fun HardwareGrantCard(onChanged: () -> Unit, setStatus: (String) -> Unit
     val info = remember(tick) { runCatching { network.hone.app.sightings.HwKeys.info() }.getOrNull() }
     val grant = remember(tick) { network.hone.app.sightings.HwKeys.grant(ctx) }
     val devs = remember(tick) { network.hone.app.sightings.HwKeys.granted(ctx) }
-    fun run(label: String, f: () -> String) = scope.launch {
-        setStatus(withContext(Dispatchers.IO) { runCatching(f).getOrElse { "$label failed: ${it.message}" } }); tick++; onChanged()
+    fun run(@androidx.annotation.StringRes failed: Int, f: () -> String) = scope.launch {
+        setStatus(withContext(Dispatchers.IO) { runCatching(f).getOrElse { ctx.getString(failed, it.message) } }); tick++; onChanged()
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Hardware grant", fontWeight = FontWeight.SemiBold)
-        Text("Your hide key stays on your wallet host. It grants this phone's hardware key; device seeds are " +
-            "imported into the phone's secure hardware and never leave it.", style = line, color = HoneTextDim)
-        Text(if (info == null) "hardware key: not created yet" else "hardware key ${info.hwKey.take(12)}… in ${info.securityLevel}",
+        Text(stringResource(R.string.sig_hw_title), fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.sig_hw_body), style = line, color = HoneTextDim)
+        Text(if (info == null) stringResource(R.string.sig_hw_key_none) else stringResource(R.string.sig_hw_key, info.hwKey.take(12), info.securityLevel),
             style = line, color = HoneTextDim)
-        Text(if (grant == null) "no grant imported" else
-            "grant from @${grant.optString("owner")}: ${devs.size} device(s)" + if (grant.optBoolean("dry_run")) " · TEST grant" else "",
+        Text(if (grant == null) stringResource(R.string.sig_hw_no_grant) else
+            pluralStringResource(R.plurals.sig_hw_grant_from, devs.size, grant.optString("owner"), devs.size) +
+                if (grant.optBoolean("dry_run")) " · " + stringResource(R.string.sig_hw_test_grant) else "",
             style = line, color = if (grant == null) HoneTextFaint else HoneGreen)
         Row {
-            TextButton(onClick = { run("export") {
-                val f = network.hone.app.sightings.HwKeys.export(ctx, FindMy.account(ctx)); "hardware key exported: ${f.path}" } }) { Text("Export hardware key") }
-            TextButton(onClick = { run("import") { network.hone.app.sightings.HwKeys.importBundle(ctx).also { SightingsEngine.reloadIdentity() } } }) { Text("Import grant") }
+            TextButton(onClick = { run(R.string.sig_hw_export_failed) {
+                val f = network.hone.app.sightings.HwKeys.export(ctx, FindMy.account(ctx)); ctx.getString(R.string.sig_hw_exported, f.path) } }) { Text(stringResource(R.string.sig_hw_export)) }
+            TextButton(onClick = { run(R.string.sig_hw_import_failed) { network.hone.app.sightings.HwKeys.importBundle(ctx).also { SightingsEngine.reloadIdentity() } } }) { Text(stringResource(R.string.sig_hw_import)) }
         }
         if (grant != null) Row {
-            if (grant.has("selftest")) TextButton(onClick = { run("self-test") {
+            if (grant.has("selftest")) TextButton(onClick = { run(R.string.sig_hw_selftest_failed) {
                 val (ok, n, pt) = network.hone.app.sightings.HwKeys.selfTest(ctx)
-                "self-test: lids $ok/$n match · test sighting " + (if (pt != null) "decrypted" else "NOT decrypted")
-            } }) { Text("Self-test") }
-            TextButton(onClick = { run("forget") { network.hone.app.sightings.HwKeys.forgetGrant(ctx); SightingsEngine.reloadIdentity(); "grant removed from this phone" } }) { Text("Remove grant") }
+                ctx.getString(if (pt != null) R.string.sig_hw_selftest_ok else R.string.sig_hw_selftest_bad, ok, n)
+            } }) { Text(stringResource(R.string.sig_hw_selftest)) }
+            TextButton(onClick = { run(R.string.sig_hw_forget_failed) { network.hone.app.sightings.HwKeys.forgetGrant(ctx); SightingsEngine.reloadIdentity(); ctx.getString(R.string.sig_hw_removed) } }) { Text(stringResource(R.string.sig_hw_remove)) }
         }
     }
 }

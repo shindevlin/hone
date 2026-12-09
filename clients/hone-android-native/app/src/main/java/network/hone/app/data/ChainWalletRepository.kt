@@ -176,7 +176,7 @@ class ChainWalletRepository(context: Context) : WalletRepository {
 
     private val _identity = MutableStateFlow(
         WalletIdentity(
-            name = if (account.isEmpty()) "(no account)" else "@$account",
+            name = if (account.isEmpty()) context.getString(network.hone.app.R.string.acc_no_account_paren) else "@$account",
             address = account,
             balanceHunits = 0UL,
             delegatedHunits = 0UL,

@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Wallet, account keys, agent key, sponsor, sign-in errors.
+  %1$s, %2$d ... are filled in by the app. Escape apostrophes as \' and a leading @ as \@.
+  Amounts and the ticker HONE are filled in by the app; keep them as placeholders.
+-->
+<resources>
+    <!-- Shared wallet words -->
+    <string name="acc_asking_network">Asking the network…</string>
+    <string name="acc_checking">Checking…</string>
+    <string name="acc_review">Review</string>
+    <string name="acc_cancel">Cancel</string>
+    <string name="acc_sending_key">Sending key</string>
+    <string name="acc_agent_key">Agent key</string>
+    <string name="acc_err_no_node">no HONE node reachable</string>
+    <string name="acc_err_balance">could not read balance</string>
+    <string name="acc_err_amount">Enter a positive amount, up to 10 decimals</string>
+    <string name="acc_warn_balance">Not enough balance (%1$s)</string>
+    <string name="acc_row_action">Action</string>
+    <string name="acc_row_to">To</string>
+    <string name="acc_row_who">Who</string>
+    <string name="acc_row_job">Job</string>
+    <string name="acc_row_amount">Amount</string>
+    <string name="acc_row_fee">Fee</string>
+    <string name="acc_row_balance_after">Balance after</string>
+    <string name="acc_row_note">Note</string>
+    <string name="acc_row_account">Account</string>
+    <string name="acc_row_destination">Destination</string>
+    <string name="acc_row_stake_cap">Stake cap</string>
+    <string name="acc_row_moves_hone">Moves HONE</string>
+    <string name="acc_no">No</string>
+
+    <!-- Wallet: review / sign / status steps -->
+    <string name="acc_check_before_signing">Check before signing</string>
+    <string name="acc_err_no_activity">No activity for the password prompt</string>
+    <string name="acc_continue_to_password">Continue to password</string>
+    <string name="acc_status_rejected">Not accepted</string>
+    <string name="acc_status_pending">Sent, waiting for the network</string>
+    <string name="acc_entry_status">Entry %1$s… · %2$s</string>
+    <string name="acc_usually_minute">Usually within a minute.</string>
+    <string name="acc_preparing">Preparing…</string>
+    <string name="acc_submitting">Submitting…</string>
+    <string name="acc_err_not_on_chain">\@%1$s is not on chain</string>
+    <string name="acc_err_key_mismatch">The stored key no longer matches \@%1$s\'s active key on chain. Remove it and import the current one.</string>
+    <string name="acc_rejected_reason">Rejected: %1$s</string>
+    <string name="acc_unknown_error">unknown error</string>
+    <string name="acc_err_bad_name">Not a valid account or name</string>
+    <string name="acc_err_no_name">No account or name \"%1$s\" on chain</string>
+    <string name="acc_err_name_dangling">\"%1$s\" points to %2$s, which does not exist</string>
+
+    <!-- Wallet: send -->
+    <string name="acc_send_title">Send HONE</string>
+    <string name="acc_to_label">To (name or HONE account)</string>
+    <string name="acc_amount_label">Amount (HONE)</string>
+    <string name="acc_note_label">Note (optional, everyone can see it)</string>
+    <string name="acc_send_amount">Send %1$s</string>
+    <string name="acc_to_named">\@%1$s (name \"%2$s\")</string>
+    <string name="acc_warn_self">You can\'t send to yourself</string>
+    <string name="acc_send_note">Arrives in about a minute. The network fee is shown before you confirm.</string>
+
+    <!-- Wallet: back someone (role stake) -->
+    <string name="acc_back_title">Back someone</string>
+    <string name="acc_chip_back">Back</string>
+    <string name="acc_chip_take_back">Take back</string>
+    <string name="acc_who_label">Who (HONE account, or account\@device)</string>
+    <string name="acc_for_which_job">For which job</string>
+    <string name="acc_role_tech">role: %1$s</string>
+    <plurals name="acc_stakes_summary">
+        <item quantity="one">%1$s \@%2$s: %3$s from %4$d backer · yours %5$s</item>
+        <item quantity="other">%1$s \@%2$s: %3$s from %4$d backers · yours %5$s</item>
+    </plurals>
+    <string name="acc_err_node">Not a valid node id</string>
+    <string name="acc_warn_back_more">You back %1$s \@%2$s with %3$s</string>
+    <string name="acc_plan_verb_amount">%1$s %2$s</string>
+    <string name="acc_job_value">%1$s (%2$s)</string>
+    <string name="acc_confirm_unstake">Take back stake (%1$s)</string>
+    <string name="acc_confirm_stake">Stake (%1$s)</string>
+    <string name="acc_from_node">\@%1$s (from \@%2$s)</string>
+    <string name="acc_backing_note">Backing lends your HONE to someone\'s device so it can do its job and earn. It stays yours; take it back any time.</string>
+
+    <!-- Wallet screen -->
+    <string name="acc_tab_send">Send</string>
+    <string name="acc_no_account_yet">This phone has no HONE account yet.</string>
+    <string name="acc_receive">Receive</string>
+    <string name="acc_bring_people">Bring people in</string>
+    <string name="acc_bring_people_sub">Invite someone, back a new listener, or make vouchers.</string>
+    <string name="acc_bird_cards">Bird cards</string>
+    <string name="acc_bird_cards_sub">Claim, send and keep cards for birds you found first.</string>
+    <string name="acc_recent">Recent</string>
+    <string name="acc_nothing_yet">Nothing yet.</string>
+    <string name="acc_keys_experts">Keys and grants (for experts)</string>
+    <string name="acc_you_have">You have</string>
+    <string name="acc_free">Free to use</string>
+    <string name="acc_set_aside">Set aside</string>
+    <string name="acc_backing_others">Backing others</string>
+    <string name="acc_earnings_link">Earnings: paid and waiting</string>
+    <string name="acc_tx_confirmed">confirmed</string>
+    <string name="acc_tx_pending">pending</string>
+    <string name="acc_tx_failed">failed</string>
+    <string name="acc_receive_title">Receive HONE</string>
+    <string name="acc_copied">Copied</string>
+    <string name="acc_copy_address">Copy address</string>
+    <string name="acc_no_account_paren">(no account)</string>
+
+    <!-- Plain words for chain roles and entries (data/HoneChain.kt Plain) -->
+    <string name="acc_role_clock">Timekeeper</string>
+    <string name="acc_role_decide">Checking panel</string>
+    <string name="acc_role_sensor">Sensor</string>
+    <string name="acc_role_storage">Storage</string>
+    <string name="acc_role_service">Services</string>
+    <string name="acc_role_verifier">Verifier</string>
+    <string name="acc_role_miner">Miner</string>
+    <string name="acc_role_mempool">Relay</string>
+    <string name="acc_metric_ble_crowd">How busy Bluetooth is</string>
+    <string name="acc_metric_hone_devices">HONE devices nearby</string>
+    <string name="acc_metric_mobile_ap">Phone hotspots nearby</string>
+    <string name="acc_metric_wifi_aps">Wi-Fi networks nearby</string>
+    <string name="acc_metric_wifi_max">Strongest Wi-Fi signal</string>
+    <string name="acc_metric_wifi_p50">Typical Wi-Fi signal</string>
+    <string name="acc_metric_wifi_band">Wi-Fi on %1$s GHz</string>
+    <string name="acc_metric_subghz">Radio signals (sub-GHz)</string>
+    <string name="acc_metric_ir">Infrared signals</string>
+    <string name="acc_metric_sound">Bird sound</string>
+    <string name="acc_reason_proven">New for the map and matched by someone else\'s device. Counted as proven useful.</string>
+    <string name="acc_reason_pending">New for the map. Waiting for someone else\'s device to check it (up to about %1$d h).</string>
+    <string name="acc_reason_void">Nobody else confirmed it in time, so it earns nothing. Nothing is held against you.</string>
+    <string name="acc_entry_sent_to">Sent to %1$s</string>
+    <string name="acc_entry_from">From %1$s</string>
+    <string name="acc_entry_clock">Paid for keeping time</string>
+    <string name="acc_entry_storage">Paid for storing data</string>
+    <string name="acc_entry_mempool">Paid for relaying</string>
+    <string name="acc_entry_service">Paid for services</string>
+    <string name="acc_entry_miner">Paid for mining</string>
+    <string name="acc_entry_sensor">Paid for finds</string>
+    <string name="acc_entry_decide">Paid for checking finds</string>
+
+    <!-- Account keys screen, sending (active) key card -->
+    <string name="acc_keys_title">Account keys</string>
+    <string name="acc_no_account_setup">This phone is not set up with an account yet.</string>
+    <string name="acc_add_agent_key">Add agent key</string>
+    <string name="acc_agent_wallet">Agent wallet</string>
+    <string name="acc_agent_scope">Agent can: register and stake on %1$s\'s own devices, up to 100 HONE. Agent cannot: send tokens or change keys.</string>
+    <string name="acc_err_hex">Expected 64 hex characters (0-9, a-f); got %1$d</string>
+    <string name="acc_err_pw_short">Use a password of at least %1$d characters</string>
+    <string name="acc_err_pw_mismatch">The passwords do not match</string>
+    <string name="acc_no_activity">No activity</string>
+    <string name="acc_active_key_tech">active key · \@%1$s</string>
+    <string name="acc_key_on_phone">On this phone · %1$s… · encrypted with your password (Argon2id), wrapped by the phone\'s %2$s keystore. Every signature shows what it signs and asks for the password.</string>
+    <string name="acc_key_on_phone_bio">On this phone · %1$s… · encrypted with your password (Argon2id), wrapped by the phone\'s %2$s keystore · fingerprint also required. Every signature shows what it signs and asks for the password.</string>
+    <string name="acc_prot_tee">hardware (TEE)</string>
+    <string name="acc_prot_hardware">hardware</string>
+    <string name="acc_prot_software">software</string>
+    <string name="acc_prot_none">none</string>
+    <string name="acc_prot_unknown">unknown</string>
+    <string name="acc_remove_key">Remove key</string>
+    <string name="acc_legacy_key">The key stored by an older version is locked by fingerprint only and can no longer sign. Import it again with a password, or remove it.</string>
+    <string name="acc_remove_old_key">Remove old key</string>
+    <string name="acc_needs_active_key">Sending, backing and the agent key need \@%1$s\'s ACTIVE key (not the posting key used for birds). It is checked against the chain and stored only as ciphertext.</string>
+    <string name="acc_priv_label">active private key (64 hex)</string>
+    <string name="acc_scan">Scan</string>
+    <string name="acc_new_pw_label">New password (%1$d+ characters)</string>
+    <string name="acc_pw_again">Password again</string>
+    <string name="acc_require_fp">Also require fingerprint</string>
+    <string name="acc_require_fp_sub">Extra lock. The password is always required.</string>
+    <string name="acc_no_recover">Nobody can recover this password. If you forget it, remove the key and import it again.</string>
+    <string name="acc_encrypting">Checking and encrypting…</string>
+    <string name="acc_import_key">Import active key</string>
+    <string name="acc_remove_title">Remove active key?</string>
+    <string name="acc_remove_body">This wipes the encrypted key from this phone. It will no longer be able to send, back anyone or set the agent key. Your account and funds are not affected.</string>
+
+    <!-- Confirm-and-sign dialog (every active-key signature) -->
+    <string name="acc_confirm_sign">Confirm and sign</string>
+    <string name="acc_no_hone_moves">None (no HONE moves)</string>
+    <string name="acc_signed_note">Signed with your active key. It is unlocked for this one signature, then locked again.</string>
+    <string name="acc_password">Password</string>
+    <string name="acc_too_many">Too many wrong passwords. Try again in %1$d s.</string>
+    <string name="acc_sign">Sign</string>
+
+    <!-- Scan active key QR -->
+    <string name="acc_scan_point">Point the camera at the key\'s QR code</string>
+    <string name="acc_scan_title">Scan active key</string>
+    <string name="acc_scan_not_key">That QR code is not a 64-hex key</string>
+    <string name="acc_camera_needed">Camera permission is needed to scan.</string>
+
+    <!-- Active key vault messages and fingerprint prompts -->
+    <string name="acc_err_chain_unread">Could not read the account\'s active key from the chain; not imported</string>
+    <string name="acc_err_not_active_key">This is not the account\'s active key (public key does not match the chain); not imported</string>
+    <string name="acc_bio_add_title">Add fingerprint lock</string>
+    <string name="acc_bio_add_sub">Your password is still needed for every use</string>
+    <string name="acc_fp_cancel_import">Fingerprint cancelled; not imported</string>
+    <string name="acc_err_store">Could not store the key (%1$s)</string>
+    <string name="acc_legacy_sign">The sending key on this phone uses the old fingerprint-only lock. Remove it and import it again with a password.</string>
+    <string name="acc_no_active_key">No active key on this phone</string>
+    <string name="acc_cancelled">Cancelled; nothing was signed</string>
+    <string name="acc_protection_missing">Active key protection is missing; remove and import the key again</string>
+    <string name="acc_fp_changed">Your fingerprints changed, which retired the stored key. Remove it and import again.</string>
+    <string name="acc_bio_sign_sub">Fingerprint, then your password is checked</string>
+    <string name="acc_fp_cancel_sign">Fingerprint cancelled; nothing was signed</string>
+    <string name="acc_wrong_pw_left">Wrong password (%1$d more before a wait)</string>
+    <string name="acc_wrong_pw_wait">Wrong password. Wait %1$d s.</string>
+    <string name="acc_tampered">The stored key is damaged or was changed. Remove it and import it again.</string>
+    <string name="acc_sign_failed">Signing failed (%1$s)</string>
+
+    <!-- Agent key and agent wallet screens -->
+    <string name="acc_upgrade">Available after network upgrade</string>
+    <string name="acc_gate_off">Available after network upgrade. Signing is turned off until the chain reports agent keys active.</string>
+    <string name="acc_revoke_agent_key">Revoke agent key</string>
+    <string name="acc_revoke_action">Revoke agent key (REVOKE_AGENT_KEY)</string>
+    <string name="acc_agent_key_dest">\@%1$s agent key %2$s…</string>
+    <string name="acc_stake_cap_note">Stake cap: %1$s (%2$s hunits). The agent acts as \@%3$s itself, only for \@%3$s.</string>
+    <string name="acc_current_agent_key">Current agent key on chain: %1$s…</string>
+    <string name="acc_needs_sending_key">Setting the agent key needs your sending key first.</string>
+    <string name="acc_set_agent_key">Set agent key</string>
+    <string name="acc_set_action">Set agent key (SET_AGENT_KEY)</string>
+    <string name="acc_make_on_phone">Make one on this phone</string>
+    <string name="acc_from_my_agents">From my agents</string>
+    <string name="acc_generate_agent_key">Generate agent key</string>
+    <string name="acc_agent_pub_note">Agent public key (private half stays in this phone\'s keystore):</string>
+    <string name="acc_discard_make_another">Discard and make another</string>
+    <string name="acc_agent_pub_label">Agent public key (64 hex)</string>
+    <string name="acc_agent_pub_support">%1$d/64 · public key only, never a private key</string>
+    <string name="acc_already_agent_key">This key is already the agent key</string>
+    <string name="acc_review_sign">Review and sign</string>
+    <string name="acc_revoke_upgrade">Revoke · %1$s</string>
+    <string name="acc_no_agent_key_for">No agent key is set for \@%1$s.</string>
+    <string name="acc_no_agent_key_yet">No agent key yet.</string>
+    <string name="acc_agent_key_line">Agent key %1$s…</string>
+    <string name="acc_agent_key_line_phone">Agent key %1$s… · made on this phone</string>
+    <string name="acc_staked_of">Staked %1$s of %2$s</string>
+    <string name="acc_room_left">Room left: %1$s</string>
+    <string name="acc_seats">Seats</string>
+    <string name="acc_stakes_unlisted">The network does not list the agent\'s stakes per seat yet.</string>
+    <string name="acc_nothing_staked">Nothing staked by the agent.</string>
+    <string name="acc_revoke_needs_key">Revoking needs your sending key on this phone (Account keys).</string>
+    <string name="acc_revoke_note">Revoking stops the agent at once. Stake it placed stays where it is and stays yours.</string>
+
+    <!-- Keys, grants and node (for experts) -->
+    <string name="acc_keys_kicker">Settings · for experts</string>
+    <string name="acc_keys_grants_title">Keys, grants and node</string>
+    <string name="acc_keys_intro">You never need these to earn or send. Each row says what it is in plain words, with the technical name under it.</string>
+    <string name="acc_your_account">Your account</string>
+    <string name="acc_tech_account">account · owner key</string>
+    <string name="acc_none">None</string>
+    <string name="acc_owner_detail">The owner key controls the account and stays off this phone. Keep its backup safe; nobody at Honemesh can recover it.</string>
+    <string name="acc_tech_active">active key</string>
+    <string name="acc_on_phone">On this phone</string>
+    <string name="acc_not_here">Not here</string>
+    <string name="acc_sending_detail">Sends HONE and backs people. Encrypted with your password; every use shows what it signs and asks for the password.</string>
+    <string name="acc_manage">Manage</string>
+    <string name="acc_add_sending_key">Add sending key</string>
+    <string name="acc_posting_key">Posting key</string>
+    <string name="acc_tech_posting">posting key</string>
+    <string name="acc_posting_detail">Signs your bird reports and photos. It cannot move HONE.</string>
+    <string name="acc_share_key">Share key</string>
+    <string name="acc_tech_memo">memo key</string>
+    <string name="acc_share_detail">Opens locations other people share with you.</string>
+    <string name="acc_hide_key">Hide key</string>
+    <string name="acc_tech_hide">hide key · hardware grant · Find My</string>
+    <string name="acc_granted_or_not">Granted or not set</string>
+    <string name="acc_hide_detail">Lets your devices say \"this belongs to me\" without telling anyone else.</string>
+    <string name="acc_sharing_perms">Sharing permissions</string>
+    <string name="acc_tech_grants">grants · monthly keys</string>
+    <plurals name="acc_shared_with_you">
+        <item quantity="one">%1$d shared with you</item>
+        <item quantity="other">%1$d shared with you</item>
+    </plurals>
+    <string name="acc_sharing_detail">Who can see where your things were, and whose things you can see. Revoke any time; past months stay readable until they end.</string>
+    <string name="acc_keys_and_sharing">Keys and sharing</string>
+    <string name="acc_device_keys">Device keys</string>
+    <string name="acc_tech_device">role keys · seat key · sensor ids</string>
+    <plurals name="acc_n_devices">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="acc_device_detail">One key per device. This phone: %1$s.</string>
+    <string name="acc_helper">This phone\'s helper</string>
+    <string name="acc_tech_node">node · bootstrap peers · rounds 30 s</string>
+    <string name="acc_connected">Connected</string>
+    <string name="acc_stopped">Stopped</string>
+    <plurals name="acc_talking_to">
+        <item quantity="one">Talking to %1$d device</item>
+        <item quantity="other">Talking to %1$d devices</item>
+    </plurals>
+    <string name="acc_detail_round"> · round %1$s</string>
+    <string name="acc_detail_seat"> · seat %1$s</string>
+    <string name="acc_node_details">Node details</string>
+    <string name="acc_name_on_birds">Name on birds you named</string>
+    <string name="acc_tech_namer">namer identity</string>
+    <string name="acc_hidden">Hidden</string>
+    <string name="acc_name_detail">Whether your account name shows on birds you named (Settings › Birds).</string>
+
+    <!-- Bring people in (sponsor) -->
+    <string name="acc_tab_invite">Invite</string>
+    <string name="acc_tab_vouchers">Vouchers</string>
+    <string name="acc_tab_backed">Backed</string>
+    <string name="acc_invite_link">Your invite link</string>
+    <string name="acc_copy_link">Copy link</string>
+    <string name="acc_share">Share</string>
+    <string name="acc_share_invite">Share invite</string>
+    <string name="acc_invite_note">The link tells HONE who invited them. It holds no key and moves no HONE.</string>
+    <string name="acc_back_listener_title">Back a new listener</string>
+    <string name="acc_back_listener_body">Lend HONE to someone\'s listener so it earns from day one. It stays yours and comes back as their own savings grow.</string>
+    <string name="acc_free_amount">%1$s free to use</string>
+    <string name="acc_back_a_listener">Back a listener</string>
+    <string name="acc_vouchers_body">Pay for new listeners in advance. A single-use voucher is for one person; a multi-use one (for a club or a class) has a number of places. Each has a claim window; unclaimed HONE comes back to you when it closes, and you can cancel and get a refund any time before.</string>
+    <string name="acc_vouchers_later">Making vouchers from the phone arrives in a coming app update.</string>
+    <string name="acc_vouchers_tech">SPONSOR_VOUCHER_CREATE / CANCEL · SENSOR_SEAT_CLAIM · up to 100 places, 30-day window</string>
+    <string name="acc_backed_intro">Listeners you back. Your HONE returns as each one\'s own savings grow.</string>
+    <string name="acc_no_hone_account">This phone has no HONE account.</string>
+    <string name="acc_back_nobody">You don\'t back anyone yet.</string>
+    <string name="acc_backed_device">\@%1$s · device %2$s</string>
+    <string name="acc_paid_back">%1$s of %2$s paid back</string>
+    <string name="acc_take_back_hint">%1$s · you can take it back from Wallet › Back someone</string>
+    <string name="acc_stake_on">%1$s stake on %2$s</string>
+
+    <!-- Sign in / reset password (first run) -->
+    <string name="acc_email_becomes">This email account becomes \@%1$s: the same account and data as this phone.</string>
+    <string name="acc_google_continue">Continue with Google</string>
+    <string name="acc_google_failed_short">Couldn\'t sign in with Google.</string>
+    <string name="acc_forgot_pw">Forgot your password?</string>
+    <string name="acc_reset_title">Reset your password</string>
+    <string name="acc_reset_body">We\'ll email you a 6-digit code. It works for 10 minutes.</string>
+    <string name="acc_reset_new_pw">New password (10 characters or more)</string>
+    <string name="acc_send_code">Send code</string>
+    <string name="acc_set_new_pw">Set new password</string>
+    <string name="acc_back_to_sign_in">Back to sign in</string>
+    <string name="acc_camera">Camera</string>
+    <string name="acc_tier_tech">Tier %1$s · %2$s kHz %3$s · %4$s kbps</string>
+    <string name="acc_tier_tech_noise">Tier %1$s · %2$s kHz %3$s · %4$s kbps · background %5$s dB</string>
+
+    <!-- Account server and Google sign-in errors -->
+    <string name="acc_err_generic">Something went wrong (%1$d). Try again.</string>
+    <string name="acc_err_offline">No connection. Check your internet and try again.</string>
+    <string name="acc_err_sign_in_first">Please sign in first.</string>
+    <string name="acc_err_import_posting">Import your posting key first (Settings › Account keys).</string>
+    <string name="acc_google_not_setup">Google sign-in is not set up yet.</string>
+    <string name="acc_google_failed">Couldn\'t sign in with Google. Please try again.</string>
+    <string name="acc_google_cancelled">Google sign-in was cancelled or unavailable. Please try again.</string>
+</resources>

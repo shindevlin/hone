@@ -12,10 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import network.hone.app.R
 import network.hone.app.ui.theme.HoneMono
 import network.hone.app.ui.theme.HoneTextFaint
 
@@ -39,13 +41,14 @@ fun StatCard(
         if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         label = "statValueColor",
     )
+    val desc = stringResource(R.string.hm_stat_desc, label, value)
 
     Column(
         modifier = modifier
             .background(surface, RoundedCornerShape(16.dp))
             .border(1.dp, outline, RoundedCornerShape(16.dp))
             .padding(16.dp)
-            .semantics { contentDescription = "$label: $value" },
+            .semantics { contentDescription = desc },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(

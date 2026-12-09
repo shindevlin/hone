@@ -1,6 +1,7 @@
 package network.hone.app.data
 
 import android.content.Context
+import network.hone.app.R
 import network.hone.app.sightings.RoleKeys
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -58,10 +59,10 @@ object FlipperEnroll {
 
     /** Runs after the owner confirmed. Returns one line per sensor. Never logs the key. */
     fun enroll(ctx: Context, devId: String, owner: String, needs: List<Need>): List<String> {
-        val seed = RoleKeys.get(ctx, "posting") ?: return listOf("No posting key on this phone: import it under Keys first.")
+        val seed = RoleKeys.get(ctx, "posting") ?: return listOf(ctx.getString(R.string.dev_enroll_no_key))
         if (network.hone.app.telemetry.Telemetry.postingState(ctx, owner) == "mismatch")
-            return listOf("This phone's posting key is not $owner's posting key on chain.")
-        val pk = devicePubkey(devId) ?: return listOf("This Flipper's device key is not known yet: bring it close so its announce is heard.")
+            return listOf(ctx.getString(R.string.dev_enroll_key_mismatch, owner))
+        val pk = devicePubkey(devId) ?: return listOf(ctx.getString(R.string.dev_enroll_no_device_key))
         val transport = NodeSensorTransport(ChainHttp.PUBLIC_BASE)
         val client = SensorCommitClient("hone", transport)
         val sign = signer(seed)
@@ -74,10 +75,11 @@ object FlipperEnroll {
                 val body = JSONObject().put("sensor_id", sid).put("owner", owner).put("sensor_type", type)
                     .put("location", JSONObject.NULL).put("metadata", JSONObject().put("device", "flipper")).put("signature", sig)
                 val r = runCatching { transport.post("/api/sensor/register", body.toString()) }.getOrNull()
-                if (r == null || !r.accepted) { out.add("$sid: register refused ${r?.status ?: "offline"} ${r?.body?.take(120) ?: ""}"); continue }
+                if (r == null || !r.accepted) { out.add(ctx.getString(R.string.dev_enroll_register_refused, sid, r?.status?.toString() ?: ctx.getString(R.string.dev_offline), r?.body?.take(120) ?: "")); continue }
             }
             val r = runCatching { client.enrollDevice(sid, owner, pk, sign) }.getOrNull()
-            out.add(if (r != null && r.accepted) "$sid: enrolled (lands at the next seal)" else "$sid: key refused ${r?.status ?: "offline"} ${r?.body?.take(120) ?: ""}")
+            out.add(if (r != null && r.accepted) ctx.getString(R.string.dev_enroll_ok, sid)
+                else ctx.getString(R.string.dev_enroll_key_refused, sid, r?.status?.toString() ?: ctx.getString(R.string.dev_offline), r?.body?.take(120) ?: ""))
         }
         return out
     }

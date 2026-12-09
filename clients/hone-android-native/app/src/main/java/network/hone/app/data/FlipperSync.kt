@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import network.hone.app.R
 import network.hone.app.fw.BleFlipper
 import network.hone.app.fw.FlipperTransport
 import network.hone.app.fw.RpcSession
@@ -163,8 +164,8 @@ object FlipperSync {
     /** Owner's re-anchor of a Flipper (needs the USB or Bluetooth link). */
     fun reanchor(ctx: Context, devId: String, done: (String) -> Unit) {
         scope.launch {
-            val r = push(ctx.applicationContext, devId, reanchor = true)
-            if (r.startsWith("sent")) {
+            val (ok, r) = push(ctx.applicationContext, devId, reanchor = true)
+            if (ok) {
                 prefs(ctx).edit().putStringSet("mismatch", mismatched(ctx) - devId).apply()
                 DeviceSync.cancel(ctx, "flipper-$devId")
             }
@@ -180,7 +181,7 @@ object FlipperSync {
         }
         val app = ctx.applicationContext
         scope.launch {
-            try { lastResult = push(app, devId, reanchor = false); Log.i(TAG, "flipper $devId: $lastResult") }
+            try { lastResult = push(app, devId, reanchor = false).second; Log.i(TAG, "flipper $devId: $lastResult") }
             finally { synchronized(this@FlipperSync) { busy.remove(devId) } }
         }
     }
@@ -193,36 +194,37 @@ object FlipperSync {
         return v
     }
 
-    /** Fetches the chain heads of the Flipper's enrolled keys and writes chain_head.in. */
-    private suspend fun push(ctx: Context, devId: String, reanchor: Boolean): String {
+    /** Fetches the chain heads of the Flipper's enrolled keys and writes chain_head.in. Returns (sent, what happened, for the owner). */
+    private suspend fun push(ctx: Context, devId: String, reanchor: Boolean): Pair<Boolean, String> {
+        fun no(res: Int) = false to ctx.getString(res)
         val src = HttpHeadSource { ChainHttp.getWithCode(it) }
         val entries = ArrayList<Entry>()
         var on = true
         var any = false
         for ((g, name) in GROUPS.withIndex()) {
             val key = "flipper-$devId-$name"
-            val reg = registered(key) ?: return "offline"
+            val reg = registered(key) ?: return no(R.string.dev_offline)
             if (!reg) continue                                   // not enrolled: the Flipper never signs it
             any = true
             when (val f = src.fetch(key)) {
-                HeadFetch.Unreachable -> return "offline"
+                HeadFetch.Unreachable -> return no(R.string.dev_offline)
                 HeadFetch.Legacy -> on = false
                 is HeadFetch.Active -> entries.add(Entry(g, f.head))
             }
         }
-        if (!any) return "no enrolled sensors"
+        if (!any) return no(R.string.dev_fs_no_enrolled)
         if (!on) entries.clear()
         val syncOn = synchronized(this) { syncOnSeen[devId] } ?: false
-        if (!on && !syncOn && !reanchor) return "chain does not enforce device heads yet: nothing to send"
+        if (!on && !syncOn && !reanchor) return no(R.string.dev_fs_not_enforced)
         val flags = (if (on) F_ON else 0) or (if (reanchor) F_REANCHOR else 0)
         val bytes = headFile(flags, unhex(devId), entries)
         return linkLock.withLock {
-            val t = connect(ctx, devId) ?: return@withLock "no link to the Flipper (plug in USB or pair over Bluetooth)"
+            val t = connect(ctx, devId) ?: return@withLock no(R.string.dev_fs_no_link)
             try {
                 val ok = withTimeout(30_000) { RpcSession(t).writeFile(IN_PATH, bytes) { } }
-                if (ok) "sent ${entries.size} head(s), flags $flags" else "the Flipper refused the write"
+                if (ok) true to ctx.getString(R.string.dev_fs_sent, entries.size, flags) else no(R.string.dev_fs_refused_write)
             } catch (e: Exception) {
-                "write failed: ${e.message ?: e.javaClass.simpleName}"
+                false to ctx.getString(R.string.dev_fs_write_failed, e.message ?: e.javaClass.simpleName)
             } finally { runCatching { t.close() } }
         }
     }

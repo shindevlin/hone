@@ -1,5 +1,6 @@
 package network.hone.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,7 +29,7 @@ fun HandoffScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     OrnPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("←", color = OrnInkDim, style = MaterialTheme.typography.titleLarge) }
+            TextButton(onBack) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(network.hone.app.R.string.fw_back), tint = OrnInkDim) }
         }
         Text("ORNIGO → HONE", style = MaterialTheme.typography.labelMedium, color = OrnDawn)
         Text(stringResource(R.string.hone_handoff_title), style = MaterialTheme.typography.headlineMedium)

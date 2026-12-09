@@ -1,6 +1,7 @@
 package network.hone.app.fw
 
 import android.content.Context
+import network.hone.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,13 +54,13 @@ class FirmwareInstaller(private val ctx: Context) {
             step = Step.CONNECT; _state.value = State.Working(step)
             t = connect()
             val s = RpcSession(t)
-            if (!s.ping()) error("the Flipper did not answer")
+            if (!s.ping()) error(ctx.getString(R.string.dev_fw_no_answer))
 
             step = Step.CHECK; _state.value = State.Working(step, detail = t.name)
             val (batOk, level) = FirmwarePackage.batteryOk(s.powerInfo())
-            if (!batOk) { _state.value = State.Failed(step, "battery ${level ?: "?"}%: charge to 30% or plug in", retry = true); return }
-            val free = s.freeSpace("/ext") ?: error("no SD card found")
-            if (free < rel.totalBytes + 1_048_576) { _state.value = State.Failed(step, "SD card is full: needs ${rel.totalBytes / 1024} KB free"); return }
+            if (!batOk) { _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_battery, level?.toString() ?: "?"), retry = true); return }
+            val free = s.freeSpace("/ext") ?: error(ctx.getString(R.string.dev_fw_no_sd))
+            if (free < rel.totalBytes + 1_048_576) { _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_sd_full, rel.totalBytes / 1024)); return }
 
             step = Step.UPLOAD
             val dir = rel.uploadDir
@@ -71,19 +72,19 @@ class FirmwareInstaller(private val ctx: Context) {
                 val want = FirmwarePackage.md5Hex(data)
                 if (s.md5(path) == want) { sent += f.size; _state.value = State.Working(step, sent, rel.totalBytes, f.name); continue }
                 val base = sent
-                if (!s.writeFile(path, data) { n -> _state.value = State.Working(step, base + n, rel.totalBytes, f.name) }) error("write of ${f.name} failed")
+                if (!s.writeFile(path, data) { n -> _state.value = State.Working(step, base + n, rel.totalBytes, f.name) }) error(ctx.getString(R.string.dev_fw_write_failed, f.name))
                 sent += f.size
             }
 
             step = Step.VERIFY; _state.value = State.Working(step)
             for (f in rel.files) {
                 val want = FirmwarePackage.md5Hex(files.getValue(f.name).readBytes())
-                if (s.md5("$dir/${f.name}") != want) error("${f.name} on the Flipper does not match; try again")
+                if (s.md5("$dir/${f.name}") != want) error(ctx.getString(R.string.dev_fw_mismatch, f.name))
             }
 
             step = Step.START; _state.value = State.Working(step)
             val code = s.update(rel.start)
-            if (code != 0L) { _state.value = State.Failed(step, "the Flipper refused the package (code $code); nothing was changed", retry = false); return }
+            if (code != 0L) { _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_refused_pkg, code), retry = false); return }
 
             step = Step.REBOOT; _state.value = State.Working(step)
             s.rebootToUpdate(); runCatching { t.close() }; t = null
@@ -93,17 +94,17 @@ class FirmwareInstaller(private val ctx: Context) {
             val deadline = System.currentTimeMillis() + 6 * 60_000
             delay(20_000)
             while (System.currentTimeMillis() < deadline) {
-                _state.value = State.Working(step, detail = "waiting for the Flipper to restart")
+                _state.value = State.Working(step, detail = ctx.getString(R.string.dev_fw_waiting_restart))
                 val v = runCatching {
                     connect().use { c -> FirmwarePackage.versionOf(RpcSession(c).deviceInfo()) }
                 }.getOrNull()
                 if (v != null && v.contains(rel.version)) { _state.value = State.Done(rel.version, via); return }
-                if (v != null) { _state.value = State.Failed(step, "the Flipper restarted on $v, not ${rel.version}; check its screen"); return }
+                if (v != null) { _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_wrong_version, v, rel.version)); return }
                 delay(10_000)
             }
-            _state.value = State.Failed(step, "the Flipper has not come back yet. Leave it on; it finishes on its own. Then reconnect and check its version.", retry = false)
+            _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_not_back), retry = false)
         } catch (e: FirmwarePackage.Refused) {
-            _state.value = State.Failed(step, "refused: ${e.message}", retry = false)
+            _state.value = State.Failed(step, ctx.getString(R.string.dev_fw_refused, if (e.res != 0) ctx.getString(e.res) else e.message ?: ""), retry = false)
         } catch (e: Exception) {
             _state.value = State.Failed(step, e.message ?: e.javaClass.simpleName)
         } finally { runCatching { t?.close() } }
@@ -112,7 +113,7 @@ class FirmwareInstaller(private val ctx: Context) {
     /** USB if a Flipper is plugged in (asks permission), else the bonded Flipper over Bluetooth. */
     private suspend fun connect(): FlipperTransport {
         UsbFlipper.find(ctx)?.let { d -> if (UsbFlipper.permission(ctx, d)) return UsbFlipper.open(ctx, d) }
-        val b = BleFlipper.bonded(ctx).firstOrNull() ?: error("no Flipper: plug in the USB cable, or pair it over Bluetooth first")
+        val b = BleFlipper.bonded(ctx).firstOrNull() ?: error(ctx.getString(R.string.dev_fw_no_flipper))
         return BleFlipper.open(ctx, b)
     }
 
@@ -125,7 +126,7 @@ class FirmwareInstaller(private val ctx: Context) {
             if (!(out.exists() && FirmwarePackage.matches(f, out.readBytes()))) {
                 _state.value = State.Working(Step.DOWNLOAD, got, rel.totalBytes, f.name)
                 val data = get(URL(URL(manifestUrl), f.url).toString())
-                if (!FirmwarePackage.matches(f, data)) throw FirmwarePackage.Refused("${f.name} does not match the signed hash")
+                if (!FirmwarePackage.matches(f, data)) throw FirmwarePackage.Refused(ctx.getString(R.string.dev_fw_hash_mismatch, f.name))
                 out.writeBytes(data)
             }
             got += f.size; _state.value = State.Working(Step.DOWNLOAD, got, rel.totalBytes, f.name)
@@ -138,7 +139,7 @@ class FirmwareInstaller(private val ctx: Context) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         try {
-            if (c.responseCode != 200) error("download failed (${c.responseCode})")
+            if (c.responseCode != 200) error(ctx.getString(R.string.dev_fw_download_failed, c.responseCode))
             return c.inputStream.use { it.readBytes() }
         } finally { c.disconnect() }
     }

@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -23,11 +25,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import network.hone.app.R
 import network.hone.app.data.ActiveKeyVault
 import network.hone.app.data.CanonicalMessage
 import network.hone.app.data.ChainHttp
 import network.hone.app.data.WalletChain
 import network.hone.app.data.VaultPrompt
+import network.hone.app.data.shown
 import network.hone.app.ui.theme.HoneTextDim
 import network.hone.app.ui.theme.HoneTextFaint
 
@@ -72,30 +76,32 @@ internal fun Flow(account: String, title: String, step: Step, setStep: (Step) ->
             Step.Form -> form()
             is Step.Review -> {
                 val p = step.plan
-                Text("Check before signing", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                val noActivity = stringResource(R.string.acc_err_no_activity)
+                Text(stringResource(R.string.acc_check_before_signing), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 p.rows.forEach { (k, v) ->
                     Row { Text(k, color = HoneTextDim, modifier = Modifier.width(120.dp)); Text(v, fontWeight = FontWeight.Medium) }
                 }
                 p.warning?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Button(enabled = p.warning == null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp), onClick = {
-                    val act = ctx.activity() ?: run { setStep(Step.Failed("No activity for the password prompt")); return@Button }
+                    val act = ctx.activity() ?: run { setStep(Step.Failed(noActivity)); return@Button }
                     scope.launch { runPlan(act, account, p, setStep) }
-                }) { Text("Continue to password", fontWeight = FontWeight.SemiBold) }
-                OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+                }) { Text(stringResource(R.string.acc_continue_to_password), fontWeight = FontWeight.SemiBold) }
+                OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.fw_back)) }
             }
             is Step.Working -> Row { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text(step.text) }
             is Step.Status -> {
                 val color = when (step.status) { "committed" -> MaterialTheme.colorScheme.primary; "rejected" -> MaterialTheme.colorScheme.error; else -> HoneTextDim }
-                Text(when (step.status) { "committed" -> "Done"; "rejected" -> "Not accepted"; "pending" -> "Sent, waiting for the network"; else -> step.status },
+                Text(when (step.status) { "committed" -> stringResource(R.string.fr_done); "rejected" -> stringResource(R.string.acc_status_rejected)
+                    "pending" -> stringResource(R.string.acc_status_pending); else -> step.status },
                     color = color, fontWeight = FontWeight.SemiBold)
                 step.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                Text("Entry ${step.hash.take(16)}… · ${step.status}", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                if (step.status == "pending") Text("Usually within a minute.", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
-                if (step.status == "committed" || step.status == "rejected") OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.acc_entry_status, step.hash.take(16), step.status), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+                if (step.status == "pending") Text(stringResource(R.string.acc_usually_minute), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
+                if (step.status == "committed" || step.status == "rejected") OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.fr_done)) }
             }
             is Step.Failed -> {
                 Text(step.reason, color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+                OutlinedButton(onClick = { setStep(Step.Form) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.fw_back)) }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -104,25 +110,25 @@ internal fun Flow(account: String, title: String, step: Step, setStep: (Step) ->
 
 /** Fetch nonce + chain id, prompt, sign, submit with the current epoch, then poll status. */
 private suspend fun runPlan(act: FragmentActivity, account: String, p: Plan, setStep: (Step) -> Unit) {
-    setStep(Step.Working("Preparing…"))
+    setStep(Step.Working(act.getString(R.string.acc_preparing)))
     val pre = withContext(Dispatchers.IO) { runCatching { WalletChain.account(account) to WalletChain.nodeInfo() } }
-    val (acct, info) = pre.getOrElse { setStep(Step.Failed(it.message ?: "no HONE node reachable")); return }
-    if (acct == null) { setStep(Step.Failed("@$account is not on chain")); return }
+    val (acct, info) = pre.getOrElse { setStep(Step.Failed(it.shown(act) ?: act.getString(R.string.acc_err_no_node))); return }
+    if (acct == null) { setStep(Step.Failed(act.getString(R.string.acc_err_not_on_chain, account))); return }
     if (acct.activePub != ActiveKeyVault.pub(act)) {
-        setStep(Step.Failed("The stored key no longer matches @$account's active key on chain. Remove it and import the current one.")); return
+        setStep(Step.Failed(act.getString(R.string.acc_err_key_mismatch, account))); return
     }
     val nonce = acct.nonce + 1
     val msg = p.signAt?.invoke(nonce, info.chainId, info.epoch) ?: p.sign(nonce, info.chainId)
     when (val s = ActiveKeyVault.sign(act, msg, p.confirm)) {
         is ActiveKeyVault.Signed.Failed -> setStep(Step.Failed(s.reason))
         is ActiveKeyVault.Signed.Ok -> {
-            setStep(Step.Working("Submitting…"))
+            setStep(Step.Working(act.getString(R.string.acc_submitting)))
             val r = withContext(Dispatchers.IO) {
                 runCatching { p.submit(nonce, if (p.signAt != null) info.epoch else WalletChain.nodeInfo().epoch, s.signatureHex) }
                     .getOrElse { WalletChain.Submit(false, null, it.message) }
             }
             val hash = r.hash
-            if (!r.accepted || hash == null) { setStep(Step.Failed("Rejected: ${r.error ?: "unknown error"}")); return }
+            if (!r.accepted || hash == null) { setStep(Step.Failed(act.getString(R.string.acc_rejected_reason, r.error ?: act.getString(R.string.acc_unknown_error)))); return }
             setStep(Step.Status(hash, "pending", null))
             repeat(60) {
                 delay(3_000)
@@ -146,39 +152,40 @@ fun SendFlow(account: String, inline: Boolean = false) {
     var busy by remember { mutableStateOf(false) }
     var keyTick by remember { mutableIntStateOf(0) }
     val hasKey = remember(keyTick) { ActiveKeyVault.has(ctx) }
-    Flow(account, "Send HONE", step, { step = it }, inline) {
+    Flow(account, stringResource(R.string.acc_send_title), step, { step = it }, inline) {
         if (!hasKey) { ActiveKeyCard(account) { keyTick++ }; return@Flow }
-        OutlinedTextField(to, { to = it.trim(); err = null }, label = { Text("To (name or HONE account)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(amount, { amount = it.trim(); err = null }, label = { Text("Amount (HONE)") }, singleLine = true,
+        OutlinedTextField(to, { to = it.trim(); err = null }, label = { Text(stringResource(R.string.acc_to_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(amount, { amount = it.trim(); err = null }, label = { Text(stringResource(R.string.acc_amount_label)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(memo, { memo = it }, label = { Text("Note (optional, everyone can see it)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(memo, { memo = it }, label = { Text(stringResource(R.string.acc_note_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = to.isNotEmpty() && amount.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
-            val amt = WalletChain.parseHone(amount) ?: run { err = "Enter a positive amount, up to 10 decimals"; return@Button }
+            val amt = WalletChain.parseHone(amount) ?: run { err = ctx.getString(R.string.acc_err_amount); return@Button }
             busy = true
             scope.launch {
                 val r = withContext(Dispatchers.IO) { runCatching {
                     val dest = WalletChain.resolveRecipient(to).getOrThrow()
-                    val bal = ChainHttp.balanceHunits(account)?.toLong() ?: error("could not read balance")
+                    val bal = ChainHttp.balanceHunits(account)?.toLong() ?: error(ctx.getString(R.string.acc_err_balance))
                     Triple(dest, bal, WalletChain.baseFee() * WalletChain.WEIGHT_TRANSFER)
                 } }
                 busy = false
-                r.onFailure { err = it.message }.onSuccess { (dest, bal, fee) ->
+                r.onFailure { err = it.shown(ctx) }.onSuccess { (dest, bal, fee) ->
                     val after = bal - amt - fee
                     val typed = to.removePrefix("@").lowercase()
-                    step = Step.Review(Plan("Send ${WalletChain.fmt(amt)}",
-                        listOfNotNull("To" to ("@$dest" + if (dest != typed) " (name \"$typed\")" else ""),
-                            "Amount" to WalletChain.fmt(amt), "Fee" to WalletChain.fmt(fee),
-                            "Balance after" to (if (after >= 0) WalletChain.fmt(after) else "-"),
-                            memo.takeIf { it.isNotBlank() }?.let { "Note" to it }),
-                        if (dest == account) "You can't send to yourself" else if (after < 0) "Not enough balance (${WalletChain.fmt(bal)})" else null,
+                    fun t(id: Int, vararg a: Any) = ctx.getString(id, *a)
+                    step = Step.Review(Plan(t(R.string.acc_send_amount, WalletChain.fmt(amt)),
+                        listOfNotNull(t(R.string.acc_row_to) to (if (dest != typed) t(R.string.acc_to_named, dest, typed) else "@$dest"),
+                            t(R.string.acc_row_amount) to WalletChain.fmt(amt), t(R.string.acc_row_fee) to WalletChain.fmt(fee),
+                            t(R.string.acc_row_balance_after) to (if (after >= 0) WalletChain.fmt(after) else "-"),
+                            memo.takeIf { it.isNotBlank() }?.let { t(R.string.acc_row_note) to it }),
+                        if (dest == account) t(R.string.acc_warn_self) else if (after < 0) t(R.string.acc_warn_balance, WalletChain.fmt(bal)) else null,
                         sign = { n, chain -> CanonicalMessage.transfer(chain, account, dest, amt, WalletChain.TOKEN, n) },
                         submit = { n, _, sig -> WalletChain.submitTransfer(account, dest, amt, memo.ifBlank { null }, n, sig) },
-                        confirm = VaultPrompt.Confirm("Send HONE", amt, "@$dest", listOf("Fee" to WalletChain.fmt(fee)))))
+                        confirm = VaultPrompt.Confirm(t(R.string.acc_send_title), amt, "@$dest", listOf(t(R.string.acc_row_fee) to WalletChain.fmt(fee)))))
                 }
             }
-        }) { Text(if (busy) "Checking…" else "Review") }
-        Text("Arrives in about a minute. The network fee is shown before you confirm.", style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+        }) { Text(stringResource(if (busy) R.string.acc_checking else R.string.acc_review)) }
+        Text(stringResource(R.string.acc_send_note), style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
     }
 }
 @Composable
@@ -199,60 +206,63 @@ fun DelegateFlow(account: String, inline: Boolean = false, initialNode: String? 
         stakes = null
         if (WalletChain.validName(node)) stakes = withContext(Dispatchers.IO) { runCatching { WalletChain.stakes(node, role) }.getOrNull() }
     }
-    Flow(account, "Back someone", step, { step = it }, inline) {
+    Flow(account, stringResource(R.string.acc_back_title), step, { step = it }, inline) {
         if (!hasKey) ActiveKeyCard(account) { keyTick++ } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!unstake, { unstake = false }, label = { Text("Back") })
-                FilterChip(unstake, { unstake = true }, label = { Text("Take back") })
+                FilterChip(!unstake, { unstake = false }, label = { Text(stringResource(R.string.acc_chip_back)) })
+                FilterChip(unstake, { unstake = true }, label = { Text(stringResource(R.string.acc_chip_take_back)) })
             }
-            OutlinedTextField(node, { node = it.trim().lowercase(); err = null }, label = { Text("Who (HONE account, or account@device)") },
+            OutlinedTextField(node, { node = it.trim().lowercase(); err = null }, label = { Text(stringResource(R.string.acc_who_label)) },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("For which job", style = MaterialTheme.typography.labelMedium, color = HoneTextDim)
+            Text(stringResource(R.string.acc_for_which_job), style = MaterialTheme.typography.labelMedium, color = HoneTextDim)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WalletChain.ROLES.forEach { r -> FilterChip(role == r, { role = r }, label = { Text(network.hone.app.data.Plain.role(r)) }) }
+                WalletChain.ROLES.forEach { r -> FilterChip(role == r, { role = r }, label = { Text(network.hone.app.data.Plain.role(ctx, r)) }) }
             }
-            Text("role: $role", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint, fontFamily = network.hone.app.ui.theme.HoneMono)
-            OutlinedTextField(amount, { amount = it.trim(); err = null }, label = { Text("Amount (HONE)") }, singleLine = true,
+            Text(stringResource(R.string.acc_role_tech, role), style = MaterialTheme.typography.labelSmall, color = HoneTextFaint, fontFamily = network.hone.app.ui.theme.HoneMono)
+            OutlinedTextField(amount, { amount = it.trim(); err = null }, label = { Text(stringResource(R.string.acc_amount_label)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             val s = stakes
             val mine = s?.filter { it.staker == account }?.sumOf { it.amount } ?: 0L
-            Text(if (s == null) "Asking the network…"
-                else "${network.hone.app.data.Plain.role(role)} @$node: ${WalletChain.fmt(s.sumOf { it.amount })} from ${s.size} backer(s) · yours ${WalletChain.fmt(mine)}",
+            Text(if (s == null) stringResource(R.string.acc_asking_network)
+                else pluralStringResource(R.plurals.acc_stakes_summary, s.size, network.hone.app.data.Plain.role(ctx, role), node,
+                    WalletChain.fmt(s.sumOf { it.amount }), s.size, WalletChain.fmt(mine)),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
             s?.take(8)?.forEach { Text("  @${it.staker} · ${WalletChain.fmt(it.amount)}", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(enabled = amount.isNotEmpty() && node.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
-                val amt = WalletChain.parseHone(amount) ?: run { err = "Enter a positive amount, up to 10 decimals"; return@Button }
-                if (!WalletChain.validName(node)) { err = "Not a valid node id"; return@Button }
+                val amt = WalletChain.parseHone(amount) ?: run { err = ctx.getString(R.string.acc_err_amount); return@Button }
+                if (!WalletChain.validName(node)) { err = ctx.getString(R.string.acc_err_node); return@Button }
                 busy = true
                 scope.launch {
                     val r = withContext(Dispatchers.IO) { runCatching {
-                        val bal = ChainHttp.balanceHunits(account)?.toLong() ?: error("could not read balance")
+                        val bal = ChainHttp.balanceHunits(account)?.toLong() ?: error(ctx.getString(R.string.acc_err_balance))
                         Triple(bal, WalletChain.baseFee() * WalletChain.WEIGHT_ROLE_STAKE,
                             WalletChain.stakes(node, role).filter { it.staker == account }.sumOf { it.amount })
                     } }
                     busy = false
-                    r.onFailure { err = it.message }.onSuccess { (bal, fee, myStake) ->
+                    r.onFailure { err = it.shown(ctx) }.onSuccess { (bal, fee, myStake) ->
+                        fun t(id: Int, vararg a: Any) = ctx.getString(id, *a)
                         val after = if (unstake) bal + amt - fee else bal - amt - fee
                         val warn = when {
-                            unstake && amt > myStake -> "You back ${network.hone.app.data.Plain.role(role).lowercase()} @$node with ${WalletChain.fmt(myStake)}"
-                            !unstake && after < 0 -> "Not enough balance (${WalletChain.fmt(bal)})"
+                            unstake && amt > myStake -> t(R.string.acc_warn_back_more, network.hone.app.data.Plain.role(ctx, role).lowercase(), node, WalletChain.fmt(myStake))
+                            !unstake && after < 0 -> t(R.string.acc_warn_balance, WalletChain.fmt(bal))
                             else -> null
                         }
-                        val verb = if (unstake) "Take back" else "Back"
+                        val verb = t(if (unstake) R.string.acc_chip_take_back else R.string.acc_chip_back)
                         val n0 = node; val r0 = role; val u0 = unstake
-                        step = Step.Review(Plan("$verb ${WalletChain.fmt(amt)}",
-                            listOf("Action" to verb, "Who" to "@$n0", "Job" to "${network.hone.app.data.Plain.role(r0)} ($r0)", "Amount" to WalletChain.fmt(amt),
-                                "Fee" to WalletChain.fmt(fee), "Balance after" to (if (after >= 0) WalletChain.fmt(after) else "-")),
+                        step = Step.Review(Plan(t(R.string.acc_plan_verb_amount, verb, WalletChain.fmt(amt)),
+                            listOf(t(R.string.acc_row_action) to verb, t(R.string.acc_row_who) to "@$n0",
+                                t(R.string.acc_row_job) to t(R.string.acc_job_value, network.hone.app.data.Plain.role(ctx, r0), r0), t(R.string.acc_row_amount) to WalletChain.fmt(amt),
+                                t(R.string.acc_row_fee) to WalletChain.fmt(fee), t(R.string.acc_row_balance_after) to (if (after >= 0) WalletChain.fmt(after) else "-")),
                             warn,
                             sign = { n, chain -> CanonicalMessage.nodeRoleStake(chain, u0, n0, r0, account, amt, n) },
                             submit = { n, epoch, sig -> WalletChain.submitRoleStake(u0, n0, r0, account, amt, epoch, n, sig) },
-                            confirm = VaultPrompt.Confirm(if (u0) "Take back stake ($r0)" else "Stake ($r0)", amt,
-                                if (u0) "@$account (from @$n0)" else "@$n0", listOf("Fee" to WalletChain.fmt(fee)))))
+                            confirm = VaultPrompt.Confirm(t(if (u0) R.string.acc_confirm_unstake else R.string.acc_confirm_stake, r0), amt,
+                                if (u0) t(R.string.acc_from_node, account, n0) else "@$n0", listOf(t(R.string.acc_row_fee) to WalletChain.fmt(fee)))))
                     }
                 }
-            }) { Text(if (busy) "Checking…" else "Review") }
-            Text("Backing lends your HONE to someone's device so it can do its job and earn. It stays yours; take it back any time.",
+            }) { Text(stringResource(if (busy) R.string.acc_checking else R.string.acc_review)) }
+            Text(stringResource(R.string.acc_backing_note),
                 style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
         }
     }

@@ -1,5 +1,7 @@
 package network.hone.app.fw
 
+import androidx.annotation.StringRes
+import network.hone.app.R
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
@@ -35,7 +37,8 @@ object FirmwarePackage {
         val totalBytes: Long get() = files.sumOf { it.size }
     }
 
-    class Refused(msg: String) : Exception(msg)
+    /** [res] is a string resource for the refusals a user can act on (0: [message] is a technical detail). */
+    class Refused(msg: String, @StringRes val res: Int = 0) : Exception(msg)
 
     /** Ed25519 check of [sig] over [msg] against any pinned key. */
     fun signedBy(msg: ByteArray, sig: ByteArray, keys: List<String>): Boolean = sig.size == 64 && keys.any { k ->
@@ -47,7 +50,7 @@ object FirmwarePackage {
 
     /** Verifies manifest.json against its detached signature and parses it. Throws [Refused] on anything wrong. */
     fun verify(manifest: ByteArray, sig: ByteArray, keys: List<String> = RELEASE_KEYS, appVersionCode: Int = Int.MAX_VALUE): Release {
-        if (keys.isEmpty()) throw Refused("no release key is pinned in this app build")
+        if (keys.isEmpty()) throw Refused("no release key is pinned in this app build", R.string.dev_fw_no_release_key)
         if (sig.size != 64) throw Refused("manifest is not signed")
         if (!signedBy(manifest, sig, keys)) throw Refused("manifest signature does not match the HONE release key")
         val m = runCatching { JSONObject(manifest.toString(Charsets.UTF_8)) }.getOrElse { throw Refused("manifest is not JSON") }
@@ -75,7 +78,7 @@ object FirmwarePackage {
         }
         val r = Release(version, m.optString("tag", version), "f7", m.optInt("min_app", 0), dir, start, files)
         if (r.manifest == null) throw Refused("package has no update.fuf")
-        if (r.minApp > appVersionCode) throw Refused("this firmware needs a newer HONE app")
+        if (r.minApp > appVersionCode) throw Refused("this firmware needs a newer HONE app", R.string.dev_fw_needs_newer_app)
         return r
     }
 

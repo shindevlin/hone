@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import network.hone.app.R
 import network.hone.app.ui.theme.HoneTextFaint
 import org.json.JSONObject
 import kotlin.math.abs
@@ -58,7 +60,7 @@ fun BirdCamera(onDone: (Bitmap, JSONObject) -> Unit, onCancel: () -> Unit) {
     var granted by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
-    var status by remember { mutableStateOf("Hold the phone on the bird. Move it slightly while capturing.") }
+    var status by remember { mutableStateOf(ctx.getString(R.string.brd_cam_hint)) }
     var busy by remember { mutableStateOf(false) }
 
     val focus = remember { floatArrayOf(-1f) }           // dioptres from the last frame result
@@ -85,15 +87,15 @@ fun BirdCamera(onDone: (Bitmap, JSONObject) -> Unit, onCancel: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Photo in HONE", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.brd_cam_title), style = MaterialTheme.typography.titleLarge)
         Text(status, style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
         Spacer(Modifier.height(8.dp))
         if (granted) AndroidView({ previewView }, Modifier.fillMaxWidth().weight(1f))
-        else Text("Camera permission is needed.", modifier = Modifier.weight(1f))
+        else Text(stringResource(R.string.brd_cam_permission), modifier = Modifier.weight(1f))
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
+            OutlinedButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.brd_cancel)) }
             Button(enabled = granted && !busy, onClick = {
-                busy = true; status = "Capturing…"
+                busy = true; status = ctx.getString(R.string.brd_cam_capturing)
                 scope.launch {
                     val motion = MotionRecorder(ctx).apply { start() }
                     val frames = ArrayList<Bitmap>()
@@ -103,7 +105,7 @@ fun BirdCamera(onDone: (Bitmap, JSONObject) -> Unit, onCancel: () -> Unit) {
                         if (i < 2) delay(400)
                     }
                     val m = motion.stop()
-                    if (frames.size < 2) { status = "Capture failed, try again."; busy = false; return@launch }
+                    if (frames.size < 2) { status = ctx.getString(R.string.brd_cam_failed); busy = false; return@launch }
                     val par = parallax(frames.first(), frames.last())
                     val f = focusAt.filter { it >= 0f }.averageOrNull()
                     val ev = JSONObject().put("in_app", true).put("frames", frames.size)
@@ -116,7 +118,7 @@ fun BirdCamera(onDone: (Bitmap, JSONObject) -> Unit, onCancel: () -> Unit) {
                     onDone(frames[frames.size / 2], ev)
                     busy = false
                 }
-            }) { Text("Capture") }
+            }) { Text(stringResource(R.string.brd_cam_capture)) }
         }
     }
 }

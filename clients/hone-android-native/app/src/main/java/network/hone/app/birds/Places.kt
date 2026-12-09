@@ -2,6 +2,7 @@ package network.hone.app.birds
 
 import android.content.Context
 import android.location.Location
+import network.hone.app.R
 import network.hone.app.sightings.Cells
 import network.hone.app.sightings.SightingsEngine
 import java.util.zip.GZIPInputStream
@@ -36,6 +37,7 @@ object Places {
         val home = home(ctx)
         val here = SightingsEngine.lastFix()?.let { it.latitude to it.longitude }
         // Res-9 cells; everything inside the home area is one place, "Home".
+        val homeLabel = ctx.getString(R.string.brd_place_home)
         fun cellOf(h: Heard) = Cells.cell(h.lat!!, h.lon!!, RES)
             ?: "%.3f,%.3f".format(Math.round(h.lat * 300) / 300.0, Math.round(h.lon * 300) / 300.0)
         fun atHome(h: Heard) = home != null && dist(h.lat!!, h.lon!!, home.lat, home.lon) <= home.radius
@@ -43,8 +45,8 @@ object Places {
         val places = groups.map { (key, hs) ->
             val lat = hs.map { it.lat!! }.average(); val lon = hs.map { it.lon!! }.average()
             HeardPlace(hs.map { cellOf(it) }.distinct(), lat, lon, hs.size, hs.minOf { it.t }, hs.maxOf { it.t },
-                hs.maxOf { it.conf }, if (key == HOME) "Home" else label(ctx, lat, lon, home, here))
-        }.sortedWith(compareByDescending<HeardPlace> { it.label == "Home" }.thenByDescending { it.count }.thenByDescending { it.last })
+                hs.maxOf { it.conf }, if (key == HOME) homeLabel else label(ctx, lat, lon, home, here))
+        }.sortedWith(compareByDescending<HeardPlace> { it.label == homeLabel }.thenByDescending { it.count }.thenByDescending { it.last })
         return HeardPlaces(places, history.size - located.size)
     }
 
@@ -58,21 +60,21 @@ object Places {
 
     /** "Home" inside the home area, else the nearest named place, else distance and direction. */
     private fun label(ctx: Context, lat: Double, lon: Double, home: Home?, here: Pair<Double, Double>?): String {
-        if (home != null && dist(lat, lon, home.lat, home.lon) <= home.radius) return "Home"
+        if (home != null && dist(lat, lon, home.lat, home.lon) <= home.radius) return ctx.getString(R.string.brd_place_home)
         nearestName(ctx, lat, lon)?.let { return it }
         val ref = home?.let { it.lat to it.lon } ?: here
         if (ref != null) {
             val d = dist(ref.first, ref.second, lat, lon)
-            val from = if (home != null) "from home" else "from here"
-            return "${km(d)} ${compass(bearing(ref.first, ref.second, lat, lon))} $from"
+            return ctx.getString(if (home != null) R.string.brd_place_from_home else R.string.brd_place_from_here,
+                km(d), compass(ctx, bearing(ref.first, ref.second, lat, lon)))
         }
         return "%.2f, %.2f".format(lat, lon)
     }
 
     fun km(m: Float): String = if (m < 1000) "${(m / 10).roundToInt() * 10} m" else "%.1f km".format(m / 1000)
 
-    fun compass(b: Float): String {
-        val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    fun compass(ctx: Context, b: Float): String {
+        val dirs = ctx.resources.getStringArray(R.array.brd_compass)
         return dirs[((((b % 360) + 360) % 360) / 45f).roundToInt() % 8]
     }
 
@@ -118,6 +120,6 @@ object Places {
             i++
         }
         if (best < 0 || bestD > NAME_MAX_M) return null
-        return if (bestD > 1500) "near ${g.name[best]}" else g.name[best]
+        return if (bestD > 1500) ctx.getString(R.string.brd_place_near, g.name[best]) else g.name[best]
     }
 }

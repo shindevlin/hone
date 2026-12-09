@@ -1,5 +1,6 @@
 package network.hone.app.sightings
 
+import network.hone.app.R
 import android.content.Context
 import android.util.Base64
 import android.util.Log
@@ -24,8 +25,8 @@ interface SightingIndex {
     fun lookup(lids: Collection<String>): List<SightingStore.Enc>
 }
 
-class LocalSightingIndex(private val store: SightingStore) : SightingIndex {
-    override val name = "this phone"
+/** [name] is shown as "via ..." in the UI: pass ctx.getString(R.string.sig_src_this_phone). */
+class LocalSightingIndex(private val store: SightingStore, override val name: String = "this phone") : SightingIndex {
     override fun lookup(lids: Collection<String>) = store.encSightings(lids)
 }
 // TODO(indexer): ChainSightingIndex : SightingIndex — POST lids to the indexer.
@@ -54,13 +55,14 @@ object FindMy {
         val myPub = RoleKeys.devicePub(ctx).hex()
         val owned = store.ownedDevices().associate { (label, pub) -> pub to label }
         val hw = HwKeys.granted(ctx)
+        val thisPhone = ctx.getString(R.string.orn_this_phone)
         val own = if (hw.isNotEmpty()) hw.map { g ->
             // Seeds held in this phone's Keystore (standing hardware grant).
-            Target(if (g.device == myPub) "This phone" else owned[g.device] ?: g.label.ifEmpty { g.device.take(8) },
+            Target(if (g.device == myPub) thisPhone else owned[g.device] ?: g.label.ifEmpty { g.device.take(8) },
                 HwKeys.owner(ctx) ?: me) { p -> HwKeys.shareKey(g.device, g.generation, p) }
         } else buildList {
             val (seed, _) = RoleKeys.thisSeed(ctx)
-            add(Target("This phone", me) { IdKeys.shareKey(seed, it) })
+            add(Target(thisPhone, me) { IdKeys.shareKey(seed, it) })
             for ((label, pub) in store.ownedDevices()) {
                 val s = runCatching { RoleKeys.seedFor(ctx, pub.unhex()) }.getOrNull() ?: continue
                 add(Target(label, me) { IdKeys.shareKey(s, it) })
@@ -140,11 +142,11 @@ object FindMy {
     fun buildGrant(ctx: Context, grantee: String, devicePub: ByteArray, label: String, months: Int = 2): Pair<String, String> {
         val me = account(ctx)
         val memoHex = ChainHttp.get("/api/account/$grantee")?.let { JSONObject(it).optJSONObject("keys")?.optString("memo") }
-        require(!memoHex.isNullOrEmpty()) { "$grantee has no memo key on chain" }
+        require(!memoHex.isNullOrEmpty()) { ctx.getString(R.string.sig_no_memo_key, grantee) }
         val dev = devicePub.hex()
         val g = HwKeys.granted(ctx).firstOrNull { it.device == dev }
         val hide = RoleKeys.get(ctx, "hide")
-        require(g != null || hide != null) { "this device is not in this phone's hardware grant" }
+        require(g != null || hide != null) { ctx.getString(R.string.sig_not_in_grant) }
         val p0 = IdKeys.period(IdKeys.window())
         val keys = JSONObject().apply {
             for (p in p0 until p0 + months) {
@@ -163,20 +165,20 @@ object FindMy {
     suspend fun submitMemory(ctx: Context, key: String, value: String?, sign: suspend (String) -> String?): String {
         val me = account(ctx)
         val io = kotlinx.coroutines.Dispatchers.IO
-        val nonce = (kotlinx.coroutines.withContext(io) { ChainHttp.get("/api/account/$me") }?.let { JSONObject(it).optLong("nonce") } ?: return "no node reachable") + 1
+        val nonce = (kotlinx.coroutines.withContext(io) { ChainHttp.get("/api/account/$me") }?.let { JSONObject(it).optLong("nonce") } ?: return ctx.getString(R.string.sig_no_node)) + 1
         val fields = sortedMapOf<String, Any>("account" to me, "chain_id" to "hone", "key" to key, "nonce" to nonce,
             "type" to if (value == null) "MEMORY_DELETE" else "MEMORY_SET")
         if (value != null) fields["value"] = value
         val msg = fields.entries.joinToString(",", "{", "}") { (k, v) ->
             JSONObject.quote(k) + ":" + if (v is String) JSONObject.quote(v) else v.toString()
         }
-        val sig = sign(msg) ?: return "not signed"
+        val sig = sign(msg) ?: return ctx.getString(R.string.sig_not_signed)
         val body = JSONObject().put("nonce", nonce).put("signature", sig).apply { if (value != null) put("value", value) }
         val path = "/api/memory/$me/$key"
         val res = kotlinx.coroutines.withContext(io) {
             if (value != null) ChainHttp.postJson(path, body.toString()) else ChainHttp.deleteJson(path, body.toString())
         }
-        return res?.let { "${it.first}: ${it.second.take(120)}" } ?: "no node reachable"
+        return res?.let { "${it.first}: ${it.second.take(120)}" } ?: ctx.getString(R.string.sig_no_node)
     }
 
     /** Sealed id_seed for one of the owner's devices (e.g. a Flipper at claim time): the
