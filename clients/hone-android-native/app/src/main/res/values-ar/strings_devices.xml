@@ -22,12 +22,12 @@
     <string name="dev_battery_charging">البطارية %1$d%%، قيد الشحن</string>
     <string name="dev_seen">شوهد %1$s</string>
     <string name="dev_paused">متوقف مؤقتًا</string>
-    <string name="dev_fl_none_card">لم يُسمع أي Flipper بعد. أبقِ Bluetooth مشغّلًا وقرّب جهاز Flipper يعمل بـ HONE؛ سيظهر هنا تلقائيًا.</string>
+    <string name="dev_fl_none_card">لم يُسمع أي Flipper بعد. أبقِ بلوتوث مشغّلًا وقرّب جهاز Flipper يعمل بـ HONE؛ سيظهر هنا تلقائيًا.</string>
     <string name="dev_fl_nearby_owner">Flipper قريب (المالك %1$s)</string>
     <string name="dev_connected">متصل</string>
     <string name="dev_not_nearby">ليس قريبًا</string>
     <string name="dev_can_sense">يستشعر: %1$s</string>
-    <string name="dev_can_sense_no_wifi">يستشعر: %1$s · بلا لوحة Wi-Fi (تأتي أعداد الزحام من Bluetooth، بدقة أقل)</string>
+    <string name="dev_can_sense_no_wifi">يستشعر: %1$s · بلا لوحة واي فاي (تأتي أعداد الزحام من بلوتوث، بدقة أقل)</string>
     <string name="dev_relaying">هذا الهاتف ينقل بياناته. اضغط لترى ما يرصده.</string>
     <plurals name="dev_relaying_batches">
         <item quantity="zero">هذا الهاتف ينقل بياناته · أُرسلت %1$d دفعة. اضغط لترى ما يرصده.</item>
@@ -40,9 +40,9 @@
     <string name="dev_not_heard_lately">لم يسمعه هذا الهاتف مؤخرًا. ربما يحمله هاتف HONE آخر.</string>
 
     <!-- Flipper screen -->
-    <string name="dev_fl_intro">جهاز Flipper مستشعر لاسلكي في جيبك. يلاحظ شبكات Wi-Fi والإشارات اللاسلكية والأشعة تحت الحمراء والبطاقات من حوله، ويرسل إلى HONE أعدادًا فقط عبر هاتفك، ولا يرسل أبدًا ما سمعه. إليك ما لاحظه ولماذا يفيد ذلك.</string>
-    <string name="dev_wifi_networks">شبكات Wi-Fi</string>
-    <string name="dev_fl_none">لم يُسمع أي Flipper بعد. شغّل Bluetooth وقرّب جهاز Flipper يعمل بـ HONE من هذا الهاتف.</string>
+    <string name="dev_fl_intro">جهاز Flipper مستشعر لاسلكي في جيبك. يلاحظ شبكات واي فاي والإشارات اللاسلكية والأشعة تحت الحمراء والبطاقات من حوله، ويرسل إلى HONE أعدادًا فقط عبر هاتفك، ولا يرسل أبدًا ما سمعه. إليك ما لاحظه ولماذا يفيد ذلك.</string>
+    <string name="dev_wifi_networks">شبكات واي فاي</string>
+    <string name="dev_fl_none">لم يُسمع أي Flipper بعد. شغّل بلوتوث وقرّب جهاز Flipper يعمل بـ HONE من هذا الهاتف.</string>
     <string name="dev_fl_connected_phone">متصل بهذا الهاتف</string>
     <string name="dev_fl_not_near_phone">ليس قريبًا من هذا الهاتف</string>
     <string name="dev_relayed_by_phone">ينقله هذا الهاتف.</string>
@@ -109,23 +109,23 @@
     </plurals>
     <string name="dev_aps_strongest">الأقوى: %1$d dBm.</string>
     <string name="dev_aps_busiest">أكثر القنوات ازدحامًا: %1$s.</string>
-    <string name="dev_wifi_why">يعدّ شبكات Wi-Fi لرسم خريطة التغطية ورصد الانقطاعات عندما تختفي شبكة. لا تُحفظ الأسماء ولا العناوين أبدًا.</string>
+    <string name="dev_wifi_why">يعدّ شبكات واي فاي لرسم خريطة التغطية ورصد الانقطاعات عندما تختفي شبكة. لا تُحفظ الأسماء ولا العناوين أبدًا.</string>
     <string name="dev_devices_around">الأجهزة من حولك</string>
     <plurals name="dev_ble_crowd">
-        <item quantity="zero">نحو %1$d جهاز Bluetooth بالقرب منك في الدقائق الأخيرة.</item>
-        <item quantity="one">نحو جهاز Bluetooth واحد (%1$d) بالقرب منك في الدقائق الأخيرة.</item>
-        <item quantity="two">نحو جهازي Bluetooth (%1$d) بالقرب منك في الدقائق الأخيرة.</item>
-        <item quantity="few">نحو %1$d أجهزة Bluetooth بالقرب منك في الدقائق الأخيرة.</item>
-        <item quantity="many">نحو %1$d جهازًا عبر Bluetooth بالقرب منك في الدقائق الأخيرة.</item>
-        <item quantity="other">نحو %1$d جهاز Bluetooth بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="zero">نحو %1$d جهاز بلوتوث بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="one">نحو جهاز بلوتوث واحد (%1$d) بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="two">نحو جهازي بلوتوث (%1$d) بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="few">نحو %1$d أجهزة بلوتوث بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="many">نحو %1$d جهازًا عبر بلوتوث بالقرب منك في الدقائق الأخيرة.</item>
+        <item quantity="other">نحو %1$d جهاز بلوتوث بالقرب منك في الدقائق الأخيرة.</item>
     </plurals>
     <plurals name="dev_ble_crowd_hotspots">
-        <item quantity="zero">نحو %1$d جهاز Bluetooth بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
-        <item quantity="one">نحو جهاز Bluetooth واحد (%1$d) بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
-        <item quantity="two">نحو جهازي Bluetooth (%1$d) بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
-        <item quantity="few">نحو %1$d أجهزة Bluetooth بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
-        <item quantity="many">نحو %1$d جهازًا عبر Bluetooth بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
-        <item quantity="other">نحو %1$d جهاز Bluetooth بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="zero">نحو %1$d جهاز بلوتوث بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="one">نحو جهاز بلوتوث واحد (%1$d) بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="two">نحو جهازي بلوتوث (%1$d) بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="few">نحو %1$d أجهزة بلوتوث بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="many">نحو %1$d جهازًا عبر بلوتوث بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
+        <item quantity="other">نحو %1$d جهاز بلوتوث بالقرب منك في الدقائق الأخيرة، و%2$d نقطة اتصال هاتف.</item>
     </plurals>
     <string name="dev_start_helper_count">شغّل المساعد لعدّ الأجهزة من حولك.</string>
     <string name="dev_crowd_why">يقيس مدى ازدحام المكان دون التعرّف على أحد. يتحول كل جهاز إلى رقم يتغير كل يوم.</string>
@@ -177,21 +177,21 @@
     <!-- Flipper re-anchor results (Settings, Device history) -->
     <string name="dev_fs_no_enrolled">لا مستشعرات مسجّلة</string>
     <string name="dev_fs_not_enforced">السلسلة لا تفرض رؤوس الأجهزة بعد: لا شيء لإرساله</string>
-    <string name="dev_fs_no_link">لا اتصال بـ Flipper (صِل كابل USB أو اقرنه عبر Bluetooth)</string>
+    <string name="dev_fs_no_link">لا اتصال بـ Flipper (صِل كابل USB أو اقرنه عبر بلوتوث)</string>
     <string name="dev_fs_sent">أُرسل %1$d رأس، الأعلام %2$d</string>
     <string name="dev_fs_refused_write">رفض Flipper الكتابة</string>
     <string name="dev_fs_write_failed">فشلت الكتابة: %1$s</string>
 
-    <!-- Flipper Wi-Fi networks screen -->
+    <!-- Flipper واي فاي networks screen -->
     <string name="dev_asking_flipper">جارٍ سؤال Flipper</string>
     <string name="dev_saving_flipper">جارٍ الحفظ على Flipper</string>
     <string name="dev_flipper_listening">Flipper يستمع (حتى دقيقتين)</string>
     <string name="dev_sending_hotspot">جارٍ إرسال نقطة الاتصال</string>
     <string name="dev_removing">جارٍ الإزالة</string>
-    <string name="dev_wifi_bring_close">قرّب Flipper من هذا الهاتف (مع تشغيل Bluetooth). تطبيق مالكه وحده يستطيع تغيير شبكاته.</string>
+    <string name="dev_wifi_bring_close">قرّب Flipper من هذا الهاتف (مع تشغيل بلوتوث). تطبيق مالكه وحده يستطيع تغيير شبكاته.</string>
     <string name="dev_add_hotspot">إضافة نقطة اتصال هذا الهاتف إلى Flipper</string>
     <string name="dev_send_hotspot_again">إرسال نقطة الاتصال مجددًا إلى Flipper هذا</string>
-    <string name="dev_wifi_explain">يرسل Flipper قراءاته عبر هاتفك باستخدام Bluetooth. عندما لا يلتقطها أي هاتف، يمكنه رفعها بنفسه عبر شبكة محفوظة هنا. لا تُستخدم نقطة الاتصال إلا عند فشل الالتقاط عبر Bluetooth.</string>
+    <string name="dev_wifi_explain">يرسل Flipper قراءاته عبر هاتفك باستخدام بلوتوث. عندما لا يلتقطها أي هاتف، يمكنه رفعها بنفسه عبر شبكة محفوظة هنا. لا تُستخدم نقطة الاتصال إلا عند فشل الالتقاط عبر بلوتوث.</string>
     <string name="dev_saved_on">محفوظة على Flipper %1$s</string>
     <string name="dev_not_read">لم تُقرأ بعد.</string>
     <string name="dev_none_yet">لا شيء بعد.</string>
@@ -208,21 +208,21 @@
     <string name="dev_pick_network">اختر شبكة</string>
     <string name="dev_pick_hint_phone">الشبكات التي يسمعها هذا الهاتف. Flipper يستمع أيضًا؛ تنضم قائمته عندما يجيب.</string>
     <string name="dev_pick_hint_both">الشبكات التي يسمعها هذا الهاتف وFlipper. التي يسمعها Flipper تعمل بشكل أفضل.</string>
-    <string name="dev_no_networks">لم تُسمع أي شبكة بعد. تأكد من تشغيل Wi-Fi والموقع.</string>
+    <string name="dev_no_networks">لم تُسمع أي شبكة بعد. تأكد من تشغيل واي فاي والموقع.</string>
     <string name="dev_on_it">هذا الهاتف متصل بها</string>
     <string name="dev_flipper_hears">يسمعها Flipper</string>
     <string name="dev_phone_only">الهاتف فقط</string>
     <string name="dev_saved">محفوظة</string>
     <string name="dev_secured">محمية</string>
-    <string name="dev_share_title">أو الصق رمز مشاركة Wi-Fi</string>
-    <string name="dev_share_hint">إذا عرض جهاز آخر رمز QR لشبكة Wi-Fi، يمكن لتطبيق ماسح نسخ نصه (يبدأ بـ WIFI:). الصقه هنا.</string>
+    <string name="dev_share_title">أو الصق رمز مشاركة واي فاي</string>
+    <string name="dev_share_hint">إذا عرض جهاز آخر رمز QR لشبكة واي فاي، يمكن لتطبيق ماسح نسخ نصه (يبدأ بـ WIFI:). الصقه هنا.</string>
     <string name="dev_network">الشبكة</string>
     <string name="dev_ssid">اسم الشبكة (SSID)</string>
     <string name="dev_ssid_hint">أي شبكة، حتى المخفية أو غير الموجودة في النطاق الآن. يجب أن يتطابق تمامًا.</string>
     <string name="dev_pass_once">اكتبها أو الصقها مرة واحدة. اتركها فارغة للشبكة المفتوحة.</string>
     <string name="dev_save_flipper">حفظ على Flipper</string>
     <string name="dev_hotspot_title">نقطة اتصال هذا الهاتف</string>
-    <string name="dev_hotspot_body">لا تهم إلا عند فشل الالتقاط عبر Bluetooth: حينها يمكن لـ Flipper الرفع عبر نقطة اتصال هذا الهاتف ما دامت مشغّلة. لا تُستخدم أبدًا ما دام هاتف HONE يلتقط عبر Bluetooth.</string>
+    <string name="dev_hotspot_body">لا تهم إلا عند فشل الالتقاط عبر بلوتوث: حينها يمكن لـ Flipper الرفع عبر نقطة اتصال هذا الهاتف ما دامت مشغّلة. لا تُستخدم أبدًا ما دام هاتف HONE يلتقط عبر بلوتوث.</string>
     <string name="dev_hotspot_read">مقروءة من إعدادات نقطة اتصال هذا الهاتف.</string>
     <string name="dev_hotspot_cannot_read">لا يسمح Android للتطبيقات بقراءة كلمة مرور نقطة الاتصال. اكتب الاسم وكلمة المرور مرة واحدة كما يظهران في إعدادات نقطة الاتصال.</string>
     <string name="dev_hotspot_name">اسم نقطة الاتصال</string>
@@ -232,20 +232,20 @@
     <string name="dev_hotspot_save">حفظ وإرسال إلى Flipper</string>
     <string name="dev_hotspot_kept">تُحفظ مشفّرة على هذا الهاتف وتُرسل إلى كل أجهزة Flipper لديك، بما فيها الجديدة التي تقرنها لاحقًا.</string>
 
-    <!-- Flipper Wi-Fi results (shown on the Wi-Fi networks screen) -->
+    <!-- Flipper واي فاي results (shown on the واي فاي networks screen) -->
     <string name="dev_wf_done">تم.</string>
     <string name="dev_wf_bad">لم يقبل Flipper الطلب.</string>
     <string name="dev_wf_replay">خارج الترتيب، أعد المحاولة.</string>
     <string name="dev_wf_full">لدى Flipper 8 شبكات بالفعل؛ أزل واحدة أولًا.</string>
     <string name="dev_wf_not_found">غير محفوظة على Flipper.</string>
-    <string name="dev_wf_no_board">لم تُجب لوحة Wi-Fi في Flipper (تحتاج إلى hone-esp 0.4.0).</string>
+    <string name="dev_wf_no_board">لم تُجب لوحة واي فاي في Flipper (تحتاج إلى hone-esp 0.4.0).</string>
     <string name="dev_wf_unknown_key">مفتاح Flipper غير معروف.</string>
     <string name="dev_wf_no_hide_key">لا يوجد مفتاح إخفاء على هذا الهاتف؛ استورده أولًا من «المفاتيح».</string>
     <string name="dev_wf_too_long">الاسم أو كلمة المرور طويلة جدًا.</string>
-    <string name="dev_wf_no_link">لا اتصال بـ Flipper (اقرنه عبر Bluetooth أو صِل كابل USB).</string>
+    <string name="dev_wf_no_link">لا اتصال بـ Flipper (اقرنه عبر بلوتوث أو صِل كابل USB).</string>
     <string name="dev_wf_refused_write">رفض Flipper الكتابة.</string>
     <string name="dev_wf_answer_closed">تعذّر فتح رد Flipper (هل هذا Flipper الخاص بك؟).</string>
-    <string name="dev_wf_no_answer_scan">لم يُجب Flipper (لوحة Wi-Fi مشغولة أو غير موجودة).</string>
+    <string name="dev_wf_no_answer_scan">لم يُجب Flipper (لوحة واي فاي مشغولة أو غير موجودة).</string>
     <string name="dev_wf_no_answer_fw">لم يُجب Flipper (يحتاج إلى البرنامج الثابت 2.4.0 أو أحدث).</string>
     <string name="dev_wf_replay_twice">خارج الترتيب مرتين، أعد المحاولة.</string>
     <string name="dev_wf_link_failed">فشل الاتصال: %1$s.</string>
@@ -263,10 +263,10 @@
     <string name="dev_fw_wrong_version">أُعيد تشغيل Flipper بالإصدار %1$s وليس %2$s؛ تحقق من شاشته</string>
     <string name="dev_fw_not_back">لم يعد Flipper بعد. اتركه يعمل؛ سيكمل وحده. ثم أعد الاتصال وتحقق من إصداره.</string>
     <string name="dev_fw_refused">مرفوض: %1$s</string>
-    <string name="dev_fw_no_flipper">لا يوجد Flipper: صِل كابل USB، أو اقرنه عبر Bluetooth أولًا</string>
+    <string name="dev_fw_no_flipper">لا يوجد Flipper: صِل كابل USB، أو اقرنه عبر بلوتوث أولًا</string>
     <string name="dev_fw_hash_mismatch">%1$s لا يطابق البصمة الموقّعة</string>
     <string name="dev_fw_download_failed">فشل التنزيل (%1$d)</string>
-    <string name="dev_fw_ble_no_service">لم يُعثر على خدمة Flipper التسلسلية؛ هل Bluetooth مشغّل والجهاز مقترن؟</string>
+    <string name="dev_fw_ble_no_service">لم يُعثر على خدمة Flipper التسلسلية؛ هل بلوتوث مشغّل والجهاز مقترن؟</string>
     <string name="dev_fw_no_release_key">لا يوجد مفتاح إصدار مثبّت في هذا الإصدار من التطبيق</string>
     <string name="dev_fw_needs_newer_app">يحتاج هذا البرنامج الثابت إلى إصدار أحدث من تطبيق HONE</string>
 
@@ -298,7 +298,7 @@
     <string name="dev_reported">أرسل تقريرًا خلال آخر 15 دقيقة</string>
     <string name="dev_no_report">لا تقارير مؤخرًا</string>
     <string name="dev_reporting">يرسل التقارير بشكل طبيعي.</string>
-    <string name="dev_asleep">ربما في وضع السكون أو خارج شبكة Wi-Fi. لا يضيع شيء؛ يلحق بما فاته عندما يستيقظ.</string>
+    <string name="dev_asleep">ربما في وضع السكون أو خارج شبكة واي فاي. لا يضيع شيء؛ يلحق بما فاته عندما يستيقظ.</string>
     <string name="dev_tech_device">device %1$s</string>
     <string name="dev_yours">لك</string>
     <string name="dev_spotted">ترصده أجهزة HONE المارّة</string>

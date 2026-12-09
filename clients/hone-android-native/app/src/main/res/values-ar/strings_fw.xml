@@ -4,10 +4,10 @@
     <string name="fw_title">البرنامج الثابت HONE</string>
     <string name="fw_open">تثبيت / تحديث البرنامج الثابت HONE</string>
     <string name="fw_back">رجوع</string>
-    <string name="fw_intro">يستطيع هاتفك تثبيت البرنامج الثابت HONE على جهاز Flipper. استخدم كابل USB-C إن توفر، وإلا فإن Bluetooth يعمل أيضًا. يبقى Flipper يعمل طوال الوقت ولا يضيع شيء.</string>
+    <string name="fw_intro">يستطيع هاتفك تثبيت البرنامج الثابت HONE على جهاز Flipper. استخدم كابل USB-C إن توفر، وإلا فإن بلوتوث يعمل أيضًا. يبقى Flipper يعمل طوال الوقت ولا يضيع شيء.</string>
     <string name="fw_link_usb">Flipper متصل بكابل USB</string>
-    <string name="fw_link_ble">Flipper مقترن عبر Bluetooth</string>
-    <string name="fw_link_none">لم يُعثر على Flipper. وصّل كابل USB، أو اقرنه عبر Bluetooth.</string>
+    <string name="fw_link_ble">Flipper مقترن عبر بلوتوث</string>
+    <string name="fw_link_none">لم يُعثر على Flipper. وصّل كابل USB، أو اقرنه عبر بلوتوث.</string>
     <string name="fw_latest">أحدث برنامج ثابت HONE: %1$s</string>
     <string name="fw_none_yet">لم يُنشر أي إصدار من البرنامج الثابت HONE بعد.</string>
     <string name="fw_checking">جارٍ البحث عن أحدث برنامج ثابت…</string>
@@ -17,9 +17,9 @@
     <string name="fw_done">تم. يعمل Flipper الآن بالإصدار %1$s (عبر %2$s).</string>
     <string name="fw_failed">توقف عند «%1$s»: %2$s</string>
     <string name="fw_safe">يمكنك الإيقاف بأمان: لا يتغير Flipper إلا بعد فحص كل الملفات.</string>
-    <string name="fw_pair_title">الاقتران عبر Bluetooth (مرة واحدة)</string>
-    <string name="fw_pair_steps">1. على Flipper: الإعدادات ← Bluetooth ← تشغيل.\n2. على الهاتف، اضغط «فتح إعدادات Bluetooth» واختر Flipper الخاص بك.\n3. يعرض Flipper رمزًا من 6 أرقام. تأكد من تطابقه مع الهاتف ثم اضغط «اقتران».</string>
-    <string name="fw_pair_open">فتح إعدادات Bluetooth</string>
+    <string name="fw_pair_title">الاقتران عبر بلوتوث (مرة واحدة)</string>
+    <string name="fw_pair_steps">1. على Flipper: الإعدادات ← بلوتوث ← تشغيل.\n2. على الهاتف، اضغط «فتح إعدادات بلوتوث» واختر Flipper الخاص بك.\n3. يعرض Flipper رمزًا من 6 أرقام. تأكد من تطابقه مع الهاتف ثم اضغط «اقتران».</string>
+    <string name="fw_pair_open">فتح إعدادات بلوتوث</string>
     <string name="fw_cable_title">استخدام كابل USB</string>
     <string name="fw_cable_steps">صِل الهاتف بجهاز Flipper بكابل USB-C. اسمح لـ HONE باستخدام جهاز USB عند الطلب. لا حاجة إلى الاقتران.</string>
     <string name="fw_stock_title">هل يعمل Flipper بالبرنامج الثابت الرسمي؟</string>
@@ -42,7 +42,7 @@
     <string name="howto_open">طريقة الاستخدام (أدلة)</string>
     <string name="howto_apk">تثبيت تطبيق HONE</string>
     <string name="howto_usb">البرنامج الثابت بكابل USB</string>
-    <string name="howto_ble">البرنامج الثابت عبر Bluetooth</string>
+    <string name="howto_ble">البرنامج الثابت عبر بلوتوث</string>
     <string name="howto_stock">العودة إلى البرنامج الثابت الرسمي</string>
     <string-array name="howto_apk_steps">
         <item>على هاتف Android، افتح honemesh.net/app.</item>
@@ -60,8 +60,8 @@
         <item>تم: يعرض HONE الإصدار الجديد.</item>
     </string-array>
     <string-array name="howto_ble_steps">
-        <item>على Flipper: الإعدادات ← Bluetooth ← تشغيل.</item>
-        <item>على الهاتف: إعدادات Bluetooth ← اختر Flipper ← تحقق من الرمز المكوّن من 6 أرقام ← اقتران.</item>
+        <item>على Flipper: الإعدادات ← بلوتوث ← تشغيل.</item>
+        <item>على الهاتف: إعدادات بلوتوث ← اختر Flipper ← تحقق من الرمز المكوّن من 6 أرقام ← اقتران.</item>
         <item>في HONE، افتح الأجهزة ← Flipper ← تثبيت / تحديث البرنامج الثابت HONE.</item>
         <item>اضغط «تثبيت». أبقِ الهاتف بجوار Flipper.</item>
         <item>يُعاد تشغيل Flipper تلقائيًا ويؤكد HONE الإصدار.</item>
@@ -69,7 +69,7 @@
     <string-array name="howto_stock_steps">
         <item>في HONE، افتح الأجهزة ← Flipper ← تثبيت / تحديث البرنامج الثابت HONE.</item>
         <item>اضغط «العودة إلى البرنامج الثابت الرسمي».</item>
-        <item>اتصل بكابل USB أو عبر Bluetooth، كما في التثبيت.</item>
+        <item>اتصل بكابل USB أو عبر بلوتوث، كما في التثبيت.</item>
         <item>اضغط «تثبيت». تبقى ملفات بطاقة SD.</item>
         <item>أو استخدم qFlipper على الكمبيوتر: التثبيت من ملف / التحديث.</item>
     </string-array>

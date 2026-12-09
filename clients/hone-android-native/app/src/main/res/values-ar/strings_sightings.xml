@@ -145,9 +145,9 @@
     <string name="sig_issue_location_foreground">الموقع فقط أثناء فتح التطبيق (اسمح «طوال الوقت»)</string>
     <string name="sig_issue_h3">H3 غير متاح</string>
     <string name="sig_issue_no_grant">لا يوجد تفويض عتاد: هوية مؤقتة (العثور على أغراضي ← تفويض العتاد)</string>
-    <string name="sig_issue_adv_permission">إذن البث عبر Bluetooth غير ممنوح</string>
+    <string name="sig_issue_adv_permission">إذن البث عبر بلوتوث غير ممنوح</string>
     <string name="sig_adv_no_permission">لا يوجد إذن BLUETOOTH_ADVERTISE</string>
-    <string name="sig_adv_no_advertiser">لا يوجد باث BLE ‏(Bluetooth متوقف؟)</string>
+    <string name="sig_adv_no_advertiser">لا يوجد باث BLE ‏(بلوتوث متوقف؟)</string>
     <string name="sig_adv_failed">فشل البث (%1$d)</string>
     <string name="sig_adv_error">خطأ في البث</string>
 </resources>

@@ -35,7 +35,7 @@
     <string name="hm_set_updates">التحديثات</string>
     <string name="hm_set_auto_update">تثبيت التحديثات تلقائيًا</string>
     <string name="hm_set_update_tap">سيصلك إشعار وتضغط «تثبيت».</string>
-    <string name="hm_set_update_silent">على شبكة Wi-Fi، يثبّت HONE الإصدارات الجديدة بنفسه، فقط إذا كانت موقّعة بالمفتاح نفسه الذي وُقّع به هذا التطبيق.</string>
+    <string name="hm_set_update_silent">على شبكة واي فاي، يثبّت HONE الإصدارات الجديدة بنفسه، فقط إذا كانت موقّعة بالمفتاح نفسه الذي وُقّع به هذا التطبيق.</string>
     <string name="hm_set_update_old">يحتاج إصدار Android هذا إلى ضغطة لكل تحديث.</string>
     <string name="hm_set_update_allow">اسمح لـ HONE بتثبيت التطبيقات مرة واحدة، وبعدها تُثبَّت التحديثات تلقائيًا.</string>
     <string name="hm_set_allow_installs">السماح بالتثبيت من HONE</string>
@@ -82,7 +82,7 @@
     <string name="hm_set_no_home">لا منزل بعد. يُعيَّن تلقائيًا بعد بضع ليالٍ في المنزل، أو عيّنه هنا (يتطلب تحديد الموقع).</string>
     <string name="hm_set_home_auto">يُعيَّن تلقائيًا من المكان الذي يقضي فيه هذا الهاتف لياليه. يبقى خاصًا ولا يُشارك أبدًا.</string>
     <string name="hm_set_home_manual">عيّنته أنت. يبقى خاصًا ولا يُشارك أبدًا.</string>
-    <string name="hm_set_home_wifi">تُحفظ شبكة Wi-Fi المنزلية كرمز مشفّر على هذا الهاتف. أثناء الاتصال بها، يُعدّ الهاتف في المنزل.</string>
+    <string name="hm_set_home_wifi">تُحفظ شبكة واي فاي المنزلية كرمز مشفّر على هذا الهاتف. أثناء الاتصال بها، يُعدّ الهاتف في المنزل.</string>
     <string name="hm_set_forget">نسيان</string>
     <!-- Settings: voiceprint test export -->
     <string name="hm_set_vp_export">تصدير اختبار البصمة الصوتية</string>
@@ -118,7 +118,7 @@
         <item quantity="other">%1$d مستشعر جاهز</item>
     </plurals>
     <string name="hm_sen_nearby_title">أجهزة HONE القريبة</string>
-    <string name="hm_sen_allow_bt">اسمح بـ Bluetooth لسماع الأجهزة</string>
+    <string name="hm_sen_allow_bt">اسمح بـ بلوتوث لسماع الأجهزة</string>
     <string name="hm_sen_none_heard">جارٍ الاستماع… لم يُسمع أي جهاز بعد</string>
     <string name="hm_sen_this_phone">هذا الهاتف</string>
     <string name="hm_sen_not_on_device">غير متوفر على هذا الجهاز</string>
@@ -284,10 +284,10 @@
     <string name="hm_cov_age">عمرها %1$d ث</string>
     <string name="hm_cov_fp">%1$d خلية fp</string>
     <string name="hm_cov_na">غير متاح</string>
-    <string name="hm_cov_aps">نقاط وصول Wi-Fi ‏%1$d (%2$s)</string>
+    <string name="hm_cov_aps">نقاط وصول واي فاي ‏%1$d (%2$s)</string>
     <string name="hm_cov_ble">حشد BLE ‏%1$d · أجهزة HONE ‏%2$d</string>
     <string name="hm_cov_mobile">نقاط وصول متنقلة %1$d</string>
-    <string name="hm_cov_scans">عمليات فحص Wi-Fi: ‏%1$d ناجحة / %2$d مقيّدة · التقييد %3$s</string>
+    <string name="hm_cov_scans">عمليات فحص واي فاي: ‏%1$d ناجحة / %2$d مقيّدة · التقييد %3$s</string>
     <string name="hm_cov_adv">مفتاح البث %1$s… %2$s · %3$s · ملخصات %4$d (%5$d في الانتظار)</string>
     <string name="hm_cov_adv_on">مُفعّل (%1$s)</string>
     <string name="hm_cov_from_hide">من مفتاح الإخفاء</string>

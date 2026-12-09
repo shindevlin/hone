@@ -11,7 +11,7 @@
     <string name="sw_note">أوقف أيًّا منها وتبقى البقية تعمل.</string>
     <string name="sw_location">الموقع</string>
     <string name="sw_location_d">مواقع GPS والشبكة التي تحدد مكان قراءاتك</string>
-    <string name="sw_wifi">Wi-Fi</string>
+    <string name="sw_wifi">واي فاي</string>
     <string name="sw_wifi_d">الشبكات القريبة، مشفّرة على الهاتف</string>
     <string name="sw_bluetooth">بلوتوث</string>
     <string name="sw_bluetooth_d">الأجهزة القريبة وأجهزة HONE والمعرّف المتغيّر لهذا الهاتف</string>

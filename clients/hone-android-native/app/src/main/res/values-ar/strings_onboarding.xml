@@ -33,11 +33,11 @@
     <!-- First run -->
     <string name="fr_welcome">أهلًا %1$s. لنكتشف من يغرّد عندك.</string>
     <string name="fr_welcome_noname">أهلًا بك. لنكتشف من يغرّد عندك.</string>
-    <string name="fr_scanning">جارٍ البحث عن كاميرات على شبكة Wi-Fi…</string>
-    <string name="fr_found_one">أضف كاميرا: وجدنا كاميرا واحدة على شبكة Wi-Fi: %1$s.</string>
-    <string name="fr_found_many">أضف كاميرا: وجدنا %1$d كاميرات على شبكة Wi-Fi.</string>
-    <string name="fr_found_none">لم نجد أي كاميرا على شبكة Wi-Fi.</string>
-    <string name="fr_needs_wifi">صِل هذا الهاتف بشبكة Wi-Fi نفسها التي تتصل بها الكاميرا، ثم أعد المحاولة.</string>
+    <string name="fr_scanning">جارٍ البحث عن كاميرات على شبكة واي فاي…</string>
+    <string name="fr_found_one">أضف كاميرا: وجدنا كاميرا واحدة على شبكة واي فاي: %1$s.</string>
+    <string name="fr_found_many">أضف كاميرا: وجدنا %1$d كاميرات على شبكة واي فاي.</string>
+    <string name="fr_found_none">لم نجد أي كاميرا على شبكة واي فاي.</string>
+    <string name="fr_needs_wifi">صِل هذا الهاتف بشبكة واي فاي نفسها التي تتصل بها الكاميرا، ثم أعد المحاولة.</string>
     <string name="fr_use_this">استخدام هذه</string>
     <string name="fr_scan_again">البحث مجددًا</string>
     <string name="fr_use_mic">استخدام ميكروفون هذا الهاتف بدلًا من ذلك</string>
@@ -52,19 +52,19 @@
     <string name="fr_tier_c">أساسي. تسمع كاميرتك الأصوات المنخفضة جيدًا، مثل البوم واليمام والضفادع والسبد. مثالية للاستماع ليلًا.</string>
     <string name="fr_no_audio">هذه الكاميرا لا ترسل الصوت. تأكد من تشغيل الميكروفون في تطبيق الكاميرا، ثم أعد المحاولة.</string>
     <string name="fr_bad_login">اسم المستخدم أو كلمة المرور غير صحيحة. أعد المحاولة.</string>
-    <string name="fr_cant_reach">تعذّر الاتصال بهذه الكاميرا. تأكد من أنها تعمل ومتصلة بشبكة Wi-Fi نفسها.</string>
+    <string name="fr_cant_reach">تعذّر الاتصال بهذه الكاميرا. تأكد من أنها تعمل ومتصلة بشبكة واي فاي نفسها.</string>
     <string name="fr_continue">متابعة</string>
     <string name="fr_privacy">نستخدم الصوت فقط، ولا نستخدم الفيديو أبدًا. يُحذف أي كلام بشري فورًا.</string>
     <string name="fr_rules_tick">اطّلعت على القواعد المحلية وأريد البدء.</string>
     <string name="fr_start">ابدأ الاستماع</string>
     <string name="fr_listening">جارٍ الاستماع… سنخبرك عندما نسمع أول طائر.</string>
-    <string name="fr_runs_when">تستمع محطة الكاميرا أثناء شحن هذا الهاتف واتصاله بشبكة Wi-Fi.</string>
+    <string name="fr_runs_when">تستمع محطة الكاميرا أثناء شحن هذا الهاتف واتصاله بشبكة واي فاي.</string>
     <string name="fr_done">تم</string>
 
     <!-- Stations screen -->
     <string name="st_title">الاستماع</string>
     <string name="st_add">إضافة كاميرا</string>
-    <string name="st_paused">متوقف مؤقتًا: صِل الهاتف بالشاحن وبشبكة Wi-Fi للاستماع.</string>
+    <string name="st_paused">متوقف مؤقتًا: صِل الهاتف بالشاحن وبشبكة واي فاي للاستماع.</string>
     <string name="st_running">يستمع الآن</string>
     <string name="st_unreachable">تعذّر الوصول إلى الكاميرا. ستُعاد المحاولة قريبًا.</string>
     <string name="st_stats">%1$d طائر مسموع · %2$d صوت بشري محذوف</string>

@@ -18,7 +18,7 @@
     <string name="orn_q_great">ممتازة للطيور</string>
     <string name="orn_q_good">جيدة للطيور</string>
     <string name="orn_q_basic">أساسية للطيور</string>
-    <string name="orn_q_needs_password">موجودة على شبكة Wi-Fi · تحتاج إلى كلمة مرورها</string>
+    <string name="orn_q_needs_password">موجودة على شبكة واي فاي · تحتاج إلى كلمة مرورها</string>
 
     <!-- First run -->
     <string name="orn_fr_headline">اسمع الطيور التي كانت تفوتك.</string>
@@ -32,8 +32,8 @@
     <string name="orn_fr_sources_title">ما الذي يستمع؟</string>
     <string name="orn_fr_all">الاستماع بالجميع</string>
     <string name="orn_fr_pick">دعني أختار</string>
-    <string name="orn_fr_looking">جارٍ البحث عن كاميرات على شبكة Wi-Fi…</string>
-    <string name="orn_fr_no_cameras">لم يُعثر على كاميرات في شبكة Wi-Fi هذه. يمكنك إضافة واحدة لاحقًا.</string>
+    <string name="orn_fr_looking">جارٍ البحث عن كاميرات على شبكة واي فاي…</string>
+    <string name="orn_fr_no_cameras">لم يُعثر على كاميرات في شبكة واي فاي هذه. يمكنك إضافة واحدة لاحقًا.</string>
     <string name="orn_fr_home_chip">منطقة المنزل · 5 كم · حدّدها هنا</string>
     <string name="orn_fr_home_set">منطقة المنزل · 5 كم ✓</string>
     <string name="orn_fr_home_note">تُشارك الطيور المسموعة في المنزل كمنطقة بقطر 5 كم، ولا يُشارك عنوانك أبدًا.</string>
