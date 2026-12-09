@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,25 +68,15 @@ data class SoundLive(
  *  - What leaves this object is a per-window report: species names with confidence, noise
  *    levels in dBFS, listening seconds and the dropped-frame count. Nothing else.
  *
- * Off by default. Enabled only after the user accepts the notice (see [NOTICE]).
+ * Off by default. Enabled only after the user accepts the notice (see [notice]).
  */
 object SoundSensing {
     private const val TAG = "HoneSound"
     private const val PREFS = "hone_sound"
     const val NOTICE_VERSION = 1
     const val CODE_URL = "https://github.com/shindevlin/hone/tree/main/clients/hone-android-native/app/src/main/java/network/hone/app/sound"
-    val NOTICE = """
-        Check your local laws before turning on Sound sensing.
-
-        Sound sensing (bird check and ambient noise) uses your microphone and listens regularly in the background.
-
-        We built it to discard human speech: voices are detected and dropped on your phone, and no audio is stored or sent. Only noise levels and species leave the device.
-
-        You can verify this yourself. The code is open source:
-        $CODE_URL
-
-        Some places restrict recording, even when no voice is kept. You are responsible for checking the law where you use HONE.
-    """.trimIndent()
+    /** The notice the owner accepts (strings_mic.xml, in every app language). */
+    fun notice(ctx: Context): String = ctx.getString(network.hone.app.R.string.sound_notice, CODE_URL)
 
     internal const val SPECIES_MIN = 0.50f      // softmax prob to count a species (raised from 0.30, Josh)
     internal const val HUMAN_MAX = 0.05f        // any human class above this drops the frame
@@ -117,18 +108,54 @@ object SoundSensing {
 
     /** Called after the user ticked the notice box. Stores the acknowledgment on the device. */
     fun acceptNoticeAndEnable(ctx: Context) {
+        val now = System.currentTimeMillis()
         prefs(ctx).edit()
             .putInt("notice_version", NOTICE_VERSION)
-            .putLong("notice_accepted_ms", System.currentTimeMillis())
+            .putLong("notice_accepted_ms", now)
             .putBoolean("enabled", true)
-            .apply()
+            .putLong("changed_ms", now)
+            .commit()
         start(ctx)
+        MicSync.tellPartner(ctx, true, now)
     }
 
+    /** The mic switch went off: the microphone is released now, not at the end of the clip. */
     fun disable(ctx: Context) {
-        prefs(ctx).edit().putBoolean("enabled", false).apply()
+        val now = System.currentTimeMillis()
+        prefs(ctx).edit().putBoolean("enabled", false).putLong("changed_ms", now).commit()
         stop()
+        MicSync.tellPartner(ctx, false, now)
     }
+
+    /** When the switch last changed in either app (Birderlands keeps the same clock): newer wins. */
+    fun changedMs(ctx: Context): Long = prefs(ctx).getLong("changed_ms", 0)
+
+    /**
+     * Birderlands' mic switch changed ([changedMs] = when). Applied only when newer than ours, and never
+     * echoed back. Turning on counts Birderlands' own sound notice as the notice (same text, same owner).
+     */
+    fun fromPartner(ctx: Context, on: Boolean, changedMs: Long): Boolean {
+        if (!MicSync.applies(changedMs, changedMs(ctx), System.currentTimeMillis())) return false
+        val e = prefs(ctx).edit().putBoolean("enabled", on).putLong("changed_ms", changedMs)
+        if (on && prefs(ctx).getInt("notice_version", 0) < NOTICE_VERSION)
+            e.putInt("notice_version", NOTICE_VERSION).putLong("notice_accepted_ms", changedMs).putString("notice_via", "birderlands")
+        e.commit()
+        if (on) { start(ctx); runCatching { network.hone.app.service.NodeService.start(ctx) } }
+        else stop()
+        return true
+    }
+
+    private fun mayRecord(ctx: Context) = job?.isActive == true &&
+        MicSync.mayOpenMic(isEnabled(ctx), hasMic(ctx), network.hone.app.service.AppOff.visible)
+
+    /** HONE left the screen (back, home, recents swipe, screen off): end the clip in progress now. */
+    fun appHidden() {
+        current?.let { runCatching { it.stop() } }
+        if (_live.value.enabled) _live.value = _live.value.copy(listening = false, status = "paused: HONE is not on screen")
+    }
+
+    /** HONE is on screen again: the loop resumes within a second. */
+    fun appShown() {}
 
     fun start(ctx: Context) {
         val app = ctx.applicationContext
@@ -144,6 +171,9 @@ object SoundSensing {
 
     fun stop() {
         job?.cancel(); job = null
+        focusUntilMs = 0L; paidFocusUntilMs = 0L
+        // A read in progress returns at once; the loop's finally then releases the AudioRecord.
+        current?.let { runCatching { it.stop() } }
         _live.value = _live.value.copy(enabled = false, listening = false, status = "off")
     }
 
@@ -204,6 +234,12 @@ object SoundSensing {
         var fromProbe = false
         network.hone.app.birds.Energy.restore(ctx)
         while (currentCoroutineContext().isActive) {
+            // The mic is open only while HONE is on screen; otherwise wait, holding nothing.
+            if (!mayRecord(ctx)) {
+                _live.value = _live.value.copy(listening = false, status = "paused: HONE is not on screen")
+                while (currentCoroutineContext().isActive && !mayRecord(ctx)) delay(1000)
+                continue
+            }
             val plugged = onPower(ctx)
             val burst = if (plugged || focused()) 6 else FRAMES_PER_BURST
             val started = System.currentTimeMillis()
@@ -227,9 +263,11 @@ object SoundSensing {
                 val nowP = System.currentTimeMillis()
                 if (nowP / WINDOW_MS != win.index) { closeWindow(ctx, win); win = Window(nowP / WINDOW_MS) }
                 _live.value = _live.value.copy(listening = true, status = "checking for birds", batteryPct = pct)
+                currentCoroutineContext().ensureActive()
                 val got = record(probe)
                 val birdy = got == REC_OK && !isSilent(probe) && BirdBand.active(probe) &&
                     SmartListen.probeTrusted(probeMisses, started - lastMissMs)
+                currentCoroutineContext().ensureActive()
                 if (probeMisses >= SmartListen.PROBE_MISSES_MAX && started - lastMissMs > SmartListen.PROBE_DISTRUST_MS) probeMisses = 0
                 probe.fill(0f)
                 win.probes++
@@ -252,6 +290,7 @@ object SoundSensing {
                     _live.value = _live.value.copy(listening = false, status = "paused: playing a reference call")
                     while (playbackHold() && currentCoroutineContext().isActive) delay(300)
                 }
+                if (!mayRecord(ctx)) break
                 // Another app (a call, a voice note) has the microphone: step aside, count nothing.
                 if (otherAppRecording(ctx)) {
                     _live.value = _live.value.copy(listening = false, mic = "other_app",
@@ -260,23 +299,20 @@ object SoundSensing {
                 }
                 _live.value = _live.value.copy(listening = true, status = "listening", batteryPct = pct)
                 val epoch = pauseEpoch
+                currentCoroutineContext().ensureActive()
                 val got = record(frame)
-                if (got == REC_FAIL) { _live.value = _live.value.copy(status = "mic busy or blocked"); pauseMs = 30_000; break }
+                if (got == REC_FAIL) { currentCoroutineContext().ensureActive(); if (!mayRecord(ctx)) break; _live.value = _live.value.copy(status = "mic busy or blocked"); pauseMs = 30_000; break }
                 // Playback started (or just ended) while this frame was recording: drop it.
                 if (epoch != pauseEpoch || playbackHold()) { frame.fill(0f); continue }
                 if (got == REC_SILENCED || isSilent(frame)) {
-                    // Android hands a silenced app zeros. Without the microphone FGS type (a background
-                    // restart, Android 14+) only the user can fix it: ask them. With the type, another
-                    // app has taken priority: wait it out. Silent frames are never listening time.
-                    val noMicType = network.hone.app.service.NodeService.fgsTypes and 0x80 == 0
-                    _live.value = _live.value.copy(listening = false, mic = if (noMicType) "silenced" else "other_app",
+                    // Android hands a silenced app zeros (another app took priority, or HONE just left the
+                    // screen): wait it out. Silent frames are never listening time. HONE never asks to be
+                    // reopened to keep listening: the mic is for while it is on screen.
+                    _live.value = _live.value.copy(listening = false, mic = "silenced",
                         silencedFrames = _live.value.silencedFrames + 1,
-                        otherAppPauses = _live.value.otherAppPauses + if (noMicType) 0 else 1,
-                        status = if (noMicType) "microphone silenced by Android: open HONE to resume"
-                            else "paused: microphone in use by another app")
-                    if (noMicType) MicAlerts.silenced(ctx)
+                        status = "paused: microphone silenced")
                     win.silenced++
-                    frame.fill(0f); pauseMs = if (noMicType) 20_000 else 30_000; break
+                    frame.fill(0f); pauseMs = 5_000; break
                 }
                 if (_live.value.mic != "ok") { _live.value = _live.value.copy(mic = "ok"); MicAlerts.clearSilenced(ctx) }
                 if (processFrame(p, frame, win).isNotEmpty()) heardAny = true
@@ -463,6 +499,9 @@ object SoundSensing {
         return if (l < 0 || s <= 0) null else l * 100 / s
     }
 
+    /** The AudioRecord open right now, so [stop] can end its read at once. */
+    @Volatile private var current: AudioRecord? = null
+
     /** Records one frame into [out]: REC_OK, REC_FAIL (mic could not be opened) or REC_SILENCED. */
     private fun record(out: FloatArray): Int {
         val rate = Perch.SAMPLE_RATE
@@ -480,6 +519,9 @@ object SoundSensing {
         }.getOrNull() ?: return REC_FAIL
         try {
             if (rec.state != AudioRecord.STATE_INITIALIZED) return REC_FAIL
+            // Switched off, or HONE left the screen, while this frame was being set up.
+            if (!network.hone.app.service.AppOff.visible || job?.isActive != true) return REC_FAIL
+            current = rec
             rec.startRecording()
             var off = 0
             while (off < out.size) {
@@ -491,6 +533,7 @@ object SoundSensing {
                 runCatching { rec.activeRecordingConfiguration?.isClientSilenced == true }.getOrDefault(false)
             return if (silenced) REC_SILENCED else REC_OK
         } finally {
+            current = null
             runCatching { rec.stop() }; rec.release()
         }
     }

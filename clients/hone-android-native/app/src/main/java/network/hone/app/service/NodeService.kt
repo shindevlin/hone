@@ -74,6 +74,8 @@ class NodeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat(buildNotification("Starting sensor node…"))
+        // Turned off from the notification: a sticky or stray restart ends here.
+        if (AppOff.isOff(this)) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         if (network.hone.app.telemetry.Telemetry.serviceStartedMs == 0L)
             network.hone.app.telemetry.Telemetry.serviceStartedMs = System.currentTimeMillis()
         // Only what an operator asked to submit; nothing when no channels are configured (battery).
@@ -325,17 +327,14 @@ class NodeService : Service() {
             // (readings are then kept unlocated) rather than failing to start.
             val loc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
-            val mic = network.hone.app.sound.SoundSensing.isEnabled(this) &&
-                network.hone.app.sound.SoundSensing.hasMic(this)
             val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             val locT = if (loc) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-            val micT = if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            // The microphone type can only start while the app is visible (Android 14+); from a
-            // boot or background start it is refused, so fall back step by step.
-            val ok = listOf(base or locT or micT, base or locT, base).distinct().any { t ->
+            // Never the microphone type: the mic is used only while HONE is on screen, so Android
+            // itself silences any capture once the app is in the background.
+            val ok = listOf(base or locT, base).distinct().any { t ->
                 runCatching { startForeground(NOTIF_ID, n, t) }
                     .onFailure { Log.w(TAG, "FGS types $t refused (${it.message})") }
-                    .onSuccess { fgsTypes = t; if (micT != 0 && t and micT == 0) Log.w(TAG, "running without the microphone type") }
+                    .onSuccess { fgsTypes = t }
                     .isSuccess
             }
             if (!ok) Log.e(TAG, "foreground start refused for all type sets")
@@ -351,6 +350,9 @@ class NodeService : Service() {
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, getString(network.hone.app.R.string.nt_turn_app_off), android.app.PendingIntent.getBroadcast(
+                this, 1, Intent(this, AppOff.Receiver::class.java).setAction(AppOff.ACTION),
+                android.app.PendingIntent.FLAG_IMMUTABLE))
             .build()
 
     // Battery (22 Nov): the loop re-posted the notification every 30 s (1,041 posts and 4 min of
@@ -383,6 +385,7 @@ class NodeService : Service() {
         }
 
         fun start(ctx: Context) {
+            if (AppOff.isOff(ctx)) return   // turned off: only opening HONE turns it back on
             ensureChannel(ctx)
             val intent = Intent(ctx, NodeService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent)

@@ -39,6 +39,8 @@ fun SoundCard() {
         }
     }
 
+    // The switch can also change from Birderlands (MicSync) or another screen: follow the saved state.
+    LaunchedEffect(live.enabled) { enabled = SoundSensing.isEnabled(ctx) }
     LaunchedEffect(enabled) { if (enabled) { SoundSensing.start(ctx); NodeService.start(ctx) } }
 
     Column(
@@ -86,7 +88,7 @@ fun SoundCard() {
             title = { Text("Sound sensing") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(SoundSensing.NOTICE, style = MaterialTheme.typography.bodySmall)
+                    Text(SoundSensing.notice(ctx), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { ticked = !ticked }) {

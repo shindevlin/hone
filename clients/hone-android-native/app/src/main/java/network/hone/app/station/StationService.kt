@@ -108,6 +108,7 @@ class StationService : Service() {
         fun conditionsMet(ctx: Context) = charging(ctx) && onWifi(ctx)
 
         fun start(ctx: Context) {
+            if (network.hone.app.service.AppOff.isOff(ctx)) return
             if (StationStore.list(ctx).none { it.enabled }) return
             val i = Intent(ctx, StationService::class.java)
             runCatching { if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i) }

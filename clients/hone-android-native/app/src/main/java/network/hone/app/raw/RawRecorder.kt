@@ -52,7 +52,7 @@ object RawRecorder {
         if (started) return
         val c = ctx.applicationContext; app = c
         val now = System.currentTimeMillis()
-        startClimate(c)
+        if (network.hone.app.sightings.SensorSwitches.on(c, network.hone.app.sightings.SensorSwitches.CLIMATE)) startClimate(c)
         phoneCaps = runCatching { Capabilities.phone(c) }.getOrDefault(emptySet())
         enc = ChangeEncoder(network.hone.app.telemetry.Telemetry.deviceId(c), "phone", sensorIds,
             if (AreaLocator.salt(c) != "none") "last_verified" else "none", caps = phoneCaps)
@@ -235,6 +235,13 @@ object RawRecorder {
             network.hone.app.data.SmartSensors.onEnv(k, v)
         }
         override fun onAccuracyChanged(s: Sensor, a: Int) {}
+    }
+
+    /** The climate switch changed: register or drop the ambient sensors now. */
+    fun climateSwitch(c: Context) = synchronized(lock) {
+        val sm = c.getSystemService(SensorManager::class.java) ?: return
+        sm.unregisterListener(listener)
+        if (started && network.hone.app.sightings.SensorSwitches.on(c, network.hone.app.sightings.SensorSwitches.CLIMATE)) startClimate(c)
     }
 
     private fun startClimate(c: Context) {

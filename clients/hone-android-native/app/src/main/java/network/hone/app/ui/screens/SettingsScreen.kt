@@ -128,6 +128,13 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             OutlinedButton({ onOpen("accountkeys") }, modifier = Modifier.fillMaxWidth()) { Text("Account keys") }
         }
 
+        Section(androidx.compose.ui.res.stringResource(network.hone.app.R.string.sensors_title)) {
+            Text(androidx.compose.ui.res.stringResource(network.hone.app.R.string.sensors_each_note),
+                style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+            SoundCard()
+            SensorSwitchesCard()
+        }
+
         Section("Event mode") {
             var on by remember { mutableStateOf(network.hone.app.raw.EventMode.active(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {

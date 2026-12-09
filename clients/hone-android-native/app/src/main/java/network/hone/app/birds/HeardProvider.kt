@@ -17,6 +17,8 @@ import network.hone.app.telemetry.Telemetry
  *   content://<applicationId>.heard/heard?since=<epoch ms>  -> t, name, conf (0..100), cell (H3 res 9 or null)
  *   content://<applicationId>.heard/account                 -> account, handle, referrer
  *   insert content://<applicationId>.heard/register         <- what Birderlands heard with its own mic (PartnerHeard)
+ *   content://<applicationId>.heard/mic                     -> on (1/0), changed_ms: the shared mic switch (MicSync)
+ *   update content://<applicationId>.heard/mic              <- on, changed_ms: Birderlands' switch changed (newer wins)
  *
  * Raw coordinates never leave Hone (positions go out as res-9 cells). No audio, no keys.
  */
@@ -34,6 +36,10 @@ class HeardProvider : ContentProvider() {
                         addRow(arrayOf<Any?>(h.t, h.name, h.conf, cell))
                     }
                 }
+            }
+            "mic" -> MatrixCursor(arrayOf("on", "changed_ms")).apply {
+                addRow(arrayOf<Any?>(if (network.hone.app.sound.SoundSensing.isEnabled(ctx)) 1 else 0,
+                    network.hone.app.sound.SoundSensing.changedMs(ctx)))
             }
             "account" -> MatrixCursor(arrayOf("account", "handle", "referrer")).apply {
                 addRow(arrayOf<Any?>(Telemetry.account(ctx), AccountStore.handle(ctx), AccountStore.referrer(ctx)))
@@ -58,5 +64,15 @@ class HeardProvider : ContentProvider() {
         }
     }
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+    /** content://<applicationId>.heard/mic: Birderlands' mic switch changed. Returns 1 if Hone applied it. */
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int {
+        val ctx = context ?: return 0
+        if (uri.lastPathSegment != "mic" || values == null) return 0
+        if (!PartnerHeard.isBirderlands(ctx, android.os.Binder.getCallingUid())) throw SecurityException("Birderlands only")
+        val on = values.getAsBoolean("on") ?: (values.getAsInteger("on") ?: return 0).let { it != 0 }
+        val at = values.getAsLong("changed_ms") ?: return 0
+        val id = android.os.Binder.clearCallingIdentity()
+        try { return if (network.hone.app.sound.SoundSensing.fromPartner(ctx, on, at)) 1 else 0 }
+        finally { android.os.Binder.restoreCallingIdentity(id) }
+    }
 }

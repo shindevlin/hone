@@ -76,6 +76,7 @@ object HoneAnnounceScanner {
     @Synchronized
     fun start(ctx: Context) {
         if (running || !hasPermission(ctx)) return
+        if (!network.hone.app.sightings.SensorSwitches.on(ctx, network.hone.app.sightings.SensorSwitches.BLUETOOTH)) return
         if (appCtx == null) loadPending(ctx)
         val scanner = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
         if (scanner == null) { Log.w(TAG, "no BLE scanner (Bluetooth off?)"); return }
@@ -104,6 +105,15 @@ object HoneAnnounceScanner {
         val on = ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
         val recent = System.currentTimeMillis() - lastHitMs < 10 * 60_000L
         return if (on || recent) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER
+    }
+
+    /** The Bluetooth switch went off: stop listening for HONE devices. */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun stop(ctx: Context) {
+        if (!running) return
+        runCatching { ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner?.stopScan(callback) }
+        running = false
     }
 
     @SuppressLint("MissingPermission")
