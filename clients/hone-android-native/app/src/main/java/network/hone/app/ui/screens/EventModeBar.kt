@@ -11,16 +11,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import network.hone.app.R
 import network.hone.app.raw.EventMode
 import network.hone.app.sightings.SightingsEngine
 import network.hone.app.ui.theme.*
 
-/** Event mode, always at the top of every main screen: one line, tap anywhere to turn it on (4 h) or off. */
+/** Crowd mode (EventMode in code and prefs), always at the top of every main screen: one line, tap anywhere to turn it on (4 h) or off. */
 @Composable
 fun EventModeBar() {
     val ctx = LocalContext.current
@@ -43,7 +45,7 @@ fun EventModeBar() {
         Icon(Icons.Filled.Sensors, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            if (on) "Event mode on · ${eventLeft(until - now)} left · ${live.apCount} Wi-Fi · ${live.bleCrowd} BT" else "Event mode off",
+            if (on) stringResource(R.string.crowd_on, eventLeft(until - now), live.apCount, live.bleCrowd) else stringResource(R.string.crowd_off),
             Modifier.weight(1f), color = if (on) HoneText else HoneTextDim, fontSize = 13.sp,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )

@@ -77,4 +77,10 @@
     <string name="lang_title">Idioma</string>
     <string name="lang_system">Idioma del teléfono</string>
     <string name="lang_mt_note">Traducción automática; se agradecen correcciones.</string>
+    <!-- Modo multitud (antes "event mode") -->
+    <string name="crowd_title">Modo multitud</string>
+    <string name="crowd_switch">Escanear más seguido durante 4 horas</string>
+    <string name="crowd_desc">Úsalo donde hay mucha gente y muchas señales: un mercado, un partido, un festival. Mientras la app está abierta, se escanean Wi-Fi y Bluetooth tan seguido como Android lo permite. Conecta la placa Wi-Fi a tu Flipper para sumar conteos de gente.</string>
+    <string name="crowd_off">Modo multitud apagado</string>
+    <string name="crowd_on">Modo multitud · %1$s · %2$d Wi-Fi · %3$d BT</string>
 </resources>
