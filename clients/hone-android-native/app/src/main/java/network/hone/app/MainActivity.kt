@@ -47,6 +47,13 @@ class MainActivity : FragmentActivity() {
     /** Back, home, a recents swipe or the screen going off all land here: the mic is released now. */
     override fun onStop() {
         network.hone.app.service.AppOff.hidden(this)
+        // Leaving HONE (not a rotation, not Turn app off) with the node running: say the sensors are still on,
+        // how to turn them off and what that stops. The full notice stays in the node notification.
+        if (!isChangingConfigurations && network.hone.app.service.NodeService.running &&
+            !network.hone.app.service.AppOff.isOff(this))
+            android.widget.Toast.makeText(applicationContext,
+                getString(R.string.sensors_still_on) + "\n" + getString(R.string.sensors_still_on_body),
+                android.widget.Toast.LENGTH_LONG).show()
         super.onStop()
     }
 

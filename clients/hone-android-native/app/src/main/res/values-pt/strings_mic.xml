@@ -22,4 +22,6 @@
     <string name="sw_motion">Movimento</string>
     <string name="sw_motion_d">tremores, repouso e bússola</string>
     <string name="sound_notice">Verifique as leis locais antes de ligar a detecção de som.\n\nA detecção de som (aves e ruído ambiente) usa o seu microfone só enquanto o HONE está na tela, a menos que você ligue Ouvir em segundo plano. Saia do HONE, bloqueie o telefone ou toque em Desligar o app e o microfone é liberado na hora.\n\nFizemos isso para descartar a fala humana: vozes são detectadas e descartadas no seu telefone, e nenhum áudio é guardado ou enviado. Só os níveis de ruído e as espécies saem do aparelho.\n\nVocê mesmo pode conferir. O código é aberto:\n%1$s\n\nAlguns lugares restringem gravações, mesmo quando nenhuma voz é guardada. Você é responsável por verificar a lei onde usa o HONE.</string>
+    <string name="sensors_still_on">Seus sensores continuam ligados</string>
+    <string name="sensors_still_on_body">Para desligá-los, toque em Desligar o app ou desligue cada um no HONE, em Configurações, Sensores. Enquanto estiverem desligados, você não vai enviar dados de sensores nem retransmiti-los.</string>
 </resources>

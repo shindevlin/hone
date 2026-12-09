@@ -22,4 +22,6 @@
     <string name="sw_motion">Mouvement</string>
     <string name="sw_motion_d">secousses, immobilité et boussole</string>
     <string name="sound_notice">Vérifiez les lois locales avant d\'activer la détection sonore.\n\nLa détection sonore (oiseaux et bruit ambiant) utilise votre micro seulement lorsque HONE est à l\'écran, sauf si vous activez Écouter en arrière-plan. Quittez HONE, verrouillez le téléphone ou touchez Éteindre l\'app et le micro est libéré aussitôt.\n\nNous l\'avons conçue pour écarter la parole humaine : les voix sont détectées et supprimées sur votre téléphone, et aucun son n\'est stocké ni envoyé. Seuls les niveaux de bruit et les espèces quittent l\'appareil.\n\nVous pouvez le vérifier vous-même. Le code est ouvert :\n%1$s\n\nCertains lieux restreignent l\'enregistrement, même quand aucune voix n\'est conservée. Il vous revient de vérifier la loi là où vous utilisez HONE.</string>
+    <string name="sensors_still_on">Vos capteurs sont toujours allumés</string>
+    <string name="sensors_still_on_body">Pour les éteindre, touchez Éteindre l\'app, ou éteignez-les un par un dans HONE, sous Réglages, Capteurs. Tant qu\'ils sont éteints, vous n\'envoyez ni ne relayez de données de capteurs.</string>
 </resources>

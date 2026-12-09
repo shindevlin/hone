@@ -22,4 +22,6 @@
     <string name="sw_motion">Motion</string>
     <string name="sw_motion_d">shaking, stillness and compass</string>
     <string name="sound_notice">Check your local laws before turning on Sound sensing.\n\nSound sensing (bird check and ambient noise) uses your microphone only while HONE is on screen, unless you turn on Listen in the background. Leave HONE, lock the phone or tap Turn app off and the microphone is released at once.\n\nWe built it to discard human speech: voices are detected and dropped on your phone, and no audio is stored or sent. Only noise levels and species leave the device.\n\nYou can verify this yourself. The code is open source:\n%1$s\n\nSome places restrict recording, even when no voice is kept. You are responsible for checking the law where you use HONE.</string>
+    <string name="sensors_still_on">Your sensors are still on</string>
+    <string name="sensors_still_on_body">To turn them off, tap Turn app off, or switch each one off in HONE under Settings, Sensors. While they are off you will not be submitting sensor data or relaying it.</string>
 </resources>

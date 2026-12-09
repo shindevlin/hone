@@ -78,6 +78,7 @@ class NodeService : Service() {
         if (AppOff.isOff(this)) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         if (network.hone.app.telemetry.Telemetry.serviceStartedMs == 0L)
             network.hone.app.telemetry.Telemetry.serviceStartedMs = System.currentTimeMillis()
+        running = true
         // Only what an operator asked to submit; nothing when no channels are configured (battery).
         capture.stop()
         capture.startBackground(loadSubmission()?.channels.orEmpty())
@@ -309,6 +310,7 @@ class NodeService : Service() {
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     override fun onDestroy() {
+        running = false
         netCb?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         netCb = null
         network.hone.app.sightings.SightingsEngine.stop()
@@ -349,12 +351,13 @@ class NodeService : Service() {
 
     private fun buildNotification(status: String): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("HONE sensor node")
+            // The notice Josh asked for (9 Dec): sensors stay on after HONE closes; how to turn them off and
+            // what that stops. Expanded text; Turn app off is the button below.
+            .setContentTitle(getString(
+                if (network.hone.app.sound.SoundSensing.let { it.isEnabled(this) && it.background(this) })
+                    network.hone.app.R.string.nt_listening_bg else network.hone.app.R.string.sensors_still_on))
             .setContentText(status)
-            .also { b ->
-                val s = network.hone.app.sound.SoundSensing
-                if (s.isEnabled(this) && s.background(this)) b.setContentTitle(getString(network.hone.app.R.string.nt_listening_bg))
-            }
+            .setStyle(NotificationCompat.BigTextStyle().bigText(status + "\n" + getString(network.hone.app.R.string.sensors_still_on_body)))
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -382,6 +385,8 @@ class NodeService : Service() {
         private const val COMMIT_INTERVAL_MS = 30_000L
         /** Foreground service types the system accepted last (0 = not started). */
         @Volatile var fgsTypes: Int = 0
+        /** The node service is running in this process (for the sensors-still-on notice). */
+        @Volatile var running = false
 
         fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
