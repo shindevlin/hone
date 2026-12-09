@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firmware install, How to and language. crowd_* keys live in strings_crowd.xml. -->
+<resources>
+    <string name="fw_title">Firmware HONE</string>
+    <string name="fw_open">Installer / mettre à jour le firmware HONE</string>
+    <string name="fw_back">Retour</string>
+    <string name="fw_intro">Votre téléphone peut installer le firmware HONE sur votre Flipper. Utilisez un câble USB-C si vous en avez un ; sinon, le Bluetooth fonctionne aussi. Votre Flipper continue de fonctionner pendant tout ce temps et rien n\'est perdu.</string>
+    <string name="fw_link_usb">Flipper connecté par câble USB</string>
+    <string name="fw_link_ble">Flipper associé en Bluetooth</string>
+    <string name="fw_link_none">Aucun Flipper trouvé. Branchez le câble USB ou associez-le en Bluetooth.</string>
+    <string name="fw_latest">Dernier firmware HONE : %1$s</string>
+    <string name="fw_none_yet">Aucune version du firmware HONE n\'est encore publiée.</string>
+    <string name="fw_checking">Recherche du dernier firmware…</string>
+    <string name="fw_no_key">Cette version de l\'app n\'a pas encore de clé de publication du firmware, elle n\'installera donc rien. Mettez d\'abord l\'app à jour.</string>
+    <string name="fw_install">Installer %1$s</string>
+    <string name="fw_retry">Réessayer (reprend là où ça s\'est arrêté)</string>
+    <string name="fw_done">Terminé. Votre Flipper utilise %1$s (via %2$s).</string>
+    <string name="fw_failed">Arrêté à « %1$s » : %2$s</string>
+    <string name="fw_safe">Vous pouvez arrêter sans risque : votre Flipper n\'est modifié qu\'une fois chaque fichier vérifié.</string>
+    <string name="fw_pair_title">Associer en Bluetooth (une seule fois)</string>
+    <string name="fw_pair_steps">1. Sur le Flipper : Settings → Bluetooth → On.\n2. Sur le téléphone, touchez « Ouvrir les paramètres Bluetooth » et choisissez votre Flipper.\n3. Le Flipper affiche un code à 6 chiffres. Vérifiez qu\'il correspond à celui du téléphone et touchez Associer.</string>
+    <string name="fw_pair_open">Ouvrir les paramètres Bluetooth</string>
+    <string name="fw_cable_title">Avec un câble USB</string>
+    <string name="fw_cable_steps">Reliez le téléphone et le Flipper avec un câble USB-C. Autorisez HONE à utiliser l\'appareil USB quand on vous le demande. Aucune association nécessaire.</string>
+    <string name="fw_stock_title">Votre Flipper a-t-il le firmware officiel ?</string>
+    <string name="fw_stock_body">Le firmware HONE est facultatif. Il ajoute la détection HONE et conserve les apps Flipper habituelles. Vous pouvez revenir au firmware officiel à tout moment.</string>
+    <string name="fw_stock_agree">Je veux installer le firmware HONE</string>
+    <string name="fw_switch_back">Revenir au firmware officiel</string>
+    <string name="fw_switch_back_body">Installe le firmware Flipper officiel avec les mêmes vérifications. Les fichiers de votre carte SD sont conservés. Vous pouvez aussi utiliser qFlipper sur un ordinateur.</string>
+    <string name="fw_step_MANIFEST">vérification de la version</string>
+    <string name="fw_step_DOWNLOAD">téléchargement</string>
+    <string name="fw_step_CONNECT">connexion au Flipper</string>
+    <string name="fw_step_CHECK">vérification de la batterie et de l\'espace</string>
+    <string name="fw_step_UPLOAD">copie vers le Flipper</string>
+    <string name="fw_step_VERIFY">vérification de la copie</string>
+    <string name="fw_step_START">démarrage de la mise à jour</string>
+    <string name="fw_step_REBOOT">redémarrage du Flipper</string>
+    <string name="fw_step_CONFIRM">confirmation de la nouvelle version</string>
+    <string name="fw_keep_close">Gardez le téléphone et le Flipper l\'un près de l\'autre jusqu\'à la fin.</string>
+
+    <string name="howto_title">Guides</string>
+    <string name="howto_open">Guides pratiques</string>
+    <string name="howto_apk">Installer l\'app HONE</string>
+    <string name="howto_usb">Firmware par câble USB</string>
+    <string name="howto_ble">Firmware en Bluetooth</string>
+    <string name="howto_stock">Retour au firmware officiel</string>
+    <string-array name="howto_apk_steps">
+        <item>Sur votre téléphone Android, ouvrez honemesh.net/app.</item>
+        <item>Touchez « Télécharger l\'app ».</item>
+        <item>Quand le téléphone le demande, autorisez votre navigateur à installer des apps.</item>
+        <item>Ouvrez le fichier téléchargé et touchez Installer.</item>
+        <item>Ouvrez HONE et accordez les autorisations qu\'il explique.</item>
+    </string-array>
+    <string-array name="howto_usb_steps">
+        <item>Chargez le Flipper à au moins 30 %, ou laissez-le branché.</item>
+        <item>Reliez le téléphone et le Flipper avec un câble USB-C.</item>
+        <item>Dans HONE, ouvrez Appareils → Flipper → Installer / mettre à jour le firmware HONE.</item>
+        <item>Autorisez HONE à utiliser l\'appareil USB.</item>
+        <item>Touchez Installer et laissez le câble branché jusqu\'au redémarrage du Flipper.</item>
+        <item>Terminé : HONE affiche la nouvelle version.</item>
+    </string-array>
+    <string-array name="howto_ble_steps">
+        <item>Sur le Flipper : Settings → Bluetooth → On.</item>
+        <item>Sur le téléphone : paramètres Bluetooth → choisissez votre Flipper → vérifiez le code à 6 chiffres → Associer.</item>
+        <item>Dans HONE, ouvrez Appareils → Flipper → Installer / mettre à jour le firmware HONE.</item>
+        <item>Touchez Installer. Gardez le téléphone près du Flipper.</item>
+        <item>Le Flipper redémarre tout seul et HONE confirme la version.</item>
+    </string-array>
+    <string-array name="howto_stock_steps">
+        <item>Dans HONE, ouvrez Appareils → Flipper → Installer / mettre à jour le firmware HONE.</item>
+        <item>Touchez « Revenir au firmware officiel ».</item>
+        <item>Connectez-vous par câble USB ou en Bluetooth, comme pour l\'installation.</item>
+        <item>Touchez Installer. Les fichiers de votre carte SD sont conservés.</item>
+        <item>Ou utilisez qFlipper sur un ordinateur : Install from file / Update.</item>
+    </string-array>
+
+    <string name="lang_title">Langue</string>
+    <string name="lang_system">Langue du téléphone</string>
+    <string name="lang_mt_note">Traduction automatique ; vos corrections sont les bienvenues.</string>
+</resources>

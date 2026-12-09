@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firmware install, How to and language. crowd_* keys live in strings_crowd.xml. -->
+<resources>
+    <string name="fw_title">HONE 固件</string>
+    <string name="fw_open">安装 / 更新 HONE 固件</string>
+    <string name="fw_back">返回</string>
+    <string name="fw_intro">你的手机可以把 HONE 固件装到 Flipper 上。有 USB-C 线就用线连接，没有的话用蓝牙也行。整个过程中 Flipper 照常工作，不会丢失任何数据。</string>
+    <string name="fw_link_usb">Flipper 已通过 USB 线连接</string>
+    <string name="fw_link_ble">Flipper 已通过蓝牙配对</string>
+    <string name="fw_link_none">未找到 Flipper。请插上 USB 线，或通过蓝牙配对。</string>
+    <string name="fw_latest">最新 HONE 固件：%1$s</string>
+    <string name="fw_none_yet">暂未发布 HONE 固件。</string>
+    <string name="fw_checking">正在检查最新固件…</string>
+    <string name="fw_no_key">此版本 App 还没有固件发布密钥，因此不会安装任何内容。请先更新 App。</string>
+    <string name="fw_install">安装 %1$s</string>
+    <string name="fw_retry">重试（从中断处继续）</string>
+    <string name="fw_done">完成。你的 Flipper 正在运行 %1$s（通过 %2$s）。</string>
+    <string name="fw_failed">在“%1$s”时停止：%2$s</string>
+    <string name="fw_safe">可以随时停止：所有文件校验通过后，Flipper 才会发生改动。</string>
+    <string name="fw_pair_title">通过蓝牙配对（仅需一次）</string>
+    <string name="fw_pair_steps">1. 在 Flipper 上：Settings → Bluetooth → On。\n2. 在手机上点按“打开蓝牙设置”，选择你的 Flipper。\n3. Flipper 会显示 6 位数字代码。确认与手机上的一致后点按“配对”。</string>
+    <string name="fw_pair_open">打开蓝牙设置</string>
+    <string name="fw_cable_title">使用 USB 线</string>
+    <string name="fw_cable_steps">用 USB-C 线连接手机和 Flipper。系统询问时，允许 HONE 使用该 USB 设备。无需配对。</string>
+    <string name="fw_stock_title">你的 Flipper 用的是官方固件吗？</string>
+    <string name="fw_stock_body">HONE 固件是可选的。它增加了 HONE 感知功能，并保留常用的 Flipper 应用。你随时可以换回官方固件。</string>
+    <string name="fw_stock_agree">我要安装 HONE 固件</string>
+    <string name="fw_switch_back">换回官方固件</string>
+    <string name="fw_switch_back_body">以同样的校验安装官方 Flipper 固件。SD 卡上的文件会保留。你也可以在电脑上使用 qFlipper。</string>
+    <string name="fw_step_MANIFEST">正在检查发布版本</string>
+    <string name="fw_step_DOWNLOAD">正在下载</string>
+    <string name="fw_step_CONNECT">正在连接 Flipper</string>
+    <string name="fw_step_CHECK">正在检查电量和空间</string>
+    <string name="fw_step_UPLOAD">正在复制到 Flipper</string>
+    <string name="fw_step_VERIFY">正在校验副本</string>
+    <string name="fw_step_START">正在开始更新</string>
+    <string name="fw_step_REBOOT">Flipper 正在重启</string>
+    <string name="fw_step_CONFIRM">正在确认新版本</string>
+    <string name="fw_keep_close">完成之前，请让手机和 Flipper 靠在一起。</string>
+
+    <string name="howto_title">使用指南</string>
+    <string name="howto_open">使用指南（教程）</string>
+    <string name="howto_apk">安装 HONE App</string>
+    <string name="howto_usb">通过 USB 线安装固件</string>
+    <string name="howto_ble">通过蓝牙安装固件</string>
+    <string name="howto_stock">换回官方固件</string>
+    <string-array name="howto_apk_steps">
+        <item>在你的 Android 手机上打开 honemesh.net/app。</item>
+        <item>点按“下载 App”。</item>
+        <item>手机询问时，允许浏览器安装应用。</item>
+        <item>打开下载的文件，点按“安装”。</item>
+        <item>打开 HONE，并允许它说明的各项权限。</item>
+    </string-array>
+    <string-array name="howto_usb_steps">
+        <item>把 Flipper 充电到至少 30%，或保持插电。</item>
+        <item>用 USB-C 线连接手机和 Flipper。</item>
+        <item>在 HONE 中打开 设备 → Flipper → 安装 / 更新 HONE 固件。</item>
+        <item>允许 HONE 使用该 USB 设备。</item>
+        <item>点按“安装”，在 Flipper 重启前不要拔线。</item>
+        <item>完成：HONE 会显示新版本。</item>
+    </string-array>
+    <string-array name="howto_ble_steps">
+        <item>在 Flipper 上：Settings → Bluetooth → On。</item>
+        <item>在手机上：蓝牙设置 → 选择你的 Flipper → 核对 6 位数字代码 → 配对。</item>
+        <item>在 HONE 中打开 设备 → Flipper → 安装 / 更新 HONE 固件。</item>
+        <item>点按“安装”。让手机靠近 Flipper。</item>
+        <item>Flipper 会自动重启，HONE 会确认版本。</item>
+    </string-array>
+    <string-array name="howto_stock_steps">
+        <item>在 HONE 中打开 设备 → Flipper → 安装 / 更新 HONE 固件。</item>
+        <item>点按“换回官方固件”。</item>
+        <item>和安装时一样，通过 USB 线或蓝牙连接。</item>
+        <item>点按“安装”。SD 卡上的文件会保留。</item>
+        <item>或者在电脑上使用 qFlipper：Install from file / Update。</item>
+    </string-array>
+
+    <string name="lang_title">语言</string>
+    <string name="lang_system">手机语言</string>
+    <string name="lang_mt_note">机器翻译，欢迎指正。</string>
+</resources>

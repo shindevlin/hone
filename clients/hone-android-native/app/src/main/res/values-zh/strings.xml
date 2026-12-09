@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HONE</string>
+    <string name="read_heard_label">查看 Hone 听到的鸟和你的 Hone 账户</string>
+    <string name="read_heard_desc">允许 Birderlands 等观鸟游戏显示 Hone 听到的鸟（鸟种、时间和区域，绝不包括音频或你的精确位置），并关联你的 Hone 账户名。</string>
+</resources>

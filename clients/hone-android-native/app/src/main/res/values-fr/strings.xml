@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HONE</string>
+    <string name="read_heard_label">voir les oiseaux entendus par Hone et votre compte Hone</string>
+    <string name="read_heard_desc">Permet à un jeu d\'oiseaux comme Birderlands d\'afficher les oiseaux entendus par Hone (espèce, heure et zone, jamais l\'audio ni votre position exacte) et de se lier au nom de votre compte Hone.</string>
+</resources>

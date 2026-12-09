@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HONE-mode screens, nav, settings, sensors, node service. -->
+<resources>
+    <!-- Shared -->
+    <string name="hm_on">开</string>
+    <string name="hm_off">关</string>
+    <string name="hm_on_lc">开</string>
+    <string name="hm_off_lc">关</string>
+    <string name="hm_ok">确定</string>
+    <string name="hm_cancel">取消</string>
+
+    <!-- Bottom navigation tabs -->
+    <string name="hm_tab_listen">聆听</string>
+    <string name="hm_tab_birds">鸟类</string>
+    <string name="hm_tab_node">节点</string>
+    <string name="hm_tab_wallet">钱包</string>
+    <string name="hm_tab_sensors">传感器</string>
+    <string name="hm_tab_earnings">收益</string>
+    <string name="hm_tab_devices">设备</string>
+
+    <!-- Components -->
+    <string name="hm_qr_desc">%1$s 的二维码</string>
+    <string name="hm_stat_desc">%1$s：%2$s</string>
+
+    <!-- Settings: account -->
+    <string name="hm_set_account">账户</string>
+    <string name="hm_set_tied">Hone 账户 @%1$s（与链上账户是同一个账户、同一份数据）</string>
+    <string name="hm_set_not_tied">这个邮箱还没有关联到 @%1$s。关联后，网站和 Birderlands 会看到同一个账户和数据。</string>
+    <string name="hm_set_tie_btn">将此邮箱关联到 @%1$s</string>
+    <string name="hm_set_sign_out">退出登录</string>
+    <string name="hm_set_add_email_to">为 @%1$s 添加邮箱和密码，即可用同一个账户登录 honemesh.net 和 Birderlands。</string>
+    <string name="hm_set_add_email_plain">添加邮箱和密码，即可登录 honemesh.net 和 Birderlands。</string>
+    <string name="hm_set_add_email_btn">添加你的邮箱</string>
+    <!-- Settings: updates -->
+    <string name="hm_set_updates">更新</string>
+    <string name="hm_set_auto_update">自动安装更新</string>
+    <string name="hm_set_update_tap">你会收到通知，点按“安装”即可。</string>
+    <string name="hm_set_update_silent">连接 Wi-Fi 时，HONE 会自动安装新版本，但仅限与此 App 使用相同密钥签名的版本。</string>
+    <string name="hm_set_update_old">此 Android 版本每次更新都需要点按确认。</string>
+    <string name="hm_set_update_allow">允许 HONE 安装应用一次，之后更新就会自动安装。</string>
+    <string name="hm_set_allow_installs">允许 HONE 安装应用</string>
+    <string name="hm_set_last_update">上次更新：%1$s</string>
+    <string name="hm_set_your_devices">你的设备</string>
+    <!-- Settings: account keys -->
+    <string name="hm_set_account_keys">账户密钥</string>
+    <string name="hm_set_keys_active">发送密钥保存在这部手机上，并由你的密码锁定。</string>
+    <string name="hm_set_keys_none">发送密钥、代理密钥，以及你的代理已质押的数额。</string>
+    <!-- Settings: node and chain submission -->
+    <string name="hm_set_node_url">节点 URL</string>
+    <string name="hm_set_owner">所有者账户</string>
+    <string name="hm_set_prefix">传感器 ID 前缀</string>
+    <string name="hm_set_submit">提交到链上</string>
+    <string name="hm_set_submit_note">每个已勾选的传感器每 30 秒提交一次签名读数。位置从不提交。</string>
+    <string name="hm_set_required">节点 URL、所有者和前缀为必填项。</string>
+    <string name="hm_set_saved_restarted">已保存，节点已重启。</string>
+    <string name="hm_set_save_failed">保存失败：%1$s</string>
+    <string name="hm_set_save_restart">保存并重启节点</string>
+    <string name="hm_set_device_keys">待登记的设备密钥：%1$d</string>
+    <string name="hm_ch_accel">加速度计</string>
+    <string name="hm_ch_gyro">陀螺仪</string>
+    <string name="hm_ch_mag">磁力计</string>
+    <string name="hm_ch_baro">气压计</string>
+    <string name="hm_ch_light">光线</string>
+    <string name="hm_ch_proximity">距离</string>
+    <string name="hm_ch_steps">步数</string>
+    <string name="hm_ch_sound">声音（鸟类和噪声报告）</string>
+    <!-- Settings: birds privacy and home area -->
+    <string name="hm_set_birds_privacy">鸟类隐私</string>
+    <string name="hm_set_posting_ok">已导入发布密钥：目击记录和照片由你的账户签名。</string>
+    <string name="hm_set_posting_missing">导入你的发布密钥（传感器 &gt; 查找我的物品 &gt; 密钥），才能发布目击记录和照片。</string>
+    <string name="hm_set_show_name">在公开目击记录上显示我的名字</string>
+    <string name="hm_set_show_name_sub">关闭：公开地图上隐藏你的名字；HONE 仍会验证你的发布密钥。</string>
+    <string name="hm_set_hone_mode">HONE 模式</string>
+    <string name="hm_set_hone_mode_sub">显示钱包、节点、传感器和密钥。关闭：仅 Ornigo（地图、聆听、鸟类、今天）。</string>
+    <string name="hm_set_light">HONE 浅色配色（预览）</string>
+    <string name="hm_set_light_sub">HONE 页面使用纸墨配色。关闭：使用夜间配色。</string>
+    <string name="hm_set_home_area">家附近区域：区域内的目击记录以约 5 公里的精度显示。其他地方最多精确到一个街区（约 170 米）。没有设置家附近区域时，全部以约 5 公里显示。</string>
+    <string name="hm_set_radius">半径 %1$d 米</string>
+    <string name="hm_set_move_home">把家移到这里</string>
+    <string name="hm_set_set_home">设为家</string>
+    <string name="hm_set_not_home">这里不是家</string>
+    <string name="hm_set_no_home">还没有设置家。在家过几晚后会自动设置，也可以在这里设置（需要定位）。</string>
+    <string name="hm_set_home_auto">根据这部手机过夜的地点自动设置。仅保存在本机，绝不分享。</string>
+    <string name="hm_set_home_manual">由你设置。仅保存在本机，绝不分享。</string>
+    <string name="hm_set_home_wifi">家里的 Wi-Fi 以加密代码的形式记在这部手机上。连接该网络时，手机视为在家。</string>
+    <string name="hm_set_forget">忘记</string>
+    <!-- Settings: voiceprint test export -->
+    <string name="hm_set_vp_export">声纹测试导出</string>
+    <string name="hm_set_saved">已保存。</string>
+    <string name="hm_set_could_not_save">无法保存：%1$s</string>
+    <!-- Settings: device history -->
+    <string name="hm_set_device_history">设备历史</string>
+    <string name="hm_set_devices_match">这部手机签名的所有设备都与链上一致。</string>
+    <string name="hm_set_reanchored">%1$s 已重新锚定到链的最新区块。</string>
+    <string name="hm_set_no_node">没有节点响应，请联网后再试。</string>
+    <string name="hm_set_reanchor">重新锚定 %1$s</string>
+    <string name="hm_set_flipper_dev">Flipper %1$s</string>
+    <string name="hm_set_connecting_flipper">正在连接 Flipper…</string>
+    <string name="hm_set_reanchor_flipper">重新锚定 Flipper</string>
+    <string name="hm_set_reanchor_note">仅当这是该设备的唯一副本时才重新锚定。它会在链上最后一次提交之后以新的序号继续；已签名的内容不会被重复使用。</string>
+    <!-- Settings: about -->
+    <string name="hm_set_about">关于</string>
+    <string name="hm_set_model">鸟种模型：%1$s</string>
+    <string name="hm_set_credits">Perch v2 © Google，Apache-2.0。英文名称：Wikidata（CC0）。鸟种照片：Wikimedia Commons，每张照片单独署名。</string>
+    <string name="hm_set_source">源代码：%1$s</string>
+
+    <!-- Sensors screen -->
+    <string name="hm_sen_sub">贡献经过验证的读数来赚取收益。</string>
+    <string name="hm_sen_node">传感器节点</string>
+    <string name="hm_sen_running">运行中</string>
+    <string name="hm_sen_running_stats">运行中 · 链上已接受 %1$d 次提交，拒绝 %2$d 次</string>
+    <plurals name="hm_sen_ready">
+        <item quantity="other">%1$d 个传感器已就绪</item>
+    </plurals>
+    <string name="hm_sen_nearby_title">附近的 HONE 设备</string>
+    <string name="hm_sen_allow_bt">允许使用蓝牙以发现设备</string>
+    <string name="hm_sen_none_heard">正在监听… 尚未发现设备</string>
+    <string name="hm_sen_this_phone">这部手机</string>
+    <string name="hm_sen_not_on_device">此设备不支持</string>
+    <string name="hm_sen_flipper_owner">Flipper %1$s · @%2$s</string>
+    <string name="hm_sen_sig_bad">签名无效，已忽略</string>
+    <string name="hm_sen_owner_ok">已签名 ✓ · 所有者已在链上验证</string>
+    <string name="hm_sen_owner_not">已签名 ✓ · 所有者未在链上登记</string>
+    <string name="hm_sen_checking">已签名 ✓ · 正在查询链…</string>
+    <string name="hm_sen_paused">已暂停</string>
+    <string name="hm_sen_reading">读数 #%1$d</string>
+    <string name="hm_sen_ago">%1$d 秒前</string>
+    <string name="hm_sen_relayed">已转发 %1$d</string>
+    <string name="hm_sen_relayed_queued">已转发 %1$d（%2$d 条排队中）</string>
+
+    <!-- Node dashboard -->
+    <string name="hm_node_seat_sealed">%1$s · 今天已封存 %2$d 个</string>
+    <string name="hm_node_balance">余额</string>
+    <string name="hm_node_epoch">纪元</string>
+    <string name="hm_node_peers">对等节点</string>
+    <string name="hm_node_miner">矿工</string>
+    <string name="hm_node_clock">时钟</string>
+    <string name="hm_node_stop">停止节点</string>
+    <string name="hm_node_start">开始挖矿</string>
+
+    <!-- Earnings screen -->
+    <string name="hm_earn_paid_head">已付款 · 已证明有用</string>
+    <string name="hm_earn_wait_head">等待核验</string>
+    <plurals name="hm_earn_finds_points">
+        <item quantity="other">个发现 · %1$s 分</item>
+    </plurals>
+    <string name="hm_earn_finds">个发现</string>
+    <plurals name="hm_earn_finds_queued">
+        <item quantity="other">个发现 · %1$s 分待结算</item>
+    </plurals>
+    <string name="hm_earn_split">%1$d 个发现已付款，%2$d 个等待核验</string>
+    <string name="hm_earn_explain">HONE 为新的、并经他人设备核验的信息付费。发现最多等待约 %1$d 小时完成核验。重复的发现没有收益。</string>
+    <plurals name="hm_earn_void">
+        <item quantity="other">%1$d 个发现未能及时确认，没有收益。</item>
+    </plurals>
+    <string name="hm_earn_no_account">这部手机没有 HONE 账户，因此没有可显示的收益。</string>
+    <string name="hm_earn_offline">暂时无法连接网络。网络响应后会显示收益。</string>
+    <string name="hm_earn_asking">正在查询网络…</string>
+    <string name="hm_earn_no_finds">还没有发现。你的设备每 15 分钟报告一次。</string>
+    <string name="hm_earn_latest">最新发现</string>
+    <string name="hm_earn_paid">已付款</string>
+    <string name="hm_earn_waiting">等待核验</string>
+    <string name="hm_earn_not_paid">未付款</string>
+    <plurals name="hm_earn_pts">
+        <item quantity="other">%1$d 分</item>
+    </plurals>
+
+    <!-- Roles screen -->
+    <string name="hm_roles_title">帮助运行网络</string>
+    <string name="hm_roles_intro">为某项工作预留 HONE，你的设备就会去完成它。工作可分得一部分奖励。不诚实的工作可能会损失部分预留的 HONE。</string>
+    <string name="hm_roles_clock_what">与其他计时者对时，确保网络时钟准确可信。</string>
+    <string name="hm_roles_clock_needs">一台保持插电且在线的设备，以及预留的 HONE。</string>
+    <string name="hm_roles_decide_what">在向任何人付款前，投票判定一个发现是否真实。</string>
+    <string name="hm_roles_decide_needs">每台参与投票的设备都需要预留 HONE。</string>
+    <string name="hm_roles_sensor_what">让你的聆听设备和传感器按全额费率赚取收益。</string>
+    <string name="hm_roles_sensor_needs">在你的传感器设备上预留 HONE；可以从你的收益中逐渐增加。</string>
+    <string name="hm_roles_needs">需要：%1$s</string>
+    <string name="hm_roles_set_aside">已预留：%1$s</string>
+    <string name="hm_roles_amount_on">%2$s 上 %1$s</string>
+    <string name="hm_roles_device">设备 %1$s</string>
+    <string name="hm_roles_stop">停止这项工作</string>
+    <string name="hm_roles_take">接受这项工作</string>
+    <string name="hm_roles_experts">专家详情：密钥、授权、节点</string>
+
+    <!-- Bird cards screen -->
+    <string name="hm_cards_title">鸟卡</string>
+    <string name="hm_cards_cs_title">领取、赠送和收藏鸟卡</string>
+    <string name="hm_cards_cs_body">当一只鸟被首次发现或被命名，并且有证据（声纹、第二位聆听者或照片）时，就会生成一张鸟卡。把它领取到你的钱包，或送给别人，每张卡都会保留它的故事。“发现者”永远不变。</string>
+    <string name="hm_cards_live_note">在手机上领取和赠送功能将在后续 App 更新中推出。</string>
+    <string name="hm_cards_so_far">你目前的鸟</string>
+    <string name="hm_cards_none">这部手机上还没有捕获。去“聆听”中捕获鸟吧。</string>
+    <plurals name="hm_cards_kinds">
+        <item quantity="other">这部手机已捕获 %1$d 种鸟。首次发现和已命名的鸟可以变成鸟卡。</item>
+    </plurals>
+    <string name="hm_cards_earned">鸟卡只能赢得，从不出售。</string>
+
+    <!-- Home notice dialog -->
+    <string name="hm_home_title">家</string>
+    <string name="hm_home_think">我们认为这里是你的家。它仅保存在本机，绝不分享。</string>
+    <string name="hm_home_where_place">在 %1$s 附近。</string>
+    <plurals name="hm_home_where_nights">
+        <item quantity="other">根据在这里度过的 %1$d 晚判断。</item>
+    </plurals>
+    <plurals name="hm_home_where_both">
+        <item quantity="other">在 %2$s 附近，根据在这里度过的 %1$d 晚判断。</item>
+    </plurals>
+    <string name="hm_home_rough">在家附近时，这部手机分享的内容只显示约 5 平方公里的大致区域，绝不显示具体住址。</string>
+    <string name="hm_home_change">更改</string>
+
+    <!-- Coming soon box -->
+    <string name="hm_kit_coming_soon">即将推出</string>
+    <string name="hm_kit_checking">检查中</string>
+    <string name="hm_kit_off_note">网络尚未开启此功能。开启后，此页面会自动启用。</string>
+    <string name="hm_kit_unknown_note">正在向网络查询此功能是否已开启…</string>
+    <string name="hm_kit_on_note">已开启。</string>
+
+    <!-- Listen screen -->
+    <string name="hm_listen_turn_on">在“设置”中开启声音感知即可开始。</string>
+
+    <!-- Sound sensing card -->
+    <string name="hm_sound_title">声音感知</string>
+    <string name="hm_sound_status">%1$s · %2$d 段声音 · %3$d 段含人声已删除</string>
+    <string name="hm_sound_off">鸟类检测 + 环境噪声 · 关</string>
+    <string name="hm_sound_noise">噪声：%1$s dBFS（未校准）</string>
+    <string name="hm_sound_window">本时段：</string>
+    <string name="hm_sound_window_none">本时段：尚无鸟种</string>
+    <plurals name="hm_sound_reports">
+        <item quantity="other">已保留 %1$d 份时段报告</item>
+    </plurals>
+    <string name="hm_sound_laws">我已了解当地法律，要开启声音感知。</string>
+    <string name="hm_sound_turn_on">开启</string>
+
+    <!-- Coverage card -->
+    <string name="hm_cov_title">覆盖 · 本时段</string>
+    <string name="hm_cov_left">剩余 %1$d 分钟</string>
+    <string name="hm_cov_starts">随传感器节点一起启动。</string>
+    <string name="hm_cov_cell">单元格 %1$s（r%2$s）</string>
+    <string name="hm_cov_cell_unknown">单元格未知（无定位）</string>
+    <string name="hm_cov_age">%1$d 秒前</string>
+    <string name="hm_cov_fp">%1$d 个指纹单元格</string>
+    <string name="hm_cov_na">不适用</string>
+    <string name="hm_cov_aps">Wi-Fi 接入点 %1$d（%2$s）</string>
+    <string name="hm_cov_ble">BLE 人群 %1$d · HONE 设备 %2$d</string>
+    <string name="hm_cov_mobile">移动热点 %1$d</string>
+    <string name="hm_cov_scans">Wi-Fi 扫描 %1$d 次成功 / %2$d 次受限 · 限流 %3$s</string>
+    <string name="hm_cov_adv">广播密钥 %1$s… %2$s · %3$s · 摘要 %4$d（%5$d 条排队中）</string>
+    <string name="hm_cov_adv_on">开（%1$s）</string>
+    <string name="hm_cov_from_hide">来自隐藏密钥</string>
+    <string name="hm_cov_provisional">临时</string>
+    <string name="hm_cov_router">路由器检查：把“%1$s”放进路由器的网络名称中几分钟。</string>
+    <string name="hm_cov_find_my">查找我的物品</string>
+    <string name="hm_cov_add_router">添加我的路由器</string>
+    <string name="hm_cov_allow_bg">始终允许定位</string>
+
+    <!-- Sensor node foreground service notification -->
+    <string name="hm_svc_channel">HONE 节点</string>
+    <string name="hm_svc_channel_desc">让你的传感器节点在后台持续提交。</string>
+    <string name="hm_svc_title">HONE 传感器节点</string>
+    <string name="hm_svc_starting">正在启动传感器节点…</string>
+    <plurals name="hm_svc_readonly">
+        <item quantity="other">%1$d 个传感器 · 只读采集</item>
+    </plurals>
+    <plurals name="hm_svc_stats">
+        <item quantity="other">%1$d 个传感器 · 已接受 %2$d · 已拒绝 %3$d</item>
+    </plurals>
+    <!-- Sound sensing status -->
+    <string name="hm_snd_starting">正在启动…</string>
+    <string name="hm_snd_off">关</string>
+    <string name="hm_snd_listening">正在聆听</string>
+    <string name="hm_snd_waiting">等待中</string>
+    <string name="hm_snd_checking">正在检测鸟类</string>
+    <string name="hm_snd_reference">已暂停：正在播放参考鸣声</string>
+    <string name="hm_snd_permission">需要麦克风权限</string>
+    <string name="hm_snd_vehicle">已暂停：移动过快（在交通工具上）</string>
+    <string name="hm_snd_other_app">已暂停：麦克风正被其他应用使用</string>
+    <string name="hm_snd_busy">麦克风被占用或被阻止</string>
+    <string name="hm_snd_silenced">麦克风已被 Android 静音：打开 HONE 即可恢复</string>
+    <string name="hm_snd_battery">已暂停：电量低（%1$s%%）</string>
+    <string name="hm_snd_quiet">安静：%1$s 分钟后再次检测</string>
+    <string name="hm_snd_model_missing">缺少鸟类模型</string>
+    <string name="hm_snd_error">错误：%1$s</string>
+    <!-- First run: sound sensing notice -->
+    <string name="hm_sound_notice">开启声音感知前，请先了解当地法律。
+
+声音感知（鸟类检测和环境噪声）会使用你的麦克风，并在后台定期聆听。
+
+我们的设计会丢弃人的说话声：人声在你的手机上被识别并删除，不会保存或发送任何音频。离开设备的只有噪声水平和鸟种。
+
+你可以亲自核实。代码是开源的：
+%1$s
+
+有些地方即使不保留人声也会限制录音。你有责任了解你使用 HONE 所在地的法律。</string>
+</resources>

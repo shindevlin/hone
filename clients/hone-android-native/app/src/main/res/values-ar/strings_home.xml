@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HONE-mode screens, nav, settings, sensors, node service. -->
+<resources>
+    <!-- Shared -->
+    <string name="hm_on">مُفعّل</string>
+    <string name="hm_off">متوقف</string>
+    <string name="hm_on_lc">مُفعّل</string>
+    <string name="hm_off_lc">متوقف</string>
+    <string name="hm_ok">حسنًا</string>
+    <string name="hm_cancel">إلغاء</string>
+
+    <!-- Bottom navigation tabs (HoneApp) -->
+    <string name="hm_tab_listen">استمع</string>
+    <string name="hm_tab_birds">الطيور</string>
+    <string name="hm_tab_node">العقدة</string>
+    <string name="hm_tab_wallet">المحفظة</string>
+    <string name="hm_tab_sensors">المستشعرات</string>
+    <string name="hm_tab_earnings">الأرباح</string>
+    <string name="hm_tab_devices">الأجهزة</string>
+
+    <!-- Components: QR code and stat tile (accessibility) -->
+    <string name="hm_qr_desc">رمز QR لـ %1$s</string>
+    <string name="hm_stat_desc">%1$s: %2$s</string>
+
+    <!-- Settings: account -->
+    <string name="hm_set_account">الحساب</string>
+    <string name="hm_set_tied">حساب Hone ‏@%1$s (الحساب والبيانات نفسها كحساب السلسلة)</string>
+    <string name="hm_set_not_tied">هذا البريد الإلكتروني غير مربوط بـ ‎@%1$s بعد. اربطه ليرى الموقع وBirderlands الحساب والبيانات نفسها.</string>
+    <string name="hm_set_tie_btn">ربط هذا البريد بـ ‎@%1$s</string>
+    <string name="hm_set_sign_out">تسجيل الخروج</string>
+    <string name="hm_set_add_email_to">أضف بريدًا إلكترونيًا وكلمة مرور إلى ‎@%1$s، لتسجّل الدخول إلى honemesh.net وBirderlands بالحساب نفسه.</string>
+    <string name="hm_set_add_email_plain">أضف بريدًا إلكترونيًا وكلمة مرور، لتسجّل الدخول إلى honemesh.net وBirderlands.</string>
+    <string name="hm_set_add_email_btn">أضف بريدك الإلكتروني</string>
+    <!-- Settings: updates -->
+    <string name="hm_set_updates">التحديثات</string>
+    <string name="hm_set_auto_update">تثبيت التحديثات تلقائيًا</string>
+    <string name="hm_set_update_tap">سيصلك إشعار وتضغط «تثبيت».</string>
+    <string name="hm_set_update_silent">على شبكة Wi-Fi، يثبّت HONE الإصدارات الجديدة بنفسه، فقط إذا كانت موقّعة بالمفتاح نفسه الذي وُقّع به هذا التطبيق.</string>
+    <string name="hm_set_update_old">يحتاج إصدار Android هذا إلى ضغطة لكل تحديث.</string>
+    <string name="hm_set_update_allow">اسمح لـ HONE بتثبيت التطبيقات مرة واحدة، وبعدها تُثبَّت التحديثات تلقائيًا.</string>
+    <string name="hm_set_allow_installs">السماح بالتثبيت من HONE</string>
+    <string name="hm_set_last_update">آخر تحديث: %1$s</string>
+    <string name="hm_set_your_devices">أجهزتك</string>
+    <!-- Settings: account keys -->
+    <string name="hm_set_account_keys">مفاتيح الحساب</string>
+    <string name="hm_set_keys_active">مفتاح الإرسال على هذا الهاتف، مقفل بكلمة مرورك.</string>
+    <string name="hm_set_keys_none">مفتاح الإرسال ومفتاح الوكيل وما حجزه وكيلك.</string>
+    <!-- Settings: node and chain submission -->
+    <string name="hm_set_node_url">عنوان URL للعقدة</string>
+    <string name="hm_set_owner">حساب المالك</string>
+    <string name="hm_set_prefix">بادئة معرّف المستشعر</string>
+    <string name="hm_set_submit">الإرسال إلى السلسلة</string>
+    <string name="hm_set_submit_note">يرسل كل مستشعر محدد قراءات موقّعة كل 30 ث. لا يُرسل الموقع أبدًا.</string>
+    <string name="hm_set_required">عنوان URL للعقدة والمالك والبادئة مطلوبة.</string>
+    <string name="hm_set_saved_restarted">تم الحفظ. أُعيد تشغيل العقدة.</string>
+    <string name="hm_set_save_failed">فشل الحفظ: %1$s</string>
+    <string name="hm_set_save_restart">حفظ وإعادة تشغيل العقدة</string>
+    <string name="hm_set_device_keys">مفاتيح أجهزة للتسجيل: %1$d</string>
+    <string name="hm_ch_accel">مقياس التسارع</string>
+    <string name="hm_ch_gyro">الجيروسكوب</string>
+    <string name="hm_ch_mag">مقياس المغناطيسية</string>
+    <string name="hm_ch_baro">البارومتر</string>
+    <string name="hm_ch_light">الضوء</string>
+    <string name="hm_ch_proximity">القرب</string>
+    <string name="hm_ch_steps">الخطوات</string>
+    <string name="hm_ch_sound">الصوت (تقارير الطيور والضوضاء)</string>
+    <!-- Settings: birds privacy and home area -->
+    <string name="hm_set_birds_privacy">خصوصية الطيور</string>
+    <string name="hm_set_posting_ok">تم استيراد مفتاح النشر: المشاهدات والصور موقّعة بحسابك.</string>
+    <string name="hm_set_posting_missing">استورد مفتاح النشر (المستشعرات ← العثور على أغراضي ← المفاتيح) لنشر المشاهدات والصور.</string>
+    <string name="hm_set_show_name">إظهار اسمي على المشاهدات العامة</string>
+    <string name="hm_set_show_name_sub">عند الإيقاف: يُخفى اسمك على الخريطة العامة، ويظل HONE يتحقق من مفتاح النشر.</string>
+    <string name="hm_set_hone_mode">وضع HONE</string>
+    <string name="hm_set_hone_mode_sub">يعرض المحفظة والعقدة والمستشعرات والمفاتيح. عند الإيقاف: Ornigo فقط (الخريطة، استمع، الطيور، اليوم).</string>
+    <string name="hm_set_light">ألوان HONE الفاتحة (معاينة)</string>
+    <string name="hm_set_light_sub">ورق وحبر لشاشات HONE. عند الإيقاف: الألوان الليلية.</string>
+    <string name="hm_set_home_area">منطقة المنزل: تظهر المشاهدات داخلها بدقة 5 كم تقريبًا. وفي غيرها، بدقة شارع واحد على الأكثر (نحو 170 م). دون منطقة منزل، يظهر كل شيء بدقة 5 كم تقريبًا.</string>
+    <string name="hm_set_radius">نصف القطر %1$d م</string>
+    <string name="hm_set_move_home">نقل المنزل إلى هنا</string>
+    <string name="hm_set_set_home">تعيين المنزل هنا</string>
+    <string name="hm_set_not_home">ليس المنزل</string>
+    <string name="hm_set_no_home">لا منزل بعد. يُعيَّن تلقائيًا بعد بضع ليالٍ في المنزل، أو عيّنه هنا (يتطلب تحديد الموقع).</string>
+    <string name="hm_set_home_auto">يُعيَّن تلقائيًا من المكان الذي يقضي فيه هذا الهاتف لياليه. يبقى خاصًا ولا يُشارك أبدًا.</string>
+    <string name="hm_set_home_manual">عيّنته أنت. يبقى خاصًا ولا يُشارك أبدًا.</string>
+    <string name="hm_set_home_wifi">تُحفظ شبكة Wi-Fi المنزلية كرمز مشفّر على هذا الهاتف. أثناء الاتصال بها، يُعدّ الهاتف في المنزل.</string>
+    <string name="hm_set_forget">نسيان</string>
+    <!-- Settings: voiceprint test export -->
+    <string name="hm_set_vp_export">تصدير اختبار البصمة الصوتية</string>
+    <string name="hm_set_saved">تم الحفظ.</string>
+    <string name="hm_set_could_not_save">تعذّر الحفظ: %1$s</string>
+    <!-- Settings: device history -->
+    <string name="hm_set_device_history">سجل الأجهزة</string>
+    <string name="hm_set_devices_match">كل جهاز يوقّع عنه هذا الهاتف مطابق للسلسلة.</string>
+    <string name="hm_set_reanchored">أُعيد ربط %1$s برأس السلسلة.</string>
+    <string name="hm_set_no_node">لم تستجب أي عقدة؛ أعد المحاولة عند الاتصال بالإنترنت.</string>
+    <string name="hm_set_reanchor">إعادة ربط %1$s</string>
+    <string name="hm_set_flipper_dev">Flipper %1$s</string>
+    <string name="hm_set_connecting_flipper">جارٍ الاتصال بـ Flipper…</string>
+    <string name="hm_set_reanchor_flipper">إعادة ربط Flipper</string>
+    <string name="hm_set_reanchor_note">أعد الربط فقط إذا كانت هذه النسخة الوحيدة من الجهاز. يتابع بعد آخر تسجيل للسلسلة برقم تسلسلي جديد؛ لا يُعاد استخدام أي شيء موقّع سابقًا.</string>
+    <!-- Settings: about -->
+    <string name="hm_set_about">حول</string>
+    <string name="hm_set_model">نموذج الأنواع: %1$s</string>
+    <string name="hm_set_credits">Perch v2 © Google، Apache-2.0. الأسماء الإنجليزية: Wikidata ‏(CC0). صور الأنواع: Wikimedia Commons، مع نسب كل صورة لصاحبها.</string>
+    <string name="hm_set_source">المصدر: %1$s</string>
+
+    <!-- Sensors screen -->
+    <string name="hm_sen_sub">ساهم بقراءات موثّقة لتكسب.</string>
+    <string name="hm_sen_node">عقدة المستشعرات</string>
+    <string name="hm_sen_running">يعمل</string>
+    <string name="hm_sen_running_stats">يعمل · قبلت السلسلة %1$d تسجيلًا، ورفضت %2$d</string>
+    <plurals name="hm_sen_ready">
+        <item quantity="zero">%1$d مستشعر جاهز</item>
+        <item quantity="one">مستشعر واحد جاهز (%1$d)</item>
+        <item quantity="two">مستشعران جاهزان (%1$d)</item>
+        <item quantity="few">%1$d مستشعرات جاهزة</item>
+        <item quantity="many">%1$d مستشعرًا جاهزًا</item>
+        <item quantity="other">%1$d مستشعر جاهز</item>
+    </plurals>
+    <string name="hm_sen_nearby_title">أجهزة HONE القريبة</string>
+    <string name="hm_sen_allow_bt">اسمح بـ Bluetooth لسماع الأجهزة</string>
+    <string name="hm_sen_none_heard">جارٍ الاستماع… لم يُسمع أي جهاز بعد</string>
+    <string name="hm_sen_this_phone">هذا الهاتف</string>
+    <string name="hm_sen_not_on_device">غير متوفر على هذا الجهاز</string>
+    <string name="hm_sen_flipper_owner">Flipper %1$s · ‎@%2$s</string>
+    <string name="hm_sen_sig_bad">توقيع غير صالح — تم تجاهله</string>
+    <string name="hm_sen_owner_ok">موقّع ✓ · المالك موثّق على السلسلة</string>
+    <string name="hm_sen_owner_not">موقّع ✓ · المالك غير مسجّل على السلسلة</string>
+    <string name="hm_sen_checking">موقّع ✓ · جارٍ فحص السلسلة…</string>
+    <string name="hm_sen_paused">متوقف مؤقتًا</string>
+    <string name="hm_sen_reading">القراءة رقم %1$d</string>
+    <string name="hm_sen_ago">قبل %1$d ث</string>
+    <string name="hm_sen_relayed">مُرحَّل %1$d</string>
+    <string name="hm_sen_relayed_queued">مُرحَّل %1$d (%2$d في الانتظار)</string>
+
+    <!-- Node dashboard -->
+    <string name="hm_node_seat_sealed">%1$s · %2$d مختومة اليوم</string>
+    <string name="hm_node_balance">الرصيد</string>
+    <string name="hm_node_epoch">الحقبة</string>
+    <string name="hm_node_peers">الأقران</string>
+    <string name="hm_node_miner">المُعدِّن</string>
+    <string name="hm_node_clock">الساعة</string>
+    <string name="hm_node_stop">إيقاف العقدة</string>
+    <string name="hm_node_start">بدء التعدين</string>
+
+    <!-- Earnings screen -->
+    <string name="hm_earn_paid_head">مدفوع · ثبتت فائدته</string>
+    <string name="hm_earn_wait_head">بانتظار التحقق</string>
+    <plurals name="hm_earn_finds_points">
+        <item quantity="zero">اكتشافات · %1$s نقطة</item>
+        <item quantity="one">اكتشافات · %1$s نقطة</item>
+        <item quantity="two">اكتشافات · %1$s نقطة</item>
+        <item quantity="few">اكتشافات · %1$s نقاط</item>
+        <item quantity="many">اكتشافات · %1$s نقطة</item>
+        <item quantity="other">اكتشافات · %1$s نقطة</item>
+    </plurals>
+    <string name="hm_earn_finds">اكتشافات</string>
+    <plurals name="hm_earn_finds_queued">
+        <item quantity="zero">اكتشافات · %1$s نقطة في الانتظار</item>
+        <item quantity="one">اكتشافات · %1$s نقطة في الانتظار</item>
+        <item quantity="two">اكتشافات · %1$s نقطة في الانتظار</item>
+        <item quantity="few">اكتشافات · %1$s نقاط في الانتظار</item>
+        <item quantity="many">اكتشافات · %1$s نقطة في الانتظار</item>
+        <item quantity="other">اكتشافات · %1$s نقطة في الانتظار</item>
+    </plurals>
+    <string name="hm_earn_split">%1$d اكتشاف مدفوع، %2$d بانتظار التحقق</string>
+    <string name="hm_earn_explain">يدفع HONE مقابل المعلومات الجديدة التي يتحقق منها جهاز شخص آخر. تنتظر الاكتشافات حتى %1$d س تقريبًا ليُتحقق منها. التكرار لا يكسب شيئًا.</string>
+    <plurals name="hm_earn_void">
+        <item quantity="zero">%1$d اكتشاف لم يُؤكَّد في الوقت المحدد ولا يكسب شيئًا.</item>
+        <item quantity="one">اكتشاف واحد (%1$d) لم يُؤكَّد في الوقت المحدد ولا يكسب شيئًا.</item>
+        <item quantity="two">اكتشافان (%1$d) لم يُؤكَّدا في الوقت المحدد ولا يكسبان شيئًا.</item>
+        <item quantity="few">%1$d اكتشافات لم تُؤكَّد في الوقت المحدد ولا تكسب شيئًا.</item>
+        <item quantity="many">%1$d اكتشافًا لم يُؤكَّد في الوقت المحدد ولا يكسب شيئًا.</item>
+        <item quantity="other">%1$d اكتشاف لم يُؤكَّد في الوقت المحدد ولا يكسب شيئًا.</item>
+    </plurals>
+    <string name="hm_earn_no_account">لا يوجد حساب HONE على هذا الهاتف، لذا لا توجد أرباح لعرضها.</string>
+    <string name="hm_earn_offline">تعذّر الوصول إلى الشبكة الآن. ستظهر الأرباح عندما تستجيب.</string>
+    <string name="hm_earn_asking">جارٍ سؤال الشبكة…</string>
+    <string name="hm_earn_no_finds">لا اكتشافات بعد. ترسل أجهزتك تقاريرها كل 15 دقيقة.</string>
+    <string name="hm_earn_latest">أحدث الاكتشافات</string>
+    <string name="hm_earn_paid">مدفوع</string>
+    <string name="hm_earn_waiting">بانتظار التحقق</string>
+    <string name="hm_earn_not_paid">غير مدفوع</string>
+    <plurals name="hm_earn_pts">
+        <item quantity="zero">%1$d نقطة</item>
+        <item quantity="one">%1$d نقطة</item>
+        <item quantity="two">%1$d نقطة</item>
+        <item quantity="few">%1$d نقاط</item>
+        <item quantity="many">%1$d نقطة</item>
+        <item quantity="other">%1$d نقطة</item>
+    </plurals>
+
+    <!-- Roles screen (help run the network) -->
+    <string name="hm_roles_title">ساعد في تشغيل الشبكة</string>
+    <string name="hm_roles_intro">احجز قدرًا من HONE لمهمة وسيؤديها جهازك. تكسب المهام حصة من المكافآت. العمل غير النزيه قد يكلّفك جزءًا مما حجزته.</string>
+    <string name="hm_roles_clock_what">يحافظ على دقة ساعة الشبكة بالاتفاق على الوقت مع حافظي الوقت الآخرين.</string>
+    <string name="hm_roles_clock_needs">جهاز يبقى موصولًا بالكهرباء ومتصلًا بالإنترنت، وقدر محجوز من HONE.</string>
+    <string name="hm_roles_decide_what">يصوّت على صحة الاكتشاف قبل أن يُدفع لأحد مقابله.</string>
+    <string name="hm_roles_decide_needs">قدر محجوز من HONE لكل جهاز يصوّت.</string>
+    <string name="hm_roles_sensor_what">يتيح لأجهزة الاستماع والمستشعرات لديك الكسب بالمعدل الكامل.</string>
+    <string name="hm_roles_sensor_needs">قدر محجوز من HONE على أجهزة المستشعرات لديك؛ ويمكن أن يزيد من أرباحك.</string>
+    <string name="hm_roles_needs">المتطلبات: %1$s</string>
+    <string name="hm_roles_set_aside">المحجوز: %1$s</string>
+    <string name="hm_roles_amount_on">%1$s على %2$s</string>
+    <string name="hm_roles_device">الجهاز %1$s</string>
+    <string name="hm_roles_stop">إيقاف هذه المهمة</string>
+    <string name="hm_roles_take">تولّي هذه المهمة</string>
+    <string name="hm_roles_experts">تفاصيل للخبراء: المفاتيح والتفويضات والعقدة</string>
+
+    <!-- Bird cards screen -->
+    <string name="hm_cards_title">بطاقات الطيور</string>
+    <string name="hm_cards_cs_title">اطلب البطاقات وأرسلها واحتفظ بها</string>
+    <string name="hm_cards_cs_body">تُصنع البطاقة لطائر وُجد أولًا أو سُمّي، مع دليل (بصمة صوتية، أو مستمع ثانٍ، أو صورة). اطلبها إلى محفظتك، وأرسلها إلى أي شخص، وكل بطاقة تحتفظ بقصتها. «وجده» لا يتغير أبدًا.</string>
+    <string name="hm_cards_live_note">طلب البطاقات وإرسالها من الهاتف قادمان في تحديث قريب للتطبيق.</string>
+    <string name="hm_cards_so_far">طيورك حتى الآن</string>
+    <string name="hm_cards_none">لا طيور ملتقطة على هذا الهاتف بعد. التقط الطيور في «استمع».</string>
+    <plurals name="hm_cards_kinds">
+        <item quantity="zero">%1$d نوع ملتقط على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+        <item quantity="one">نوع واحد ملتقط (%1$d) على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+        <item quantity="two">نوعان ملتقطان (%1$d) على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+        <item quantity="few">%1$d أنواع ملتقطة على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+        <item quantity="many">%1$d نوعًا ملتقطًا على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+        <item quantity="other">%1$d نوع ملتقط على هذا الهاتف. يمكن أن تصبح الاكتشافات الأولى والطيور المسمّاة بطاقات.</item>
+    </plurals>
+    <string name="hm_cards_earned">البطاقات تُكتسب ولا تُباع أبدًا.</string>
+
+    <!-- Home notice dialog -->
+    <string name="hm_home_title">المنزل</string>
+    <string name="hm_home_think">نعتقد أن هذا هو المنزل. يبقى خاصًا ولا يُشارك أبدًا.</string>
+    <string name="hm_home_where_place">بالقرب من %1$s.</string>
+    <plurals name="hm_home_where_nights">
+        <item quantity="zero">بناءً على %1$d ليلة هنا.</item>
+        <item quantity="one">بناءً على ليلة واحدة (%1$d) هنا.</item>
+        <item quantity="two">بناءً على ليلتين (%1$d) هنا.</item>
+        <item quantity="few">بناءً على %1$d ليالٍ هنا.</item>
+        <item quantity="many">بناءً على %1$d ليلةً هنا.</item>
+        <item quantity="other">بناءً على %1$d ليلة هنا.</item>
+    </plurals>
+    <plurals name="hm_home_where_both">
+        <item quantity="zero">بالقرب من %2$s، بناءً على %1$d ليلة هنا.</item>
+        <item quantity="one">بالقرب من %2$s، بناءً على ليلة واحدة (%1$d) هنا.</item>
+        <item quantity="two">بالقرب من %2$s، بناءً على ليلتين (%1$d) هنا.</item>
+        <item quantity="few">بالقرب من %2$s، بناءً على %1$d ليالٍ هنا.</item>
+        <item quantity="many">بالقرب من %2$s، بناءً على %1$d ليلةً هنا.</item>
+        <item quantity="other">بالقرب من %2$s، بناءً على %1$d ليلة هنا.</item>
+    </plurals>
+    <string name="hm_home_rough">بالقرب من المنزل، لا يُظهر ما يشاركه هذا الهاتف إلا منطقة تقريبية مساحتها نحو 5 كم²، ولا يُظهر المنزل أبدًا.</string>
+    <string name="hm_home_change">تغيير</string>
+
+    <!-- Coming soon box (HoneKit) -->
+    <string name="hm_kit_coming_soon">قريبًا</string>
+    <string name="hm_kit_checking">جارٍ الفحص</string>
+    <string name="hm_kit_off_note">لم تفعّل الشبكة هذه الميزة بعد. تعمل هذه الشاشة تلقائيًا عند تفعيلها.</string>
+    <string name="hm_kit_unknown_note">جارٍ سؤال الشبكة عما إذا كانت هذه الميزة مفعّلة…</string>
+    <string name="hm_kit_on_note">مُفعّلة.</string>
+
+    <!-- Listen screen -->
+    <string name="hm_listen_turn_on">شغّل استشعار الصوت في الإعدادات للبدء.</string>
+
+    <!-- Sound sensing card -->
+    <string name="hm_sound_title">استشعار الصوت</string>
+    <string name="hm_sound_status">%1$s · %2$d مقطع · %3$d حُذفت منها أصوات بشرية</string>
+    <string name="hm_sound_off">فحص الطيور + الضوضاء المحيطة · متوقف</string>
+    <string name="hm_sound_noise">الضوضاء: %1$s dBFS (غير معايَرة)</string>
+    <string name="hm_sound_window">هذه الفترة:</string>
+    <string name="hm_sound_window_none">هذه الفترة: لا أنواع بعد</string>
+    <plurals name="hm_sound_reports">
+        <item quantity="zero">%1$d تقرير فترة محفوظ</item>
+        <item quantity="one">تقرير فترة واحد محفوظ (%1$d)</item>
+        <item quantity="two">تقريرا فترة محفوظان (%1$d)</item>
+        <item quantity="few">%1$d تقارير فترات محفوظة</item>
+        <item quantity="many">%1$d تقريرًا محفوظًا</item>
+        <item quantity="other">%1$d تقرير فترة محفوظ</item>
+    </plurals>
+    <string name="hm_sound_laws">اطّلعت على القوانين المحلية وأريد تشغيل استشعار الصوت.</string>
+    <string name="hm_sound_turn_on">تشغيل</string>
+
+    <!-- Coverage card (Sensors) -->
+    <string name="hm_cov_title">التغطية · هذه الفترة</string>
+    <string name="hm_cov_left">بقي %1$d د</string>
+    <string name="hm_cov_starts">تبدأ مع عقدة المستشعرات.</string>
+    <string name="hm_cov_cell">الخلية %1$s (r%2$s)</string>
+    <string name="hm_cov_cell_unknown">الخلية غير معروفة (لا تحديد موقع)</string>
+    <string name="hm_cov_age">عمرها %1$d ث</string>
+    <string name="hm_cov_fp">%1$d خلية fp</string>
+    <string name="hm_cov_na">غير متاح</string>
+    <string name="hm_cov_aps">نقاط وصول Wi-Fi ‏%1$d (%2$s)</string>
+    <string name="hm_cov_ble">حشد BLE ‏%1$d · أجهزة HONE ‏%2$d</string>
+    <string name="hm_cov_mobile">نقاط وصول متنقلة %1$d</string>
+    <string name="hm_cov_scans">عمليات فحص Wi-Fi: ‏%1$d ناجحة / %2$d مقيّدة · التقييد %3$s</string>
+    <string name="hm_cov_adv">مفتاح البث %1$s… %2$s · %3$s · ملخصات %4$d (%5$d في الانتظار)</string>
+    <string name="hm_cov_adv_on">مُفعّل (%1$s)</string>
+    <string name="hm_cov_from_hide">من مفتاح الإخفاء</string>
+    <string name="hm_cov_provisional">مؤقت</string>
+    <string name="hm_cov_router">فحص الراوتر: ضع «%1$s» في اسم شبكة الراوتر لبضع دقائق.</string>
+    <string name="hm_cov_find_my">العثور على أغراضي</string>
+    <string name="hm_cov_add_router">إضافة الراوتر الخاص بي</string>
+    <string name="hm_cov_allow_bg">السماح بالوصول إلى الموقع طوال الوقت</string>
+
+    <!-- Sensor node foreground service notification -->
+    <string name="hm_svc_channel">عقدة HONE</string>
+    <string name="hm_svc_channel_desc">تُبقي عقدة المستشعرات ترسل البيانات في الخلفية.</string>
+    <string name="hm_svc_title">عقدة مستشعرات HONE</string>
+    <string name="hm_svc_starting">جارٍ تشغيل عقدة المستشعرات…</string>
+    <plurals name="hm_svc_readonly">
+        <item quantity="zero">%1$d مستشعر · التقاط للقراءة فقط</item>
+        <item quantity="one">مستشعر واحد (%1$d) · التقاط للقراءة فقط</item>
+        <item quantity="two">مستشعران (%1$d) · التقاط للقراءة فقط</item>
+        <item quantity="few">%1$d مستشعرات · التقاط للقراءة فقط</item>
+        <item quantity="many">%1$d مستشعرًا · التقاط للقراءة فقط</item>
+        <item quantity="other">%1$d مستشعر · التقاط للقراءة فقط</item>
+    </plurals>
+    <plurals name="hm_svc_stats">
+        <item quantity="zero">%1$d مستشعر · %2$d مقبول · %3$d مرفوض</item>
+        <item quantity="one">مستشعر واحد (%1$d) · %2$d مقبول · %3$d مرفوض</item>
+        <item quantity="two">مستشعران (%1$d) · %2$d مقبول · %3$d مرفوض</item>
+        <item quantity="few">%1$d مستشعرات · %2$d مقبول · %3$d مرفوض</item>
+        <item quantity="many">%1$d مستشعرًا · %2$d مقبول · %3$d مرفوض</item>
+        <item quantity="other">%1$d مستشعر · %2$d مقبول · %3$d مرفوض</item>
+    </plurals>
+    <!-- Sound sensing status -->
+    <string name="hm_snd_starting">جارٍ البدء…</string>
+    <string name="hm_snd_off">متوقف</string>
+    <string name="hm_snd_listening">يستمع</string>
+    <string name="hm_snd_waiting">في الانتظار</string>
+    <string name="hm_snd_checking">جارٍ البحث عن الطيور</string>
+    <string name="hm_snd_reference">متوقف مؤقتًا: يُشغَّل نداء مرجعي</string>
+    <string name="hm_snd_permission">يلزم إذن الميكروفون</string>
+    <string name="hm_snd_vehicle">متوقف مؤقتًا: حركة سريعة (مركبة)</string>
+    <string name="hm_snd_other_app">متوقف مؤقتًا: الميكروفون يستخدمه تطبيق آخر</string>
+    <string name="hm_snd_busy">الميكروفون مشغول أو محظور</string>
+    <string name="hm_snd_silenced">أوقف Android الميكروفون: افتح HONE للاستئناف</string>
+    <string name="hm_snd_battery">متوقف مؤقتًا: البطارية منخفضة (%1$s%%)</string>
+    <string name="hm_snd_quiet">هادئ: الفحص التالي بعد %1$s د</string>
+    <string name="hm_snd_model_missing">نموذج الطيور غير موجود</string>
+    <string name="hm_snd_error">خطأ: %1$s</string>
+    <!-- First run: sound sensing notice -->
+    <string name="hm_sound_notice">اطّلع على القوانين المحلية قبل تشغيل استشعار الصوت.
+
+يستخدم استشعار الصوت (فحص الطيور والضوضاء المحيطة) الميكروفون ويستمع بانتظام في الخلفية.
+
+صمّمناه ليتخلص من الكلام البشري: تُكتشف الأصوات البشرية وتُحذف على هاتفك، ولا يُحفظ أي صوت ولا يُرسل. لا يغادر الجهاز إلا مستويات الضوضاء وأنواع الطيور.
+
+يمكنك التحقق من ذلك بنفسك. الشيفرة مفتوحة المصدر:
+%1$s
+
+تقيّد بعض الأماكن التسجيل، حتى عندما لا يُحفظ أي صوت بشري. أنت مسؤول عن التحقق من القانون حيث تستخدم HONE.</string>
+</resources>

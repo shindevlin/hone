@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things (FindThingsScreen + FindMyScreen) -->
+    <string name="sig_findmy_title">Encontrar mis cosas</string>
+    <string name="sig_search_again">Buscar de nuevo</string>
+    <string name="sig_unlocated">sin ubicación</string>
+
+    <!-- Find my things, plain view (FindThingsScreen) -->
+    <string name="sig_things_loading">Revisando los últimos 7 días…</string>
+    <string name="sig_things_empty">Aún no hay cosas. Agrega una etiqueta, un Flipper o un teléfono viejo en Claves y uso compartido.</string>
+    <string name="sig_seen">Visto %1$s</string>
+    <string name="sig_seen_within">Visto %1$s · a unos %2$d m</string>
+    <string name="sig_not_seen">No visto en los últimos 7 días</string>
+    <string name="sig_things_cell_line">celda %1$s · %2$d dBm · vía %3$s</string>
+    <string name="sig_show_on_map">Ver en un mapa</string>
+    <string name="sig_keys_and_sharing">Claves y uso compartido</string>
+    <string name="sig_things_privacy">Otros dispositivos HONE detectan tus cosas sin saber qué son ni de quién son. Solo tú, y las personas con quienes compartes, pueden ver dónde estuvieron.</string>
+    <string name="sig_just_now">justo ahora</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="one">hace %1$d min</item>
+        <item quantity="other">hace %1$d min</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="one">hace %1$d h</item>
+        <item quantity="other">hace %1$d h</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="one">hace %1$d día</item>
+        <item quantity="other">hace %1$d días</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing (FindMyScreen) -->
+    <string name="sig_findmy_intro">Últimos 7 días. Avistamientos: solo este teléfono (indexador más adelante). Cuenta: %1$s</string>
+    <string name="sig_wallet_keys_title">Claves de la billetera en este teléfono</string>
+    <string name="sig_role_has">%1$s sí</string>
+    <string name="sig_role_missing">%1$s no</string>
+    <string name="sig_active_in_wallet">activa: Billetera</string>
+    <string name="sig_help_memo">clave memo: descifra las ubicaciones compartidas con tu cuenta.</string>
+    <string name="sig_help_posting">clave de publicación: firma las subidas de aves desde este teléfono.</string>
+    <string name="sig_key_bad_hex">Se esperaban 64 caracteres hex (0-9, a-f); se recibieron %1$d</string>
+    <string name="sig_key_imported_unregistered">Clave %1$s importada (no registrada en la cadena)</string>
+    <string name="sig_key_imported_matches">Clave %1$s importada (coincide con la cadena)</string>
+    <string name="sig_key_field">Clave privada %1$s (64 hex)</string>
+    <string name="sig_key_import">Importar clave %1$s</string>
+    <string name="sig_my_devices">Mis dispositivos</string>
+    <string name="sig_device_name">Nombre del dispositivo</string>
+    <string name="sig_device_pub">Clave pública del dispositivo (64 hex)</string>
+    <string name="sig_add_device">Agregar dispositivo</string>
+    <string name="sig_share_title">Compartir la ubicación de un dispositivo</string>
+    <string name="sig_share_with">Cuenta con la que compartir</string>
+    <string name="sig_unknown_device">dispositivo desconocido</string>
+    <string name="sig_error">error</string>
+    <string name="sig_share_status">compartir %1$s -> %2$s: %3$s</string>
+    <string name="sig_revoke_status">revocar %1$s -> %2$s: %3$s</string>
+    <string name="sig_sign_share">Compartir ubicación</string>
+    <string name="sig_sign_revoke">Revocar ubicación compartida</string>
+    <string name="sig_sign_what">Memoria de tu cuenta (entrada de uso compartido de Find My)</string>
+    <string name="sig_share_btn">Compartir (este mes + el próximo)</string>
+    <string name="sig_revoke">Revocar</string>
+    <string name="sig_revoke_note">Revocar borra el permiso; las claves mensuales ya recibidas siguen siendo válidas hasta que terminen esos meses.</string>
+    <string name="sig_shared_with_me">Compartido conmigo</string>
+    <string name="sig_shared_with_me_count">compartido conmigo: %1$d</string>
+    <string name="sig_import_memo_first">importa tu clave memo para recibir ubicaciones compartidas</string>
+    <string name="sig_refresh">Actualizar</string>
+    <string name="sig_shared_from">de: %1$s</string>
+    <string name="sig_none">ninguno</string>
+    <string name="sig_months">meses %1$s</string>
+    <string name="sig_sightings">Avistamientos</string>
+    <string name="sig_searching">Buscando…</string>
+    <string name="sig_no_sightings">Aún no hay avistamientos.</string>
+    <string name="sig_accuracy_m"> · ±%1$d m</string>
+    <string name="sig_sighting_line">celda %1$s%2$s · %3$d dBm · intervalo %4$d · vía %5$s</string>
+
+    <!-- Find my things, hardware grant card (FindMyScreen) -->
+    <string name="sig_hw_title">Permiso de hardware</string>
+    <string name="sig_hw_body">Tu clave de ocultación se queda en el equipo de tu billetera. Da permiso a la clave de hardware de este teléfono; las semillas de los dispositivos se importan al hardware seguro del teléfono y nunca salen de él.</string>
+    <string name="sig_hw_key_none">clave de hardware: aún no creada</string>
+    <string name="sig_hw_key">clave de hardware %1$s… en %2$s</string>
+    <string name="sig_hw_no_grant">no hay permiso importado</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="one">permiso de \@%1$s: %2$d dispositivo</item>
+        <item quantity="other">permiso de \@%1$s: %2$d dispositivos</item>
+    </plurals>
+    <string name="sig_hw_test_grant">Permiso de PRUEBA</string>
+    <string name="sig_hw_export_failed">no se pudo exportar: %1$s</string>
+    <string name="sig_hw_import_failed">no se pudo importar: %1$s</string>
+    <string name="sig_hw_selftest_failed">falló la autoprueba: %1$s</string>
+    <string name="sig_hw_forget_failed">no se pudo olvidar: %1$s</string>
+    <string name="sig_hw_exported">clave de hardware exportada: %1$s</string>
+    <string name="sig_hw_export">Exportar clave de hardware</string>
+    <string name="sig_hw_import">Importar permiso</string>
+    <string name="sig_hw_selftest_ok">autoprueba: %1$d/%2$d lids coinciden · avistamiento de prueba descifrado</string>
+    <string name="sig_hw_selftest_bad">autoprueba: %1$d/%2$d lids coinciden · avistamiento de prueba NO descifrado</string>
+    <string name="sig_hw_selftest">Autoprueba</string>
+    <string name="sig_hw_removed">permiso eliminado de este teléfono</string>
+    <string name="sig_hw_remove">Eliminar permiso</string>
+
+    <!-- Find my things, messages from the sightings code (FindMy, HwKeys, RoleKeys) -->
+    <string name="sig_src_this_phone">este teléfono</string>
+    <string name="sig_no_memo_key">%1$s no tiene clave memo en la cadena</string>
+    <string name="sig_not_in_grant">este dispositivo no está en el permiso de hardware de este teléfono</string>
+    <string name="sig_no_node">no hay ningún nodo disponible</string>
+    <string name="sig_not_signed">sin firmar</string>
+    <string name="sig_key_expected_hex">se esperaban 64 caracteres hex</string>
+    <string name="sig_key_chain_mismatch">no coincide con la clave %1$s de la cuenta en la cadena</string>
+    <string name="sig_hw_no_bundle">no hay %1$s en %2$s</string>
+    <string name="sig_hw_wrong_phone">el paquete es para la clave de hardware de otro teléfono</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="one">se importó %1$d semilla de dispositivo en %2$s</item>
+        <item quantity="other">se importaron %1$d semillas de dispositivo en %2$s</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="one">se importó %1$d semilla de dispositivo en %2$s (permiso de PRUEBA)</item>
+        <item quantity="other">se importaron %1$d semillas de dispositivo en %2$s (permiso de PRUEBA)</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">este permiso no tiene vectores de autoprueba</string>
+    <string name="sig_hw_seed_missing">la semilla no está en el hardware</string>
+
+    <!-- Coverage card issues (SightingsEngine, IdAdvertiser) -->
+    <string name="sig_issue_location_denied">ubicación denegada: lecturas guardadas sin ubicación, nada en cola</string>
+    <string name="sig_issue_location_foreground">ubicación solo con la app abierta (permite \'todo el tiempo\')</string>
+    <string name="sig_issue_h3">H3 no disponible</string>
+    <string name="sig_issue_no_grant">sin permiso de hardware: identidad provisional (Encontrar mis cosas &gt; permiso de hardware)</string>
+    <string name="sig_issue_adv_permission">Falta el permiso de anuncio Bluetooth</string>
+    <string name="sig_adv_no_permission">sin permiso BLUETOOTH_ADVERTISE</string>
+    <string name="sig_adv_no_advertiser">no hay anunciante BLE (¿Bluetooth apagado?)</string>
+    <string name="sig_adv_failed">falló el anuncio (%1$d)</string>
+    <string name="sig_adv_error">error de anuncio</string>
+</resources>

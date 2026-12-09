@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orn_brand">Ornigo</string>
+    <string name="orn_disclaimer">人的对话会被自动删除，聆听器只记录删除了多少段人声。音频从不保存或上传，每 15 分钟只发送一份简短的鸟类报告。</string>
+    <string name="orn_singing_now">正在歌唱</string>
+    <string name="orn_regular_here">常客</string>
+    <string name="orn_heard_recently">最近听到</string>
+    <string name="orn_possible">可能出现</string>
+    <string name="orn_fading">渐少</string>
+    <string name="orn_gone">本季已离开</string>
+    <string name="orn_very_likely">非常可能</string>
+    <string name="orn_unlikely_here">此地少见</string>
+    <string name="orn_unlikely_review">此地少见，已保留待你确认</string>
+    <string name="orn_likely">很可能</string>
+    <string name="orn_possibly">也许</string>
+    <string name="orn_this_phone">这部手机</string>
+    <string name="orn_camera_at">%1$s 的摄像头</string>
+    <string name="orn_q_great">听鸟效果很好</string>
+    <string name="orn_q_good">听鸟效果不错</string>
+    <string name="orn_q_basic">听鸟效果一般</string>
+    <string name="orn_q_needs_password">已在你的 Wi-Fi 上找到 · 需要密码</string>
+
+    <!-- First run -->
+    <string name="orn_fr_headline">听见你一直错过的鸟。</string>
+    <string name="orn_fr_sub">你的手机会聆听家附近的鸟，告诉你是谁在歌唱。它从不保留录音。</string>
+    <string name="orn_fr_sample_label">某个清晨的示例</string>
+    <string name="orn_fr_start">开始聆听</string>
+    <string name="orn_fr_privacy_title">聆听之前</string>
+    <string name="orn_fr_privacy_more">接下来，手机会请求麦克风权限，以及定位权限，好让鸟出现在地图上正确的位置。你的精确位置只保存在这部手机上。</string>
+    <string name="orn_fr_understand">我已了解，继续</string>
+    <string name="orn_fr_not_now">以后再说</string>
+    <string name="orn_fr_sources_title">用什么来聆听？</string>
+    <string name="orn_fr_all">全部使用</string>
+    <string name="orn_fr_pick">让我选择</string>
+    <string name="orn_fr_looking">正在 Wi-Fi 上查找摄像头…</string>
+    <string name="orn_fr_no_cameras">这个 Wi-Fi 上没有找到摄像头。你可以以后再添加。</string>
+    <string name="orn_fr_home_chip">家附近 · 5 公里 · 设在这里</string>
+    <string name="orn_fr_home_set">家附近 · 5 公里 ✓</string>
+    <string name="orn_fr_home_note">在家听到的鸟只以 5 公里范围分享，绝不公开你的地址。</string>
+    <string name="orn_fr_continue">继续</string>
+    <string name="orn_fr_first_wait">你的第一只鸟</string>
+    <string name="orn_fr_first_got">你的第一只鸟！</string>
+    <string name="orn_fr_first_listening">正在聆听… 第一只鸟一开口就会出现在这里。</string>
+    <string name="orn_fr_first_off">聆听已关闭。你随时可以在“聆听”中打开。</string>
+    <string name="orn_fr_to_map">查看地图</string>
+    <string name="orn_save_title">保存你的鸟</string>
+    <string name="orn_save_body">添加你的邮箱，这样你的鸟、命名和连续记录在任何手机或电脑上都属于你。</string>
+    <string name="orn_save_button">保存我的鸟</string>
+    <string name="orn_consent_ref">在你切换到 HONE 之前，你的发现所得奖励归邀请你的人（%1$s）。</string>
+    <string name="orn_consent_pool">在你切换到 HONE 之前，你的发现所得奖励归社区奖池。</string>
+
+    <!-- Map -->
+    <string name="orn_map_near">%1$s 附近</string>
+    <string name="orn_map_your_area">你的区域</string>
+    <string name="orn_energy">能量 %1$d</string>
+    <string name="orn_map_rare">此地稀有</string>
+    <string name="orn_map_nearby">附近听到</string>
+    <string name="orn_map_heard_ago">%1$s听到</string>
+    <string name="orn_map_times_today">· 今天 %1$d 次</string>
+    <string name="orn_map_empty_title">地图上还没有鸟</string>
+    <string name="orn_map_empty_body">开始聆听，鸟就会出现在你听到它们的地方。</string>
+    <string name="orn_map_tap">点按图钉，看看是谁。</string>
+    <plurals name="orn_map_kinds">
+        <item quantity="other">今天在你附近听到 %1$d 种鸟</item>
+    </plurals>
+    <string name="orn_go_listen">去聆听</string>
+    <string name="orn_map_only_you">这张地图上只有你。鸟显示在被听到的地方，绝不显示人在哪里。</string>
+
+    <!-- Today -->
+    <string name="orn_today">今天</string>
+    <string name="orn_settings">设置</string>
+    <string name="orn_counting">正在统计…</string>
+    <string name="orn_day_streak">天连续</string>
+    <string name="orn_streak_note_free">真实聆听 10 分钟即可保持连续记录。每周可冻结一次（本周仍可用）。</string>
+    <string name="orn_streak_note_used">真实聆听 10 分钟即可保持连续记录。每周可冻结一次（本周已用）。</string>
+    <string name="orn_kinds_today">今天的鸟种</string>
+    <string name="orn_new_for_you">新鸟种</string>
+    <string name="orn_came_back">回归</string>
+    <string name="orn_daily_goals">每日目标</string>
+    <string name="orn_goal_listen">聆听 10 分钟</string>
+    <string name="orn_goal_kinds">听到 3 种鸟</string>
+    <string name="orn_goal_answer">回答一次“识别对吗？”</string>
+    <string name="orn_of">%1$d / %2$d</string>
+    <string name="orn_energy_title">能量</string>
+    <string name="orn_energy_body">通过实时聆听、新区块和如实回答获得。可用于专注模式、附近有谁和地点挑战。不可购买，不可交易。</string>
+
+    <!-- Listen -->
+    <string name="orn_listening">正在聆听</string>
+    <string name="orn_not_listening">未在聆听</string>
+    <string name="orn_quiet">暂时很安静。鸟一开口就会出现在这里。</string>
+    <string name="orn_turn_on">开启聆听</string>
+
+    <!-- Encounter -->
+    <string name="orn_enc_kicker_listen">仔细听</string>
+    <string name="orn_enc_title_listen">附近有鸟在歌唱</string>
+    <string name="orn_enc_body_listen">保持安静，让手机听清楚。每一声鸣叫都会让圆环再满一点。</string>
+    <string name="orn_enc_calls">%1$d / 3 声鸣叫</string>
+    <string name="orn_enc_kicker_caught">捕获</string>
+    <string name="orn_enc_new">收藏新成员</string>
+    <string name="orn_enc_again">再次听到 · 已 %1$d 次</string>
+    <string name="orn_enc_replay">这听起来像录音。只有活鸟才算数。</string>
+    <string name="orn_enc_live_only">只有活鸟才算数。用手机或音箱播放的录音会被识别出来，不计入。</string>
+    <string name="orn_enc_see_collection">在收藏中查看</string>
+    <string name="orn_enc_keep">继续聆听</string>
+    <string name="orn_enc_start">去聆听</string>
+    <string name="orn_enc_off">请先开启聆听，再回来。</string>
+    <string name="orn_enc_timeout">安静下来了。稍后再试，或走近你听到它的地方。</string>
+    <string name="orn_enc_try_again">重试</string>
+    <string name="orn_enc_body_more">快好了。再来几声清晰的鸣叫就行。</string>
+    <string name="orn_enc_body_regular">这里的常客。几声清晰的鸣叫就能捕获它。</string>
+    <string name="orn_enc_body_unlikely">在这里不常见，需要更多鸣叫才能确定。</string>
+    <string name="orn_enc_caught_unlikely">在这里不常见，已保留待你确认。</string>
+    <plurals name="orn_enc_calls_heard">
+        <item quantity="other">%d 声鸣叫</item>
+    </plurals>
+
+    <!-- Collection / bird page -->
+    <string name="orn_rarity_common">常见</string>
+    <string name="orn_rarity_uncommon">少见</string>
+    <string name="orn_rarity_rare">稀有</string>
+    <string name="orn_rarity_shiny">闪光</string>
+    <string name="orn_rarity_legendary">传说</string>
+    <string name="orn_collection">收藏</string>
+    <plurals name="orn_collection_count">
+        <item quantity="other">已捕获 %1$d 种</item>
+    </plurals>
+    <string name="orn_twelve_weeks">最近 12 周</string>
+    <string name="orn_naming_note">等 Ornigo 能凭声音分辨出每一只%1$s后，就可以为它命名。</string>
+    <string name="orn_collection_empty">还没有听到任何鸟。</string>
+    <plurals name="orn_collection_kinds">
+        <item quantity="other">已听到 %1$d 种</item>
+    </plurals>
+    <string name="orn_collection_caught">已捕获 %1$d</string>
+    <string name="orn_weeks_ago">12 周前</string>
+    <string name="orn_this_week">本周</string>
+    <string name="orn_shiny_why">闪光：经照片、第二位聆听者确认，或是所在区块的首次记录。</string>
+
+    <!-- Spots and Keepers -->
+    <string name="orn_spots">地点</string>
+    <string name="orn_spot_keeper">守护者：%1$s</string>
+    <string name="orn_spot_no_keeper">暂无守护者</string>
+    <string name="orn_spot_you_keep">你是这个地点的守护者</string>
+    <string name="orn_spot_rule">30 天内在这里聆听早晨最多、听到鸟种最多的人成为守护者。仅限公共场所，住宅不能占领。</string>
+    <string name="orn_spot_challenge">挑战（20 能量，7 天）</string>
+    <string name="orn_spot_need_here">前往该地点才能挑战。只有在那里且定位精确时听到的鸣叫才算数。</string>
+    <string name="orn_spot_need_energy">需要 20 能量才能挑战。</string>
+    <string name="orn_spot_challenging">挑战中 · 剩余 %1$d 天</string>
+    <string name="orn_spot_mornings">%1$d 个早晨 · %2$d 种（最近 30 天）</string>
+    <string name="orn_focus">专注模式（10）</string>
+    <string name="orn_focus_on">已开启 · 剩余 %1$d 分钟</string>
+    <string name="orn_nearby">附近有谁（5）</string>
+    <string name="orn_event_dawn">黎明合唱 %1$s · 双倍能量</string>
+    <string name="orn_event_note">在家或公共道路上参与。</string>
+    <string name="orn_event_private">请在家或公共道路上聆听。Ornigo 绝不会引导你进入私人土地。</string>
+    <string name="orn_event_live">进行中</string>
+    <string name="orn_event_next">每天早晨</string>
+    <string name="orn_focus_title">专注模式</string>
+    <string name="orn_focus_body">一小时内延长每次聆听时长</string>
+    <string name="orn_nearby_title">附近有谁</string>
+    <string name="orn_nearby_body">显示本周可能在你周围的 5 种鸟</string>
+    <string name="orn_nearby_offline">暂时无法获取共享评分。未消耗能量。</string>
+    <string name="orn_spots_offline">地点需要定位和网络连接。请到户外再试。</string>
+    <string name="orn_spots_empty">附近还没有地点。在公共道路上聆听，这里就可能成为你的地点。</string>
+    <string name="orn_spot_near">%1$s 附近</string>
+    <string name="orn_spot_a_listener">一位聆听者</string>
+    <string name="orn_spot_kinds_here">这里发现 %1$d 种 · %2$d 位聆听者</string>
+    <string name="orn_spot_kicker">地点 · 公共场所</string>
+    <string name="orn_spot_you">你，最近 30 天</string>
+    <string name="orn_spot_mornings_label">在此的早晨</string>
+    <string name="orn_spot_kinds_label">在此发现的鸟种</string>
+    <string name="orn_spot_privacy">守护者只显示昵称。地图上不会实时显示任何人。</string>
+    <string name="orn_not_enough_energy">能量还不够。</string>
+
+    <!-- HONE mode -->
+    <string name="hone_get_paid">用你的鸟赚取收益 → HONE</string>
+    <string name="hone_handoff_title">用你的鸟赚取收益</string>
+    <string name="hone_handoff_same">保持不变：你的账户、鸟、命名和连续记录。</string>
+    <string name="hone_handoff_new">新增：这部手机上属于你自己的钱包，按你的聆听设备的发现获得报酬。</string>
+    <string name="hone_handoff_rewards">此前的奖励归邀请你的人或社区奖池。</string>
+    <string name="hone_handoff_intro">HONE 是 Ornigo 背后的完整 App。你的鸟帮助绘制自然地图，HONE 会为新的、经核实的发现付费。</string>
+    <string name="hone_handoff_optional">Ornigo 会照常运行。HONE 是可选的，可在 设置 › 高级 › HONE 模式 中切换回来。</string>
+    <string name="hone_handoff_go">在这部手机上切换到 HONE</string>
+    <string name="hone_handoff_back">返回 Ornigo</string>
+    <string name="hone_details_experts">专家详情</string>
+</resources>

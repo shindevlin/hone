@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sign up / sign in -->
+    <string name="ob_welcome_title">Hör, wer bei dir singt</string>
+    <string name="ob_welcome_sub">HONE macht dein Handy oder deine vorhandene Überwachungskamera zum Naturlauscher.</string>
+    <string name="ob_name">Dein Vorname</string>
+    <string name="ob_email">E-Mail</string>
+    <string name="ob_password">Passwort (mindestens 10 Zeichen)</string>
+    <string name="ob_invite_code">Einladungscode (optional)</string>
+    <string name="ob_consent_ref">Belohnungen für deine Funde gehen an die Person, die dich eingeladen hat (%1$s), bis du zu HONE wechselst.</string>
+    <string name="ob_consent_pool">Belohnungen für deine Funde gehen in den Community-Topf, bis du zu HONE wechselst.</string>
+    <string name="ob_create">Konto erstellen</string>
+    <string name="ob_have_account">Ich habe schon ein Konto</string>
+    <string name="ob_sign_in">Anmelden</string>
+    <string name="ob_new_account">Stattdessen ein Konto erstellen</string>
+    <string name="ob_send_code">Code per E-Mail senden</string>
+    <string name="ob_code_label">6-stelliger Code</string>
+    <string name="ob_code_hint">Wir schicken dir einen 6-stelligen Code per E-Mail. Er gilt 10 Minuten. Kein Passwort nötig.</string>
+    <string name="ob_use_password">Stattdessen Passwort verwenden</string>
+    <string name="ob_use_code">Stattdessen Code per E-Mail</string>
+    <string name="ob_skip">Nicht jetzt</string>
+    <string name="ob_import_key">Schon HONE-Nutzer? Vorhandenen Schlüssel importieren</string>
+    <string name="ob_verify_title">Schau in deine E-Mails</string>
+    <string name="ob_verify_body">Wir haben einen 6-stelligen Code an %1$s geschickt.</string>
+    <string name="ob_verify_code">6-stelliger Code</string>
+    <string name="ob_verify_button">Bestätigen</string>
+    <string name="ob_verify_later">Später</string>
+    <string name="ob_verify_resend">Neuen Code senden</string>
+    <string name="ob_verify_reminder">Erinnerung: Bestätige deine E-Mail in den Einstellungen, um dich auf einem anderen Handy anzumelden.</string>
+    <string name="ob_verify_nudge">Bitte bestätige deine E-Mail, damit du dich auf einem anderen Handy anmelden kannst.</string>
+    <string name="ob_verified">E-Mail bestätigt</string>
+
+    <!-- First run -->
+    <string name="fr_welcome">Willkommen, %1$s. Finden wir heraus, wer bei dir singt.</string>
+    <string name="fr_welcome_noname">Willkommen. Finden wir heraus, wer bei dir singt.</string>
+    <string name="fr_scanning">Suche nach Kameras in deinem WLAN…</string>
+    <string name="fr_found_one">Kamera hinzufügen: Wir haben 1 Kamera in deinem WLAN gefunden: %1$s.</string>
+    <string name="fr_found_many">Kamera hinzufügen: Wir haben %1$d Kameras in deinem WLAN gefunden.</string>
+    <string name="fr_found_none">Wir haben keine Kamera in deinem WLAN gefunden.</string>
+    <string name="fr_needs_wifi">Verbinde dieses Handy mit demselben WLAN wie deine Kamera und versuch es noch einmal.</string>
+    <string name="fr_use_this">Diese verwenden</string>
+    <string name="fr_scan_again">Erneut suchen</string>
+    <string name="fr_use_mic">Stattdessen das Mikrofon dieses Handys verwenden</string>
+    <string name="fr_cam_login">Benutzername und Passwort der Kamera</string>
+    <string name="fr_cam_login_hint">Dieselben wie in deiner Kamera-App. Sie bleiben verschlüsselt auf diesem Handy.</string>
+    <string name="fr_cam_user">Benutzername der Kamera</string>
+    <string name="fr_cam_pass">Passwort der Kamera</string>
+    <string name="fr_connect">Verbinden</string>
+    <string name="fr_testing">Wir hören ein paar Sekunden in deine Kamera hinein…</string>
+    <string name="fr_tier_a">Super. Deine Kamera hört alles, vom kleinsten Singvogel bis zur Eule.</string>
+    <string name="fr_tier_b">Gut. Deine Kamera hört die meisten Vögel gut.</string>
+    <string name="fr_tier_c">Einfach. Deine Kamera hört tiefe Töne gut, etwa Eulen, Tauben, Frösche und Ziegenmelker. Ideal zum Lauschen in der Nacht.</string>
+    <string name="fr_no_audio">Diese Kamera sendet keinen Ton. Prüf in deiner Kamera-App, ob das Mikrofon eingeschaltet ist, und versuch es noch einmal.</string>
+    <string name="fr_bad_login">Benutzername oder Passwort hat nicht funktioniert. Versuch es noch einmal.</string>
+    <string name="fr_cant_reach">Wir konnten keine Verbindung zu dieser Kamera herstellen. Achte darauf, dass sie eingeschaltet und im selben WLAN ist.</string>
+    <string name="fr_continue">Weiter</string>
+    <string name="fr_privacy">Wir nutzen nur Ton, nie Video. Gespräche werden sofort gelöscht.</string>
+    <string name="fr_rules_tick">Ich habe die örtlichen Regeln geprüft und möchte starten.</string>
+    <string name="fr_start">Zuhören starten</string>
+    <string name="fr_listening">Wir hören zu… Wir sagen dir Bescheid, sobald wir deinen ersten Vogel hören.</string>
+    <string name="fr_runs_when">Deine Kamerastation hört zu, solange dieses Handy lädt und im WLAN ist.</string>
+    <string name="fr_done">Fertig</string>
+
+    <!-- Stations screen -->
+    <string name="st_title">Zuhören</string>
+    <string name="st_add">Kamera hinzufügen</string>
+    <string name="st_paused">Pausiert: Schließ das Handy ans Ladegerät an und verbinde es mit dem WLAN, um zuzuhören.</string>
+    <string name="st_running">Hört gerade zu</string>
+    <string name="st_unreachable">Kamera nicht erreichbar. Neuer Versuch in Kürze.</string>
+    <string name="st_stats">%1$d Vögel gehört · %2$d Stimmen gelöscht</string>
+    <string name="st_checked">%1$d Geräusche geprüft</string>
+    <string name="st_remove">Entfernen</string>
+    <string name="st_mic">Mikrofon dieses Handys</string>
+
+    <!-- Notifications -->
+    <string name="nt_channel">Vögel</string>
+    <string name="nt_first_bird">Erster Vogel! %1$s, gerufen um %2$s.</string>
+    <string name="nt_digest">Letzte Nacht: %1$d Arten, %2$d Rufe. %3$d neu auf deiner Liste.</string>
+    <string name="nt_milestone">%1$d Arten bei dir!</string>
+    <string name="nt_first_area">Erstmals in deiner Gegend: %1$s.</string>
+    <string name="nt_rarest">Seltenster Vogel diesen Monat bei dir: %1$s.</string>
+    <string name="nt_station_service">Hört deiner Kamera zu</string>
+    <string name="set_digest">Morgens eine Übersicht der Vögel der letzten Nacht</string>
+    <string name="set_advanced">Erweitert</string>
+    <string name="nt_alerts_channel">Hinweise zum Zuhören</string>
+    <string name="nt_mic_paused">Zuhören pausiert – tippen zum Fortsetzen</string>
+    <string name="nt_mic_paused_body">Android hat das Mikrofon von HONE im Hintergrund ausgeschaltet. Tippe, um HONE zu öffnen und weiter nach Vögeln zu lauschen.</string>
+    <string name="nt_battery_title">Akku schwach</string>
+    <string name="nt_battery_low">Akku bei %1$d%%. Das Lauschen nach Vögeln ist pausiert, bis du dein Handy einsteckst.</string>
+    <string name="nt_battery_weak">Akku bei %1$d%%, obwohl er lädt. Versuch ein stärkeres Ladegerät, damit HONE weiter zuhören kann.</string>
+    <string name="set_publish_tiered">Nach lokalem Vorkommen veröffentlichen</string>
+    <string name="set_publish_tiered_sub" formatted="false">An: 60 % für heimische Vögel, 70 %, wenn die lokale Liste unbekannt ist, 85 % für seltene. Aus: 70 % für alle. Zweimal in 15 Minuten gehört wird immer veröffentlicht.</string>
+    <string name="bd_tab_mine">Ich</string>
+    <string name="bd_tab_around">In der Nähe</string>
+    <string name="bd_tab_everyone">Alle</string>
+    <string name="bd_tab_map">Karte</string>
+    <string name="bd_around_intro">Vögel in deiner Gegend, von allen Handys und Kameras, die in der Nähe zuhören.</string>
+    <string name="bd_around_loading">Suche Vögel in der Nähe…</string>
+    <string name="bd_around_offline">Vögel in der Nähe können gerade nicht geladen werden. Prüf deine Internetverbindung oder schalte den Standort ein.</string>
+    <string name="bd_around_empty">Noch nichts hier. Hör weiter zu: Nach ein paar Tagen tauchen Vögel auf.</string>
+    <string name="set_labels_share">Hilf, die Vogelerkennung zu verbessern: Teile deine Ja/Nein-Antworten.</string>
+    <string name="set_labels_share_sub">Aus, bis du es einschaltest. Gesendet werden nur der Vogel, die Wertung und deine Antwort, nie Ton.</string>
+</resources>

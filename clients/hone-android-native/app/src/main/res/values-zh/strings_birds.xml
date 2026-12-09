@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared (birds screens) -->
+    <string name="brd_cancel">取消</string>
+    <string name="brd_loading">正在加载…</string>
+    <string name="brd_status_no_longer_heard">已不再听到</string>
+    <string name="brd_last">最近 %1$s</string>
+    <string name="brd_map_credit">地图：OpenFreeMap · © OpenStreetMap 贡献者</string>
+
+    <!-- Birds screen: Me tab -->
+    <string name="brd_mine_listening">正在聆听。一听到鸟种，就会显示在这里。</string>
+    <string name="brd_mine_off">开启聆听（设置 &gt; 声音感知），开始听鸟。</string>
+    <string name="brd_row_heard">听到 %1$d 次 · 最近 %2$s</string>
+    <string name="brd_row_heard_caught">听到 %1$d 次 · 最近 %2$s · 捕获 %3$d 次</string>
+
+    <!-- Birds screen: species detail -->
+    <string name="brd_detail_heard">听到 %1$d 次 · 首次 %2$s · 最近 %3$s</string>
+    <string name="brd_detail_heard_caught">听到 %1$d 次 · 首次 %2$s · 最近 %3$s · 捕获 %4$d 次</string>
+    <string name="brd_photo_credit">照片：%1$s · %2$s</string>
+    <string name="brd_photo_credit_commons">照片：%1$s · %2$s · Wikimedia Commons</string>
+    <string name="brd_your_photos">你的照片</string>
+    <string name="brd_from_gallery">从相册选择</string>
+    <string name="brd_take_photo">拍照</string>
+    <string name="brd_photo_queued">等待上传</string>
+    <string name="brd_photo_published">已发布</string>
+    <string name="brd_photo_refused">未被接受</string>
+    <string name="brd_history">历史</string>
+    <string name="brd_history_note">确定时再回答。不确定？留空，或播放它的鸣声对比一下。你的回答会训练 HONE 的本地模型，并让错误的识别不上地图。目前 %1$d 次是 · %2$d 次否。</string>
+    <string name="brd_yes_sure">是，确定</string>
+    <string name="brd_no_sure">否，确定</string>
+
+    <!-- Birds screen: photo licence dialog -->
+    <string name="brd_ufl_title">分享你的照片</string>
+    <string name="brd_ufl_body">你确认这张%1$s的照片是你拍的。它将按 HONE 许可证（UFL）在 HONE 上发布。照片离开手机前，会移除位置和相机信息。</string>
+    <string name="brd_ufl_read">阅读 UFL</string>
+    <string name="brd_ufl_tick">我同意按 HONE 许可证（UFL）发布这张照片。</string>
+    <string name="brd_agree">同意</string>
+
+    <!-- Birds screen: Everyone tab and public species page -->
+    <string name="brd_everyone_empty">还没有公开的目击记录。你的记录会在每个 15 分钟时段结束后显示在这里。</string>
+    <plurals name="brd_n_sightings">
+        <item quantity="other">%1$d 条目击记录</item>
+    </plurals>
+    <plurals name="brd_n_places">
+        <item quantity="other">%1$d 个地点</item>
+    </plurals>
+    <plurals name="brd_n_photos">
+        <item quantity="other">%1$d 张照片</item>
+    </plurals>
+    <string name="brd_n_rare">%1$d 种稀有</string>
+    <string name="brd_community_photos">社区照片（UFL）</string>
+    <string name="brd_anonymous">匿名</string>
+    <string name="brd_sightings_count">目击记录：%1$d</string>
+    <string name="brd_hidden_name">名字已隐藏</string>
+    <string name="brd_sighting_row">%1$s · %2$d%% · %3$s · 单元格精度 %4$d</string>
+    <string name="brd_rare_unconfirmed">稀有，未确认</string>
+    <string name="brd_rare_confirmed">稀有，已确认</string>
+
+    <!-- Birds screen: Map tab -->
+    <plurals name="brd_map_areas">
+        <item quantity="other">%1$d 个区域有目击记录</item>
+    </plurals>
+    <string name="brd_map_unavailable">地图数据不可用</string>
+    <string name="brd_scale_local">本地</string>
+    <string name="brd_scale_regional">区域</string>
+    <string name="brd_scale_world">全球</string>
+
+    <!-- Birds screen: where I heard this bird -->
+    <plurals name="brd_heard_in_places">
+        <item quantity="other">在 %1$d 个地点听到</item>
+    </plurals>
+    <string name="brd_place_row">%1$d 次 · 首次 %2$s · 最近 %3$s · %4$s</string>
+    <string name="brd_place_not_recorded">未记录地点</string>
+    <string name="brd_heard_no_fix">%1$d 次听到时没有定位</string>
+    <string name="brd_places_note">来自这部手机自己的记录。地名：GeoNames，离线。仅保存在这部手机上。</string>
+    <!-- Place labels -->
+    <string name="brd_place_home">家</string>
+    <string name="brd_place_from_home">家的%2$s方 %1$s</string>
+    <string name="brd_place_from_here">此处%2$s方 %1$s</string>
+    <string name="brd_place_near">%1$s 附近</string>
+    <string-array name="brd_compass">
+        <item>北</item>
+        <item>东北</item>
+        <item>东</item>
+        <item>东南</item>
+        <item>南</item>
+        <item>西南</item>
+        <item>西</item>
+        <item>西北</item>
+    </string-array>
+
+    <!-- Reference call player -->
+    <string name="brd_call_title">它的鸣声</string>
+    <string name="brd_call_loading">正在加载参考鸣声…</string>
+    <string name="brd_call_play_error">无法播放这段录音</string>
+    <string name="brd_call_play">播放鸣声</string>
+    <string name="brd_call_pause">暂停鸣声</string>
+    <string name="brd_call_next">下一段录音</string>
+    <string name="brd_call_index">第 %1$d / %2$d 段</string>
+    <string name="brd_call_quality">质量 %1$s</string>
+    <string name="brd_call_credit">录音：%1$s，XC%2$s，%3$s · 未经修改</string>
+    <string name="brd_call_license">许可证</string>
+    <string name="brd_call_page">录音页面（xeno-canto）</string>
+    <string name="brd_call_pauses">播放鸣声时，声音感知会暂停。</string>
+    <string name="brd_calls_not_yet">参考鸣声暂不可用</string>
+    <string name="brd_calls_http">无法加载鸣声（HTTP %1$d）</string>
+    <string name="brd_calls_none">此鸟种没有参考录音</string>
+    <string name="brd_calls_offline">无法加载鸣声（是否离线？）</string>
+
+    <!-- In-app bird camera -->
+    <string name="brd_cam_title">在 HONE 中拍照</string>
+    <string name="brd_cam_hint">把手机对准鸟。拍摄时轻轻移动手机。</string>
+    <string name="brd_cam_permission">需要相机权限。</string>
+    <string name="brd_cam_capturing">正在拍摄…</string>
+    <string name="brd_cam_failed">拍摄失败，请重试。</string>
+    <string name="brd_cam_capture">拍摄</string>
+
+    <!-- Ornigo Today -->
+    <string name="brd_your_devices">你的设备</string>
+</resources>

@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Wallet, account keys, agent key, sponsor, sign-in errors.
+  %1$s, %2$d ... are filled in by the app. Escape apostrophes as \' and a leading @ as \@.
+  Amounts and the ticker HONE are filled in by the app; keep them as placeholders.
+-->
+<resources>
+    <!-- Shared wallet words -->
+    <string name="acc_asking_network">Frage das Netzwerk…</string>
+    <string name="acc_checking">Wird geprüft…</string>
+    <string name="acc_review">Prüfen</string>
+    <string name="acc_cancel">Abbrechen</string>
+    <string name="acc_sending_key">Sende-Schlüssel</string>
+    <string name="acc_agent_key">Agent-Schlüssel</string>
+    <string name="acc_err_no_node">kein HONE-Node erreichbar</string>
+    <string name="acc_err_balance">Guthaben konnte nicht gelesen werden</string>
+    <string name="acc_err_amount">Gib einen positiven Betrag ein, bis zu 10 Nachkommastellen</string>
+    <string name="acc_warn_balance">Nicht genug Guthaben (%1$s)</string>
+    <string name="acc_row_action">Aktion</string>
+    <string name="acc_row_to">An</string>
+    <string name="acc_row_who">Wer</string>
+    <string name="acc_row_job">Aufgabe</string>
+    <string name="acc_row_amount">Betrag</string>
+    <string name="acc_row_fee">Gebühr</string>
+    <string name="acc_row_balance_after">Guthaben danach</string>
+    <string name="acc_row_note">Notiz</string>
+    <string name="acc_row_account">Konto</string>
+    <string name="acc_row_destination">Ziel</string>
+    <string name="acc_row_stake_cap">Einsatz-Obergrenze</string>
+    <string name="acc_row_moves_hone">Bewegt HONE</string>
+    <string name="acc_no">Nein</string>
+
+    <!-- Wallet: review / sign / status steps -->
+    <string name="acc_check_before_signing">Vor dem Signieren prüfen</string>
+    <string name="acc_err_no_activity">Keine Activity für die Passwortabfrage</string>
+    <string name="acc_continue_to_password">Weiter zum Passwort</string>
+    <string name="acc_status_rejected">Nicht angenommen</string>
+    <string name="acc_status_pending">Gesendet, wartet auf das Netzwerk</string>
+    <string name="acc_entry_status">Eintrag %1$s… · %2$s</string>
+    <string name="acc_usually_minute">Meist innerhalb einer Minute.</string>
+    <string name="acc_preparing">Wird vorbereitet…</string>
+    <string name="acc_submitting">Wird übermittelt…</string>
+    <string name="acc_err_not_on_chain">\@%1$s ist nicht auf der Chain</string>
+    <string name="acc_err_key_mismatch">Der gespeicherte Schlüssel passt nicht mehr zum aktiven Schlüssel von \@%1$s auf der Chain. Entferne ihn und importiere den aktuellen.</string>
+    <string name="acc_rejected_reason">Abgelehnt: %1$s</string>
+    <string name="acc_unknown_error">unbekannter Fehler</string>
+    <string name="acc_err_bad_name">Kein gültiges Konto und kein gültiger Name</string>
+    <string name="acc_err_no_name">Kein Konto und kein Name „%1$s“ auf der Chain</string>
+    <string name="acc_err_name_dangling">„%1$s“ zeigt auf %2$s, das es nicht gibt</string>
+
+    <!-- Wallet: send -->
+    <string name="acc_send_title">HONE senden</string>
+    <string name="acc_to_label">An (Name oder HONE-Konto)</string>
+    <string name="acc_amount_label">Betrag (HONE)</string>
+    <string name="acc_note_label">Notiz (optional, für alle sichtbar)</string>
+    <string name="acc_send_amount">%1$s senden</string>
+    <string name="acc_to_named">\@%1$s (Name „%2$s“)</string>
+    <string name="acc_warn_self">Du kannst nicht an dich selbst senden</string>
+    <string name="acc_send_note">Kommt in etwa einer Minute an. Die Netzwerkgebühr siehst du, bevor du bestätigst.</string>
+
+    <!-- Wallet: back someone (role stake) -->
+    <string name="acc_back_title">Jemanden unterstützen</string>
+    <string name="acc_chip_back">Unterstützen</string>
+    <string name="acc_chip_take_back">Zurücknehmen</string>
+    <string name="acc_who_label">Wer (HONE-Konto oder konto\@gerät)</string>
+    <string name="acc_for_which_job">Für welche Aufgabe</string>
+    <string name="acc_role_tech">Rolle: %1$s</string>
+    <plurals name="acc_stakes_summary">
+        <item quantity="one">%1$s \@%2$s: %3$s von %4$d Unterstützer · deins %5$s</item>
+        <item quantity="other">%1$s \@%2$s: %3$s von %4$d Unterstützern · deins %5$s</item>
+    </plurals>
+    <string name="acc_err_node">Keine gültige Node-ID</string>
+    <string name="acc_warn_back_more">Du unterstützt %1$s \@%2$s mit %3$s</string>
+    <string name="acc_plan_verb_amount">%1$s %2$s</string>
+    <string name="acc_job_value">%1$s (%2$s)</string>
+    <string name="acc_confirm_unstake">Einsatz zurücknehmen (%1$s)</string>
+    <string name="acc_confirm_stake">Einsetzen (%1$s)</string>
+    <string name="acc_from_node">\@%1$s (von \@%2$s)</string>
+    <string name="acc_backing_note">Mit einer Unterstützung leihst du jemandes Gerät deine HONE, damit es seine Aufgabe erledigen und verdienen kann. Sie bleiben deine; du kannst sie jederzeit zurücknehmen.</string>
+
+    <!-- Wallet screen -->
+    <string name="acc_tab_send">Senden</string>
+    <string name="acc_no_account_yet">Dieses Handy hat noch kein HONE-Konto.</string>
+    <string name="acc_receive">Empfangen</string>
+    <string name="acc_bring_people">Leute einladen</string>
+    <string name="acc_bring_people_sub">Lade jemanden ein, unterstütze einen neuen Zuhörer oder erstelle Gutscheine.</string>
+    <string name="acc_bird_cards">Vogelkarten</string>
+    <string name="acc_bird_cards_sub">Hol dir, verschicke und sammle Karten für Vögel, die du zuerst gefunden hast.</string>
+    <string name="acc_recent">Zuletzt</string>
+    <string name="acc_nothing_yet">Noch nichts.</string>
+    <string name="acc_keys_experts">Schlüssel und Freigaben (für Experten)</string>
+    <string name="acc_you_have">Du hast</string>
+    <string name="acc_free">Frei verfügbar</string>
+    <string name="acc_set_aside">Zurückgelegt</string>
+    <string name="acc_backing_others">Unterstützt andere</string>
+    <string name="acc_earnings_link">Einnahmen: bezahlt und ausstehend</string>
+    <string name="acc_tx_confirmed">bestätigt</string>
+    <string name="acc_tx_pending">ausstehend</string>
+    <string name="acc_tx_failed">fehlgeschlagen</string>
+    <string name="acc_receive_title">HONE empfangen</string>
+    <string name="acc_copied">Kopiert</string>
+    <string name="acc_copy_address">Adresse kopieren</string>
+    <string name="acc_no_account_paren">(kein Konto)</string>
+
+    <!-- Plain words for chain roles and entries (data/HoneChain.kt Plain) -->
+    <string name="acc_role_clock">Zeitnehmer</string>
+    <string name="acc_role_decide">Prüfgremium</string>
+    <string name="acc_role_sensor">Sensor</string>
+    <string name="acc_role_storage">Speicher</string>
+    <string name="acc_role_service">Dienste</string>
+    <string name="acc_role_verifier">Prüfer</string>
+    <string name="acc_role_miner">Miner</string>
+    <string name="acc_role_mempool">Relay</string>
+    <string name="acc_metric_ble_crowd">Wie viel Bluetooth los ist</string>
+    <string name="acc_metric_hone_devices">HONE-Geräte in der Nähe</string>
+    <string name="acc_metric_mobile_ap">Handy-Hotspots in der Nähe</string>
+    <string name="acc_metric_wifi_aps">WLAN-Netze in der Nähe</string>
+    <string name="acc_metric_wifi_max">Stärkstes WLAN-Signal</string>
+    <string name="acc_metric_wifi_p50">Typisches WLAN-Signal</string>
+    <string name="acc_metric_wifi_band">WLAN auf %1$s GHz</string>
+    <string name="acc_metric_subghz">Funksignale (Sub-GHz)</string>
+    <string name="acc_metric_ir">Infrarotsignale</string>
+    <string name="acc_metric_sound">Vogelstimmen</string>
+    <string name="acc_reason_proven">Neu für die Karte und vom Gerät einer anderen Person bestätigt. Zählt als nachweislich nützlich.</string>
+    <string name="acc_reason_pending">Neu für die Karte. Wartet darauf, dass das Gerät einer anderen Person es prüft (bis zu etwa %1$d h).</string>
+    <string name="acc_reason_void">Niemand sonst hat es rechtzeitig bestätigt, daher bringt es nichts ein. Es wird dir nicht angelastet.</string>
+    <string name="acc_entry_sent_to">Gesendet an %1$s</string>
+    <string name="acc_entry_from">Von %1$s</string>
+    <string name="acc_entry_clock">Bezahlt fürs Zeitnehmen</string>
+    <string name="acc_entry_storage">Bezahlt fürs Speichern von Daten</string>
+    <string name="acc_entry_mempool">Bezahlt fürs Weiterleiten</string>
+    <string name="acc_entry_service">Bezahlt für Dienste</string>
+    <string name="acc_entry_miner">Bezahlt fürs Mining</string>
+    <string name="acc_entry_sensor">Bezahlt für Funde</string>
+    <string name="acc_entry_decide">Bezahlt fürs Prüfen von Funden</string>
+
+    <!-- Account keys screen, sending (active) key card -->
+    <string name="acc_keys_title">Kontoschlüssel</string>
+    <string name="acc_no_account_setup">Auf diesem Handy ist noch kein Konto eingerichtet.</string>
+    <string name="acc_add_agent_key">Agent-Schlüssel hinzufügen</string>
+    <string name="acc_agent_wallet">Agent-Wallet</string>
+    <string name="acc_agent_scope">Der Agent kann: auf den eigenen Geräten von %1$s registrieren und einsetzen, bis zu 100 HONE. Der Agent kann nicht: Token senden oder Schlüssel ändern.</string>
+    <string name="acc_err_hex">Erwartet 64 Hex-Zeichen (0-9, a-f); erhalten %1$d</string>
+    <string name="acc_err_pw_short">Nimm ein Passwort mit mindestens %1$d Zeichen</string>
+    <string name="acc_err_pw_mismatch">Die Passwörter stimmen nicht überein</string>
+    <string name="acc_no_activity">Keine Activity</string>
+    <string name="acc_active_key_tech">aktiver Schlüssel · \@%1$s</string>
+    <string name="acc_key_on_phone">Auf diesem Handy · %1$s… · verschlüsselt mit deinem Passwort (Argon2id), geschützt durch den %2$s-Keystore des Handys. Jede Signatur zeigt, was sie signiert, und fragt nach dem Passwort.</string>
+    <string name="acc_key_on_phone_bio">Auf diesem Handy · %1$s… · verschlüsselt mit deinem Passwort (Argon2id), geschützt durch den %2$s-Keystore des Handys · Fingerabdruck ebenfalls nötig. Jede Signatur zeigt, was sie signiert, und fragt nach dem Passwort.</string>
+    <string name="acc_prot_tee">Hardware (TEE)</string>
+    <string name="acc_prot_hardware">Hardware</string>
+    <string name="acc_prot_software">Software</string>
+    <string name="acc_prot_none">keiner</string>
+    <string name="acc_prot_unknown">unbekannt</string>
+    <string name="acc_remove_key">Schlüssel entfernen</string>
+    <string name="acc_legacy_key">Der von einer älteren Version gespeicherte Schlüssel ist nur per Fingerabdruck gesperrt und kann nicht mehr signieren. Importiere ihn erneut mit einem Passwort oder entferne ihn.</string>
+    <string name="acc_remove_old_key">Alten Schlüssel entfernen</string>
+    <string name="acc_needs_active_key">Senden, Unterstützen und der Agent-Schlüssel brauchen den AKTIVEN Schlüssel von \@%1$s (nicht den Posting-Schlüssel für Vögel). Er wird mit der Chain abgeglichen und nur verschlüsselt gespeichert.</string>
+    <string name="acc_priv_label">aktiver privater Schlüssel (64 Hex)</string>
+    <string name="acc_scan">Scannen</string>
+    <string name="acc_new_pw_label">Neues Passwort (%1$d+ Zeichen)</string>
+    <string name="acc_pw_again">Passwort wiederholen</string>
+    <string name="acc_require_fp">Auch Fingerabdruck verlangen</string>
+    <string name="acc_require_fp_sub">Zusätzliche Sperre. Das Passwort ist immer nötig.</string>
+    <string name="acc_no_recover">Niemand kann dieses Passwort wiederherstellen. Wenn du es vergisst, entferne den Schlüssel und importiere ihn erneut.</string>
+    <string name="acc_encrypting">Wird geprüft und verschlüsselt…</string>
+    <string name="acc_import_key">Aktiven Schlüssel importieren</string>
+    <string name="acc_remove_title">Aktiven Schlüssel entfernen?</string>
+    <string name="acc_remove_body">Damit wird der verschlüsselte Schlüssel von diesem Handy gelöscht. Es kann dann nicht mehr senden, niemanden unterstützen und keinen Agent-Schlüssel setzen. Dein Konto und dein Guthaben bleiben unberührt.</string>
+
+    <!-- Confirm-and-sign dialog (every active-key signature) -->
+    <string name="acc_confirm_sign">Bestätigen und signieren</string>
+    <string name="acc_no_hone_moves">Keine (es wird kein HONE bewegt)</string>
+    <string name="acc_signed_note">Mit deinem aktiven Schlüssel signiert. Er wird für diese eine Signatur entsperrt und dann wieder gesperrt.</string>
+    <string name="acc_password">Passwort</string>
+    <string name="acc_too_many">Zu viele falsche Passwörter. Versuch es in %1$d s noch einmal.</string>
+    <string name="acc_sign">Signieren</string>
+
+    <!-- Scan active key QR -->
+    <string name="acc_scan_point">Richte die Kamera auf den QR-Code des Schlüssels</string>
+    <string name="acc_scan_title">Aktiven Schlüssel scannen</string>
+    <string name="acc_scan_not_key">Dieser QR-Code ist kein 64-Hex-Schlüssel</string>
+    <string name="acc_camera_needed">Zum Scannen ist die Kamera-Berechtigung nötig.</string>
+
+    <!-- Active key vault messages and fingerprint prompts -->
+    <string name="acc_err_chain_unread">Der aktive Schlüssel des Kontos konnte nicht von der Chain gelesen werden; nicht importiert</string>
+    <string name="acc_err_not_active_key">Das ist nicht der aktive Schlüssel des Kontos (der öffentliche Schlüssel passt nicht zur Chain); nicht importiert</string>
+    <string name="acc_bio_add_title">Fingerabdruck-Sperre hinzufügen</string>
+    <string name="acc_bio_add_sub">Dein Passwort ist trotzdem bei jeder Nutzung nötig</string>
+    <string name="acc_fp_cancel_import">Fingerabdruck abgebrochen; nicht importiert</string>
+    <string name="acc_err_store">Der Schlüssel konnte nicht gespeichert werden (%1$s)</string>
+    <string name="acc_legacy_sign">Der Sende-Schlüssel auf diesem Handy nutzt noch die alte Sperre nur per Fingerabdruck. Entferne ihn und importiere ihn erneut mit einem Passwort.</string>
+    <string name="acc_no_active_key">Kein aktiver Schlüssel auf diesem Handy</string>
+    <string name="acc_cancelled">Abgebrochen; nichts wurde signiert</string>
+    <string name="acc_protection_missing">Der Schutz des aktiven Schlüssels fehlt; entferne den Schlüssel und importiere ihn erneut</string>
+    <string name="acc_fp_changed">Deine Fingerabdrücke haben sich geändert, dadurch wurde der gespeicherte Schlüssel ungültig. Entferne ihn und importiere ihn erneut.</string>
+    <string name="acc_bio_sign_sub">Erst Fingerabdruck, dann wird dein Passwort geprüft</string>
+    <string name="acc_fp_cancel_sign">Fingerabdruck abgebrochen; nichts wurde signiert</string>
+    <string name="acc_wrong_pw_left">Falsches Passwort (noch %1$d Versuche bis zur Wartezeit)</string>
+    <string name="acc_wrong_pw_wait">Falsches Passwort. Warte %1$d s.</string>
+    <string name="acc_tampered">Der gespeicherte Schlüssel ist beschädigt oder wurde verändert. Entferne ihn und importiere ihn erneut.</string>
+    <string name="acc_sign_failed">Signieren fehlgeschlagen (%1$s)</string>
+
+    <!-- Agent key and agent wallet screens -->
+    <string name="acc_upgrade">Verfügbar nach dem Netzwerk-Upgrade</string>
+    <string name="acc_gate_off">Verfügbar nach dem Netzwerk-Upgrade. Signieren ist ausgeschaltet, bis die Chain Agent-Schlüssel als aktiv meldet.</string>
+    <string name="acc_revoke_agent_key">Agent-Schlüssel widerrufen</string>
+    <string name="acc_revoke_action">Agent-Schlüssel widerrufen (REVOKE_AGENT_KEY)</string>
+    <string name="acc_agent_key_dest">\@%1$s Agent-Schlüssel %2$s…</string>
+    <string name="acc_stake_cap_note">Einsatz-Obergrenze: %1$s (%2$s hunits). Der Agent handelt als \@%3$s selbst, nur für \@%3$s.</string>
+    <string name="acc_current_agent_key">Aktueller Agent-Schlüssel auf der Chain: %1$s…</string>
+    <string name="acc_needs_sending_key">Zum Setzen des Agent-Schlüssels brauchst du zuerst deinen Sende-Schlüssel.</string>
+    <string name="acc_set_agent_key">Agent-Schlüssel setzen</string>
+    <string name="acc_set_action">Agent-Schlüssel setzen (SET_AGENT_KEY)</string>
+    <string name="acc_make_on_phone">Auf diesem Handy erstellen</string>
+    <string name="acc_from_my_agents">Von meinen Agenten</string>
+    <string name="acc_generate_agent_key">Agent-Schlüssel erzeugen</string>
+    <string name="acc_agent_pub_note">Öffentlicher Agent-Schlüssel (die private Hälfte bleibt im Keystore dieses Handys):</string>
+    <string name="acc_discard_make_another">Verwerfen und neu erstellen</string>
+    <string name="acc_agent_pub_label">Öffentlicher Agent-Schlüssel (64 Hex)</string>
+    <string name="acc_agent_pub_support">%1$d/64 · nur öffentlicher Schlüssel, nie ein privater</string>
+    <string name="acc_already_agent_key">Dieser Schlüssel ist schon der Agent-Schlüssel</string>
+    <string name="acc_review_sign">Prüfen und signieren</string>
+    <string name="acc_revoke_upgrade">Widerrufen · %1$s</string>
+    <string name="acc_no_agent_key_for">Für \@%1$s ist kein Agent-Schlüssel gesetzt.</string>
+    <string name="acc_no_agent_key_yet">Noch kein Agent-Schlüssel.</string>
+    <string name="acc_agent_key_line">Agent-Schlüssel %1$s…</string>
+    <string name="acc_agent_key_line_phone">Agent-Schlüssel %1$s… · auf diesem Handy erstellt</string>
+    <string name="acc_staked_of">%1$s von %2$s eingesetzt</string>
+    <string name="acc_room_left">Noch frei: %1$s</string>
+    <string name="acc_seats">Plätze</string>
+    <string name="acc_stakes_unlisted">Das Netzwerk listet die Einsätze des Agenten noch nicht pro Platz auf.</string>
+    <string name="acc_nothing_staked">Der Agent hat nichts eingesetzt.</string>
+    <string name="acc_revoke_needs_key">Zum Widerrufen brauchst du deinen Sende-Schlüssel auf diesem Handy (Kontoschlüssel).</string>
+    <string name="acc_revoke_note">Widerrufen stoppt den Agenten sofort. Was er eingesetzt hat, bleibt, wo es ist, und bleibt deins.</string>
+
+    <!-- Keys, grants and node (for experts) -->
+    <string name="acc_keys_kicker">Einstellungen · für Experten</string>
+    <string name="acc_keys_grants_title">Schlüssel, Freigaben und Node</string>
+    <string name="acc_keys_intro">Zum Verdienen oder Senden brauchst du nichts davon. Jede Zeile sagt in einfachen Worten, was es ist, mit dem technischen Namen darunter.</string>
+    <string name="acc_your_account">Dein Konto</string>
+    <string name="acc_tech_account">account · owner key</string>
+    <string name="acc_none">Keiner</string>
+    <string name="acc_owner_detail">Der Owner-Schlüssel kontrolliert das Konto und bleibt nicht auf diesem Handy. Bewahre seine Sicherung gut auf; niemand bei Honemesh kann ihn wiederherstellen.</string>
+    <string name="acc_tech_active">active key</string>
+    <string name="acc_on_phone">Auf diesem Handy</string>
+    <string name="acc_not_here">Nicht hier</string>
+    <string name="acc_sending_detail">Sendet HONE und unterstützt andere. Mit deinem Passwort verschlüsselt; jede Nutzung zeigt, was sie signiert, und fragt nach dem Passwort.</string>
+    <string name="acc_manage">Verwalten</string>
+    <string name="acc_add_sending_key">Sende-Schlüssel hinzufügen</string>
+    <string name="acc_posting_key">Posting-Schlüssel</string>
+    <string name="acc_tech_posting">posting key</string>
+    <string name="acc_posting_detail">Signiert deine Vogelmeldungen und Fotos. Er kann kein HONE bewegen.</string>
+    <string name="acc_share_key">Teilen-Schlüssel</string>
+    <string name="acc_tech_memo">memo key</string>
+    <string name="acc_share_detail">Öffnet Standorte, die andere mit dir teilen.</string>
+    <string name="acc_hide_key">Versteck-Schlüssel</string>
+    <string name="acc_tech_hide">hide key · hardware grant · Find My</string>
+    <string name="acc_granted_or_not">Freigegeben oder nicht gesetzt</string>
+    <string name="acc_hide_detail">Lässt deine Geräte sagen „das gehört mir“, ohne es jemand anderem zu verraten.</string>
+    <string name="acc_sharing_perms">Freigaben zum Teilen</string>
+    <string name="acc_tech_grants">grants · monthly keys</string>
+    <plurals name="acc_shared_with_you">
+        <item quantity="one">%1$d mit dir geteilt</item>
+        <item quantity="other">%1$d mit dir geteilt</item>
+    </plurals>
+    <string name="acc_sharing_detail">Wer sehen kann, wo deine Sachen waren, und wessen Sachen du sehen kannst. Jederzeit widerrufbar; vergangene Monate bleiben bis zu ihrem Ende lesbar.</string>
+    <string name="acc_keys_and_sharing">Schlüssel und Teilen</string>
+    <string name="acc_device_keys">Geräteschlüssel</string>
+    <string name="acc_tech_device">role keys · seat key · sensor ids</string>
+    <plurals name="acc_n_devices">
+        <item quantity="one">%1$d Gerät</item>
+        <item quantity="other">%1$d Geräte</item>
+    </plurals>
+    <string name="acc_device_detail">Ein Schlüssel pro Gerät. Dieses Handy: %1$s.</string>
+    <string name="acc_helper">Helfer dieses Handys</string>
+    <string name="acc_tech_node">node · bootstrap peers · rounds 30 s</string>
+    <string name="acc_connected">Verbunden</string>
+    <string name="acc_stopped">Gestoppt</string>
+    <plurals name="acc_talking_to">
+        <item quantity="one">Im Austausch mit %1$d Gerät</item>
+        <item quantity="other">Im Austausch mit %1$d Geräten</item>
+    </plurals>
+    <string name="acc_detail_round"> · Runde %1$s</string>
+    <string name="acc_detail_seat"> · Platz %1$s</string>
+    <string name="acc_node_details">Node-Details</string>
+    <string name="acc_name_on_birds">Name bei Vögeln, die du benannt hast</string>
+    <string name="acc_tech_namer">namer identity</string>
+    <string name="acc_hidden">Verborgen</string>
+    <string name="acc_name_detail">Ob dein Kontoname bei Vögeln erscheint, die du benannt hast (Einstellungen › Vögel).</string>
+
+    <!-- Bring people in (sponsor) -->
+    <string name="acc_tab_invite">Einladen</string>
+    <string name="acc_tab_vouchers">Gutscheine</string>
+    <string name="acc_tab_backed">Unterstützt</string>
+    <string name="acc_invite_link">Dein Einladungslink</string>
+    <string name="acc_copy_link">Link kopieren</string>
+    <string name="acc_share">Teilen</string>
+    <string name="acc_share_invite">Einladung teilen</string>
+    <string name="acc_invite_note">Der Link sagt HONE, wer eingeladen hat. Er enthält keinen Schlüssel und bewegt kein HONE.</string>
+    <string name="acc_back_listener_title">Neuen Zuhörer unterstützen</string>
+    <string name="acc_back_listener_body">Leih dem Zuhörer einer anderen Person HONE, damit er ab dem ersten Tag verdient. Es bleibt deins und kommt zurück, während ihr eigenes Erspartes wächst.</string>
+    <string name="acc_free_amount">%1$s frei verfügbar</string>
+    <string name="acc_back_a_listener">Zuhörer unterstützen</string>
+    <string name="acc_vouchers_body">Bezahl im Voraus für neue Zuhörer. Ein Einmal-Gutschein ist für eine Person; ein Mehrfach-Gutschein (für einen Verein oder eine Klasse) hat mehrere Plätze. Jeder hat eine Einlösefrist; nicht eingelöste HONE kommen danach zu dir zurück, und bis dahin kannst du jederzeit stornieren und dir den Betrag erstatten lassen.</string>
+    <string name="acc_vouchers_later">Gutscheine am Handy erstellen kommt mit einem der nächsten App-Updates.</string>
+    <string name="acc_vouchers_tech">SPONSOR_VOUCHER_CREATE / CANCEL · SENSOR_SEAT_CLAIM · bis zu 100 Plätze, 30-Tage-Frist</string>
+    <string name="acc_backed_intro">Zuhörer, die du unterstützt. Deine HONE kommen zurück, während das eigene Ersparte jedes Zuhörers wächst.</string>
+    <string name="acc_no_hone_account">Dieses Handy hat kein HONE-Konto.</string>
+    <string name="acc_back_nobody">Du unterstützt noch niemanden.</string>
+    <string name="acc_backed_device">\@%1$s · Gerät %2$s</string>
+    <string name="acc_paid_back">%1$s von %2$s zurückgezahlt</string>
+    <string name="acc_take_back_hint">%1$s · du kannst es unter Wallet › Jemanden unterstützen zurücknehmen</string>
+    <string name="acc_stake_on">%1$s Einsatz auf %2$s</string>
+
+    <!-- Sign in / reset password (first run) -->
+    <string name="acc_email_becomes">Dieses E-Mail-Konto wird zu \@%1$s: dasselbe Konto und dieselben Daten wie auf diesem Handy.</string>
+    <string name="acc_google_continue">Weiter mit Google</string>
+    <string name="acc_google_failed_short">Anmeldung mit Google fehlgeschlagen.</string>
+    <string name="acc_forgot_pw">Passwort vergessen?</string>
+    <string name="acc_reset_title">Passwort zurücksetzen</string>
+    <string name="acc_reset_body">Wir schicken dir einen 6-stelligen Code per E-Mail. Er gilt 10 Minuten.</string>
+    <string name="acc_reset_new_pw">Neues Passwort (mindestens 10 Zeichen)</string>
+    <string name="acc_send_code">Code senden</string>
+    <string name="acc_set_new_pw">Neues Passwort festlegen</string>
+    <string name="acc_back_to_sign_in">Zurück zur Anmeldung</string>
+    <string name="acc_camera">Kamera</string>
+    <string name="acc_tier_tech">Stufe %1$s · %2$s kHz %3$s · %4$s kbps</string>
+    <string name="acc_tier_tech_noise">Stufe %1$s · %2$s kHz %3$s · %4$s kbps · Hintergrund %5$s dB</string>
+
+    <!-- Account server and Google sign-in errors -->
+    <string name="acc_err_generic">Etwas ist schiefgelaufen (%1$d). Versuch es noch einmal.</string>
+    <string name="acc_err_offline">Keine Verbindung. Prüf dein Internet und versuch es noch einmal.</string>
+    <string name="acc_err_sign_in_first">Bitte melde dich zuerst an.</string>
+    <string name="acc_err_import_posting">Importiere zuerst deinen Posting-Schlüssel (Einstellungen › Kontoschlüssel).</string>
+    <string name="acc_google_not_setup">Die Anmeldung mit Google ist noch nicht eingerichtet.</string>
+    <string name="acc_google_failed">Anmeldung mit Google fehlgeschlagen. Bitte versuch es noch einmal.</string>
+    <string name="acc_google_cancelled">Die Anmeldung mit Google wurde abgebrochen oder war nicht verfügbar. Bitte versuch es noch einmal.</string>
+</resources>

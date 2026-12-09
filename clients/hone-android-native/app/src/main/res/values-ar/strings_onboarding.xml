@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sign up / sign in -->
+    <string name="ob_welcome_title">اسمع من يغرّد عندك</string>
+    <string name="ob_welcome_sub">يحوّل HONE هاتفك، أو كاميرا المراقبة التي لديك، إلى مستمع للطبيعة.</string>
+    <string name="ob_name">اسمك الأول</string>
+    <string name="ob_email">البريد الإلكتروني</string>
+    <string name="ob_password">كلمة المرور (10 أحرف على الأقل)</string>
+    <string name="ob_invite_code">رمز الدعوة (اختياري)</string>
+    <string name="ob_consent_ref">تذهب مكافآت اكتشافاتك إلى الشخص الذي دعاك (%1$s) حتى تنتقل إلى HONE.</string>
+    <string name="ob_consent_pool">تذهب مكافآت اكتشافاتك إلى صندوق المجتمع حتى تنتقل إلى HONE.</string>
+    <string name="ob_create">إنشاء حسابي</string>
+    <string name="ob_have_account">لديّ حساب بالفعل</string>
+    <string name="ob_sign_in">تسجيل الدخول</string>
+    <string name="ob_new_account">إنشاء حساب بدلًا من ذلك</string>
+    <string name="ob_send_code">أرسل لي رمزًا بالبريد</string>
+    <string name="ob_code_label">رمز من 6 أرقام</string>
+    <string name="ob_code_hint">سنرسل إليك رمزًا من 6 أرقام بالبريد الإلكتروني. يعمل لمدة 10 دقائق. لا حاجة إلى كلمة مرور.</string>
+    <string name="ob_use_password">استخدام كلمة مرور بدلًا من ذلك</string>
+    <string name="ob_use_code">أرسل لي رمزًا بالبريد بدلًا من ذلك</string>
+    <string name="ob_skip">ليس الآن</string>
+    <string name="ob_import_key">تستخدم HONE من قبل؟ استورد مفتاحًا موجودًا</string>
+    <string name="ob_verify_title">تحقق من بريدك الإلكتروني</string>
+    <string name="ob_verify_body">أرسلنا رمزًا من 6 أرقام إلى %1$s.</string>
+    <string name="ob_verify_code">رمز من 6 أرقام</string>
+    <string name="ob_verify_button">تحقق</string>
+    <string name="ob_verify_later">لاحقًا</string>
+    <string name="ob_verify_resend">إرسال رمز جديد</string>
+    <string name="ob_verify_reminder">تذكير: أكّد بريدك الإلكتروني في الإعدادات لتسجيل الدخول على هاتف آخر.</string>
+    <string name="ob_verify_nudge">يُرجى تأكيد بريدك الإلكتروني لتتمكن من تسجيل الدخول على هاتف آخر.</string>
+    <string name="ob_verified">تم تأكيد البريد الإلكتروني</string>
+
+    <!-- First run -->
+    <string name="fr_welcome">أهلًا %1$s. لنكتشف من يغرّد عندك.</string>
+    <string name="fr_welcome_noname">أهلًا بك. لنكتشف من يغرّد عندك.</string>
+    <string name="fr_scanning">جارٍ البحث عن كاميرات على شبكة Wi-Fi…</string>
+    <string name="fr_found_one">أضف كاميرا: وجدنا كاميرا واحدة على شبكة Wi-Fi: %1$s.</string>
+    <string name="fr_found_many">أضف كاميرا: وجدنا %1$d كاميرات على شبكة Wi-Fi.</string>
+    <string name="fr_found_none">لم نجد أي كاميرا على شبكة Wi-Fi.</string>
+    <string name="fr_needs_wifi">صِل هذا الهاتف بشبكة Wi-Fi نفسها التي تتصل بها الكاميرا، ثم أعد المحاولة.</string>
+    <string name="fr_use_this">استخدام هذه</string>
+    <string name="fr_scan_again">البحث مجددًا</string>
+    <string name="fr_use_mic">استخدام ميكروفون هذا الهاتف بدلًا من ذلك</string>
+    <string name="fr_cam_login">اسم مستخدم الكاميرا وكلمة مرورها</string>
+    <string name="fr_cam_login_hint">نفس ما تستخدمه في تطبيق الكاميرا. يبقيان على هذا الهاتف، مقفلين.</string>
+    <string name="fr_cam_user">اسم مستخدم الكاميرا</string>
+    <string name="fr_cam_pass">كلمة مرور الكاميرا</string>
+    <string name="fr_connect">اتصال</string>
+    <string name="fr_testing">جارٍ الاستماع إلى الكاميرا لبضع ثوانٍ…</string>
+    <string name="fr_tier_a">ممتاز. تسمع كاميرتك كل شيء، من الطيور المغرّدة الصغيرة إلى البوم.</string>
+    <string name="fr_tier_b">جيد. تسمع كاميرتك معظم الطيور بوضوح.</string>
+    <string name="fr_tier_c">أساسي. تسمع كاميرتك الأصوات المنخفضة جيدًا، مثل البوم واليمام والضفادع والسبد. مثالية للاستماع ليلًا.</string>
+    <string name="fr_no_audio">هذه الكاميرا لا ترسل الصوت. تأكد من تشغيل الميكروفون في تطبيق الكاميرا، ثم أعد المحاولة.</string>
+    <string name="fr_bad_login">اسم المستخدم أو كلمة المرور غير صحيحة. أعد المحاولة.</string>
+    <string name="fr_cant_reach">تعذّر الاتصال بهذه الكاميرا. تأكد من أنها تعمل ومتصلة بشبكة Wi-Fi نفسها.</string>
+    <string name="fr_continue">متابعة</string>
+    <string name="fr_privacy">نستخدم الصوت فقط، ولا نستخدم الفيديو أبدًا. يُحذف أي كلام بشري فورًا.</string>
+    <string name="fr_rules_tick">اطّلعت على القواعد المحلية وأريد البدء.</string>
+    <string name="fr_start">ابدأ الاستماع</string>
+    <string name="fr_listening">جارٍ الاستماع… سنخبرك عندما نسمع أول طائر.</string>
+    <string name="fr_runs_when">تستمع محطة الكاميرا أثناء شحن هذا الهاتف واتصاله بشبكة Wi-Fi.</string>
+    <string name="fr_done">تم</string>
+
+    <!-- Stations screen -->
+    <string name="st_title">الاستماع</string>
+    <string name="st_add">إضافة كاميرا</string>
+    <string name="st_paused">متوقف مؤقتًا: صِل الهاتف بالشاحن وبشبكة Wi-Fi للاستماع.</string>
+    <string name="st_running">يستمع الآن</string>
+    <string name="st_unreachable">تعذّر الوصول إلى الكاميرا. ستُعاد المحاولة قريبًا.</string>
+    <string name="st_stats">%1$d طائر مسموع · %2$d صوت بشري محذوف</string>
+    <string name="st_checked">%1$d صوت تم فحصه</string>
+    <string name="st_remove">إزالة</string>
+    <string name="st_mic">ميكروفون هذا الهاتف</string>
+
+    <!-- Notifications -->
+    <string name="nt_channel">الطيور</string>
+    <string name="nt_first_bird">أول طائر! كان %1$s ينادي عند %2$s.</string>
+    <string name="nt_digest">الليلة الماضية: %1$d نوعًا، %2$d نداءً. %3$d جديدة في قائمتك.</string>
+    <string name="nt_milestone">%1$d نوعًا عندك!</string>
+    <string name="nt_first_area">الأول في منطقتك: %1$s.</string>
+    <string name="nt_rarest">الأندر هذا الشهر عندك: %1$s.</string>
+    <string name="nt_station_service">جارٍ الاستماع إلى كاميرتك</string>
+    <string name="set_digest">ملخص صباحي لطيور الليلة الماضية</string>
+    <string name="set_advanced">متقدم</string>
+    <string name="nt_alerts_channel">تنبيهات الاستماع</string>
+    <string name="nt_mic_paused">الاستماع متوقف مؤقتًا — اضغط للاستئناف</string>
+    <string name="nt_mic_paused_body">أوقف Android ميكروفون HONE في الخلفية. اضغط لفتح HONE ومواصلة الاستماع إلى الطيور.</string>
+    <string name="nt_battery_title">البطارية منخفضة</string>
+    <string name="nt_battery_low">البطارية عند %1$d%%. الاستماع إلى الطيور متوقف مؤقتًا حتى توصل هاتفك بالشاحن.</string>
+    <string name="nt_battery_weak">البطارية عند %1$d%% رغم أنها تُشحن. جرّب شاحنًا أقوى ليواصل HONE الاستماع.</string>
+    <string name="set_publish_tiered">النشر حسب النطاق المحلي</string>
+    <string name="set_publish_tiered_sub" formatted="false">تشغيل: 60% للطيور المحلية، و70% عندما تكون القائمة المحلية غير معروفة، و85% للنادرة. إيقاف: 70% للجميع. السماع مرتين خلال 15 دقيقة يُنشر دائمًا.</string>
+    <string name="bd_tab_mine">أنا</string>
+    <string name="bd_tab_around">حولي</string>
+    <string name="bd_tab_everyone">الجميع</string>
+    <string name="bd_tab_map">الخريطة</string>
+    <string name="bd_around_intro">الطيور في منطقتك، من كل هاتف وكاميرا تستمع بالقرب منك.</string>
+    <string name="bd_around_loading">جارٍ البحث عن الطيور من حولك…</string>
+    <string name="bd_around_offline">تعذّر تحميل الطيور من حولك الآن. تحقق من اتصالك بالإنترنت، أو شغّل الموقع.</string>
+    <string name="bd_around_empty">لا شيء هنا بعد. واصل الاستماع: تظهر الطيور بعد بضعة أيام.</string>
+    <string name="set_labels_share">ساعد في تحسين التعرّف على الطيور: شارك إجاباتك بنعم/لا.</string>
+    <string name="set_labels_share_sub">متوقف ما لم تشغّله. لا يُرسل إلا الطائر والنتيجة وإجابتك، ولا يُرسل الصوت أبدًا.</string>
+</resources>

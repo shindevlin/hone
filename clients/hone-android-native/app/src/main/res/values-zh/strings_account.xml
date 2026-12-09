@@ -1,0 +1,334 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Wallet, account keys, agent key, sponsor, sign-in errors.
+  %1$s, %2$d ... are filled in by the app. Escape apostrophes as \' and a leading @ as \@.
+-->
+<resources>
+    <!-- Shared wallet words -->
+    <string name="acc_asking_network">正在询问网络…</string>
+    <string name="acc_checking">正在检查…</string>
+    <string name="acc_review">核对</string>
+    <string name="acc_cancel">取消</string>
+    <string name="acc_sending_key">发送密钥</string>
+    <string name="acc_agent_key">代理密钥</string>
+    <string name="acc_err_no_node">无法连接任何 HONE 节点</string>
+    <string name="acc_err_balance">无法读取余额</string>
+    <string name="acc_err_amount">请输入正数，最多 10 位小数</string>
+    <string name="acc_warn_balance">余额不足（%1$s）</string>
+    <string name="acc_row_action">操作</string>
+    <string name="acc_row_to">收款方</string>
+    <string name="acc_row_who">对象</string>
+    <string name="acc_row_job">任务</string>
+    <string name="acc_row_amount">金额</string>
+    <string name="acc_row_fee">手续费</string>
+    <string name="acc_row_balance_after">操作后余额</string>
+    <string name="acc_row_note">备注</string>
+    <string name="acc_row_account">账户</string>
+    <string name="acc_row_destination">目标</string>
+    <string name="acc_row_stake_cap">质押上限</string>
+    <string name="acc_row_moves_hone">转移 HONE</string>
+    <string name="acc_no">否</string>
+
+    <!-- Wallet: review / sign / status steps -->
+    <string name="acc_check_before_signing">签名前请核对</string>
+    <string name="acc_err_no_activity">无法弹出密码输入框</string>
+    <string name="acc_continue_to_password">继续输入密码</string>
+    <string name="acc_status_rejected">未被接受</string>
+    <string name="acc_status_pending">已发送，等待网络确认</string>
+    <string name="acc_entry_status">条目 %1$s… · %2$s</string>
+    <string name="acc_usually_minute">通常在一分钟内完成。</string>
+    <string name="acc_preparing">正在准备…</string>
+    <string name="acc_submitting">正在提交…</string>
+    <string name="acc_err_not_on_chain">\@%1$s 不在链上</string>
+    <string name="acc_err_key_mismatch">已保存的密钥与 \@%1$s 在链上的活跃密钥不再匹配。请移除它并导入当前密钥。</string>
+    <string name="acc_rejected_reason">已拒绝：%1$s</string>
+    <string name="acc_unknown_error">未知错误</string>
+    <string name="acc_err_bad_name">不是有效的账户或名称</string>
+    <string name="acc_err_no_name">链上没有账户或名称“%1$s”</string>
+    <string name="acc_err_name_dangling">“%1$s”指向不存在的 %2$s</string>
+
+    <!-- Wallet: send -->
+    <string name="acc_send_title">发送 HONE</string>
+    <string name="acc_to_label">收款方（名称或 HONE 账户）</string>
+    <string name="acc_amount_label">金额（HONE）</string>
+    <string name="acc_note_label">备注（可选，所有人可见）</string>
+    <string name="acc_send_amount">发送 %1$s</string>
+    <string name="acc_to_named">\@%1$s（名称“%2$s”）</string>
+    <string name="acc_warn_self">不能发送给自己</string>
+    <string name="acc_send_note">约一分钟后到账。确认前会显示网络手续费。</string>
+
+    <!-- Wallet: back someone (role stake) -->
+    <string name="acc_back_title">支持他人</string>
+    <string name="acc_chip_back">支持</string>
+    <string name="acc_chip_take_back">收回</string>
+    <string name="acc_who_label">对象（HONE 账户，或 账户\@设备）</string>
+    <string name="acc_for_which_job">用于哪项任务</string>
+    <string name="acc_role_tech">角色：%1$s</string>
+    <plurals name="acc_stakes_summary">
+        <item quantity="other">%1$s \@%2$s：%3$s，来自 %4$d 位支持者 · 你的 %5$s</item>
+    </plurals>
+    <string name="acc_err_node">不是有效的节点 id</string>
+    <string name="acc_warn_back_more">你已用 %3$s 支持 %1$s \@%2$s</string>
+    <string name="acc_plan_verb_amount">%1$s %2$s</string>
+    <string name="acc_job_value">%1$s（%2$s）</string>
+    <string name="acc_confirm_unstake">收回质押（%1$s）</string>
+    <string name="acc_confirm_stake">质押（%1$s）</string>
+    <string name="acc_from_node">\@%1$s（来自 \@%2$s）</string>
+    <string name="acc_backing_note">支持就是把你的 HONE 借给他人的设备，让它能完成任务并获得收益。HONE 仍归你所有，随时可以收回。</string>
+
+    <!-- Wallet screen -->
+    <string name="acc_tab_send">发送</string>
+    <string name="acc_no_account_yet">这部手机还没有 HONE 账户。</string>
+    <string name="acc_receive">接收</string>
+    <string name="acc_bring_people">邀请他人加入</string>
+    <string name="acc_bring_people_sub">邀请他人、支持新的聆听器，或制作兑换券。</string>
+    <string name="acc_bird_cards">鸟卡</string>
+    <string name="acc_bird_cards_sub">领取、发送并收藏你最先发现的鸟的卡片。</string>
+    <string name="acc_recent">最近</string>
+    <string name="acc_nothing_yet">暂无记录。</string>
+    <string name="acc_keys_experts">密钥和授权（供专业用户）</string>
+    <string name="acc_you_have">你拥有</string>
+    <string name="acc_free">可用</string>
+    <string name="acc_set_aside">已预留</string>
+    <string name="acc_backing_others">支持他人</string>
+    <string name="acc_earnings_link">收益：已支付和待支付</string>
+    <string name="acc_tx_confirmed">已确认</string>
+    <string name="acc_tx_pending">待确认</string>
+    <string name="acc_tx_failed">失败</string>
+    <string name="acc_receive_title">接收 HONE</string>
+    <string name="acc_copied">已复制</string>
+    <string name="acc_copy_address">复制地址</string>
+    <string name="acc_no_account_paren">（无账户）</string>
+
+    <!-- Plain words for chain roles and entries (data/HoneChain.kt Plain) -->
+    <string name="acc_role_clock">计时员</string>
+    <string name="acc_role_decide">核查小组</string>
+    <string name="acc_role_sensor">传感器</string>
+    <string name="acc_role_storage">存储</string>
+    <string name="acc_role_service">服务</string>
+    <string name="acc_role_verifier">验证者</string>
+    <string name="acc_role_miner">矿工</string>
+    <string name="acc_role_mempool">中继</string>
+    <string name="acc_metric_ble_crowd">蓝牙繁忙程度</string>
+    <string name="acc_metric_hone_devices">附近的 HONE 设备</string>
+    <string name="acc_metric_mobile_ap">附近的手机热点</string>
+    <string name="acc_metric_wifi_aps">附近的 Wi-Fi 网络</string>
+    <string name="acc_metric_wifi_max">最强 Wi-Fi 信号</string>
+    <string name="acc_metric_wifi_p50">典型 Wi-Fi 信号</string>
+    <string name="acc_metric_wifi_band">%1$s GHz Wi-Fi</string>
+    <string name="acc_metric_subghz">无线电信号（sub-GHz）</string>
+    <string name="acc_metric_ir">红外信号</string>
+    <string name="acc_metric_sound">鸟鸣</string>
+    <string name="acc_reason_proven">对地图是新的，并已被他人的设备印证，计为确实有用。</string>
+    <string name="acc_reason_pending">对地图是新的。正在等待他人的设备核实（最多约 %1$d 小时）。</string>
+    <string name="acc_reason_void">没有人及时确认，因此没有收益。这不会对你产生任何不利影响。</string>
+    <string name="acc_entry_sent_to">发送给 %1$s</string>
+    <string name="acc_entry_from">来自 %1$s</string>
+    <string name="acc_entry_clock">计时报酬</string>
+    <string name="acc_entry_storage">存储数据报酬</string>
+    <string name="acc_entry_mempool">中继报酬</string>
+    <string name="acc_entry_service">服务报酬</string>
+    <string name="acc_entry_miner">挖矿报酬</string>
+    <string name="acc_entry_sensor">发现报酬</string>
+    <string name="acc_entry_decide">核查发现报酬</string>
+
+    <!-- Account keys screen, sending (active) key card -->
+    <string name="acc_keys_title">账户密钥</string>
+    <string name="acc_no_account_setup">这部手机还没有设置账户。</string>
+    <string name="acc_add_agent_key">添加代理密钥</string>
+    <string name="acc_agent_wallet">代理钱包</string>
+    <string name="acc_agent_scope">代理可以：在 %1$s 自己的设备上注册和质押，最多 100 HONE。代理不能：发送代币或更改密钥。</string>
+    <string name="acc_err_hex">应为 64 个十六进制字符（0-9、a-f），实际为 %1$d 个</string>
+    <string name="acc_err_pw_short">密码至少需要 %1$d 个字符</string>
+    <string name="acc_err_pw_mismatch">两次输入的密码不一致</string>
+    <string name="acc_no_activity">无法打开界面</string>
+    <string name="acc_active_key_tech">active key · \@%1$s</string>
+    <string name="acc_key_on_phone">在这部手机上 · %1$s… · 用你的密码加密（Argon2id），并由手机的 %2$s 密钥库封装。每次签名都会显示签名内容并要求输入密码。</string>
+    <string name="acc_key_on_phone_bio">在这部手机上 · %1$s… · 用你的密码加密（Argon2id），并由手机的 %2$s 密钥库封装 · 还需要指纹。每次签名都会显示签名内容并要求输入密码。</string>
+    <string name="acc_prot_tee">硬件（TEE）</string>
+    <string name="acc_prot_hardware">硬件</string>
+    <string name="acc_prot_software">软件</string>
+    <string name="acc_prot_none">无</string>
+    <string name="acc_prot_unknown">未知</string>
+    <string name="acc_remove_key">移除密钥</string>
+    <string name="acc_legacy_key">旧版本保存的密钥只用指纹锁定，已无法签名。请用密码重新导入，或将其移除。</string>
+    <string name="acc_remove_old_key">移除旧密钥</string>
+    <string name="acc_needs_active_key">发送、支持和代理密钥需要 \@%1$s 的活跃密钥（不是用于鸟类记录的发布密钥）。它会与链上核对，并只以密文形式保存。</string>
+    <string name="acc_priv_label">活跃私钥（64 位十六进制）</string>
+    <string name="acc_scan">扫描</string>
+    <string name="acc_new_pw_label">新密码（至少 %1$d 个字符）</string>
+    <string name="acc_pw_again">再次输入密码</string>
+    <string name="acc_require_fp">同时要求指纹</string>
+    <string name="acc_require_fp_sub">额外的锁。始终需要密码。</string>
+    <string name="acc_no_recover">任何人都无法找回这个密码。如果忘记，请移除密钥并重新导入。</string>
+    <string name="acc_encrypting">正在检查并加密…</string>
+    <string name="acc_import_key">导入活跃密钥</string>
+    <string name="acc_remove_title">移除活跃密钥？</string>
+    <string name="acc_remove_body">这会清除这部手机上的加密密钥。之后它将无法发送、支持他人或设置代理密钥。你的账户和资金不受影响。</string>
+
+    <!-- Confirm-and-sign dialog (every active-key signature) -->
+    <string name="acc_confirm_sign">确认并签名</string>
+    <string name="acc_no_hone_moves">无（不转移 HONE）</string>
+    <string name="acc_signed_note">用你的活跃密钥签名。仅为这一次签名解锁，之后立即重新锁定。</string>
+    <string name="acc_password">密码</string>
+    <string name="acc_too_many">密码错误次数过多。请在 %1$d 秒后重试。</string>
+    <string name="acc_sign">签名</string>
+
+    <!-- Scan active key QR -->
+    <string name="acc_scan_point">将相机对准密钥的二维码</string>
+    <string name="acc_scan_title">扫描活跃密钥</string>
+    <string name="acc_scan_not_key">该二维码不是 64 位十六进制密钥</string>
+    <string name="acc_camera_needed">需要相机权限才能扫描。</string>
+
+    <!-- Active key vault messages and fingerprint prompts -->
+    <string name="acc_err_chain_unread">无法从链上读取该账户的活跃密钥，未导入</string>
+    <string name="acc_err_not_active_key">这不是该账户的活跃密钥（公钥与链上不匹配），未导入</string>
+    <string name="acc_bio_add_title">添加指纹锁</string>
+    <string name="acc_bio_add_sub">每次使用仍需要密码</string>
+    <string name="acc_fp_cancel_import">指纹验证已取消，未导入</string>
+    <string name="acc_err_store">无法保存密钥（%1$s）</string>
+    <string name="acc_legacy_sign">这部手机上的发送密钥使用旧的仅指纹锁。请移除它，并用密码重新导入。</string>
+    <string name="acc_no_active_key">这部手机上没有活跃密钥</string>
+    <string name="acc_cancelled">已取消，未签名任何内容</string>
+    <string name="acc_protection_missing">活跃密钥的保护已丢失，请移除后重新导入密钥</string>
+    <string name="acc_fp_changed">你的指纹已更改，已保存的密钥因此失效。请移除并重新导入。</string>
+    <string name="acc_bio_sign_sub">先验证指纹，再检查密码</string>
+    <string name="acc_fp_cancel_sign">指纹验证已取消，未签名任何内容</string>
+    <string name="acc_wrong_pw_left">密码错误（再错 %1$d 次需等待）</string>
+    <string name="acc_wrong_pw_wait">密码错误。请等待 %1$d 秒。</string>
+    <string name="acc_tampered">已保存的密钥已损坏或被更改。请移除并重新导入。</string>
+    <string name="acc_sign_failed">签名失败（%1$s）</string>
+
+    <!-- Agent key and agent wallet screens -->
+    <string name="acc_upgrade">网络升级后可用</string>
+    <string name="acc_gate_off">网络升级后可用。在链上报告代理密钥已启用之前，签名处于关闭状态。</string>
+    <string name="acc_revoke_agent_key">撤销代理密钥</string>
+    <string name="acc_revoke_action">撤销代理密钥（REVOKE_AGENT_KEY）</string>
+    <string name="acc_agent_key_dest">\@%1$s 代理密钥 %2$s…</string>
+    <string name="acc_stake_cap_note">质押上限：%1$s（%2$s hunits）。代理以 \@%3$s 本人身份行事，且只为 \@%3$s 服务。</string>
+    <string name="acc_current_agent_key">链上当前的代理密钥：%1$s…</string>
+    <string name="acc_needs_sending_key">设置代理密钥需要先有你的发送密钥。</string>
+    <string name="acc_set_agent_key">设置代理密钥</string>
+    <string name="acc_set_action">设置代理密钥（SET_AGENT_KEY）</string>
+    <string name="acc_make_on_phone">在这部手机上生成</string>
+    <string name="acc_from_my_agents">来自我的代理</string>
+    <string name="acc_generate_agent_key">生成代理密钥</string>
+    <string name="acc_agent_pub_note">代理公钥（私钥部分保留在这部手机的密钥库中）：</string>
+    <string name="acc_discard_make_another">丢弃并重新生成</string>
+    <string name="acc_agent_pub_label">代理公钥（64 位十六进制）</string>
+    <string name="acc_agent_pub_support">%1$d/64 · 只填公钥，绝不填私钥</string>
+    <string name="acc_already_agent_key">此密钥已经是代理密钥</string>
+    <string name="acc_review_sign">核对并签名</string>
+    <string name="acc_revoke_upgrade">撤销 · %1$s</string>
+    <string name="acc_no_agent_key_for">\@%1$s 尚未设置代理密钥。</string>
+    <string name="acc_no_agent_key_yet">还没有代理密钥。</string>
+    <string name="acc_agent_key_line">代理密钥 %1$s…</string>
+    <string name="acc_agent_key_line_phone">代理密钥 %1$s… · 在这部手机上生成</string>
+    <string name="acc_staked_of">已质押 %1$s / %2$s</string>
+    <string name="acc_room_left">剩余额度：%1$s</string>
+    <string name="acc_seats">席位</string>
+    <string name="acc_stakes_unlisted">网络尚未按席位列出代理的质押。</string>
+    <string name="acc_nothing_staked">代理没有质押任何内容。</string>
+    <string name="acc_revoke_needs_key">撤销需要这部手机上有你的发送密钥（账户密钥）。</string>
+    <string name="acc_revoke_note">撤销会立即停止代理。它已质押的部分保持原样，仍归你所有。</string>
+
+    <!-- Keys, grants and node (for experts) -->
+    <string name="acc_keys_kicker">设置 · 供专业用户</string>
+    <string name="acc_keys_grants_title">密钥、授权和节点</string>
+    <string name="acc_keys_intro">赚取收益或发送都不需要用到这些。每一行都用通俗的话说明它是什么，下方附有技术名称。</string>
+    <string name="acc_your_account">你的账户</string>
+    <string name="acc_tech_account">account · owner key</string>
+    <string name="acc_none">无</string>
+    <string name="acc_owner_detail">所有者密钥控制整个账户，不保存在这部手机上。请妥善保管它的备份，Honemesh 的任何人都无法帮你找回。</string>
+    <string name="acc_tech_active">active key</string>
+    <string name="acc_on_phone">在这部手机上</string>
+    <string name="acc_not_here">不在这里</string>
+    <string name="acc_sending_detail">用于发送 HONE 和支持他人。用你的密码加密，每次使用都会显示签名内容并要求输入密码。</string>
+    <string name="acc_manage">管理</string>
+    <string name="acc_add_sending_key">添加发送密钥</string>
+    <string name="acc_posting_key">发布密钥</string>
+    <string name="acc_tech_posting">posting key</string>
+    <string name="acc_posting_detail">为你的鸟类报告和照片签名。它无法转移 HONE。</string>
+    <string name="acc_share_key">分享密钥</string>
+    <string name="acc_tech_memo">memo key</string>
+    <string name="acc_share_detail">打开别人与你分享的位置。</string>
+    <string name="acc_hide_key">隐藏密钥</string>
+    <string name="acc_tech_hide">hide key · hardware grant · Find My</string>
+    <string name="acc_granted_or_not">已授权或未设置</string>
+    <string name="acc_hide_detail">让你的设备表明“这是我的”，而不告诉任何其他人。</string>
+    <string name="acc_sharing_perms">分享权限</string>
+    <string name="acc_tech_grants">grants · monthly keys</string>
+    <plurals name="acc_shared_with_you">
+        <item quantity="other">%1$d 项与你分享</item>
+    </plurals>
+    <string name="acc_sharing_detail">谁能看到你的物品去过哪里，以及你能看到谁的物品。随时可以撤销；已过去的月份在结束前仍可读取。</string>
+    <string name="acc_keys_and_sharing">密钥和分享</string>
+    <string name="acc_device_keys">设备密钥</string>
+    <string name="acc_tech_device">role keys · seat key · sensor ids</string>
+    <plurals name="acc_n_devices">
+        <item quantity="other">%1$d 台设备</item>
+    </plurals>
+    <string name="acc_device_detail">每台设备一个密钥。这部手机：%1$s。</string>
+    <string name="acc_helper">这部手机的助手</string>
+    <string name="acc_tech_node">node · bootstrap peers · rounds 30 s</string>
+    <string name="acc_connected">已连接</string>
+    <string name="acc_stopped">已停止</string>
+    <plurals name="acc_talking_to">
+        <item quantity="other">正在与 %1$d 台设备通信</item>
+    </plurals>
+    <string name="acc_detail_round"> · 第 %1$s 轮</string>
+    <string name="acc_detail_seat"> · 席位 %1$s</string>
+    <string name="acc_node_details">节点详情</string>
+    <string name="acc_name_on_birds">你命名的鸟上显示的名字</string>
+    <string name="acc_tech_namer">namer identity</string>
+    <string name="acc_hidden">已隐藏</string>
+    <string name="acc_name_detail">你的账户名是否显示在你命名的鸟上（设置 › 鸟类）。</string>
+
+    <!-- Bring people in (sponsor) -->
+    <string name="acc_tab_invite">邀请</string>
+    <string name="acc_tab_vouchers">兑换券</string>
+    <string name="acc_tab_backed">已支持</string>
+    <string name="acc_invite_link">你的邀请链接</string>
+    <string name="acc_copy_link">复制链接</string>
+    <string name="acc_share">分享</string>
+    <string name="acc_share_invite">分享邀请</string>
+    <string name="acc_invite_note">该链接只告诉 HONE 是谁邀请了对方。它不包含任何密钥，也不转移 HONE。</string>
+    <string name="acc_back_listener_title">支持新的聆听器</string>
+    <string name="acc_back_listener_body">把 HONE 借给他人的聆听器，让它从第一天起就能获得收益。HONE 仍归你所有，会随着对方自己的积蓄增长而返还给你。</string>
+    <string name="acc_free_amount">%1$s 可用</string>
+    <string name="acc_back_a_listener">支持一个聆听器</string>
+    <string name="acc_vouchers_body">提前为新的聆听器付费。单次兑换券供一个人使用；多次兑换券（适合俱乐部或班级）有若干名额。每张兑换券都有领取期限，期限结束时未领取的 HONE 会退还给你；在此之前你也可以随时取消并退款。</string>
+    <string name="acc_vouchers_later">即将推出的 App 更新将支持在手机上制作兑换券。</string>
+    <string name="acc_vouchers_tech">SPONSOR_VOUCHER_CREATE / CANCEL · SENSOR_SEAT_CLAIM · 最多 100 个名额，30 天期限</string>
+    <string name="acc_backed_intro">你支持的聆听器。随着每个聆听器自己的积蓄增长，你的 HONE 会逐步返还。</string>
+    <string name="acc_no_hone_account">这部手机没有 HONE 账户。</string>
+    <string name="acc_back_nobody">你还没有支持任何人。</string>
+    <string name="acc_backed_device">\@%1$s · 设备 %2$s</string>
+    <string name="acc_paid_back">已返还 %1$s / %2$s</string>
+    <string name="acc_take_back_hint">%1$s · 你可以在 钱包 › 支持他人 中收回</string>
+    <string name="acc_stake_on">在 %2$s 上质押 %1$s</string>
+
+    <!-- Sign in / reset password (first run) -->
+    <string name="acc_email_becomes">这个邮箱账户将成为 \@%1$s：与这部手机使用同一个账户和数据。</string>
+    <string name="acc_google_continue">使用 Google 继续</string>
+    <string name="acc_google_failed_short">无法使用 Google 登录。</string>
+    <string name="acc_forgot_pw">忘记密码？</string>
+    <string name="acc_reset_title">重置密码</string>
+    <string name="acc_reset_body">我们会给你发送一个 6 位验证码，10 分钟内有效。</string>
+    <string name="acc_reset_new_pw">新密码（至少 10 个字符）</string>
+    <string name="acc_send_code">发送验证码</string>
+    <string name="acc_set_new_pw">设置新密码</string>
+    <string name="acc_back_to_sign_in">返回登录</string>
+    <string name="acc_camera">相机</string>
+    <string name="acc_tier_tech">等级 %1$s · %2$s kHz %3$s · %4$s kbps</string>
+    <string name="acc_tier_tech_noise">等级 %1$s · %2$s kHz %3$s · %4$s kbps · 背景 %5$s dB</string>
+
+    <!-- Account server and Google sign-in errors -->
+    <string name="acc_err_generic">出了点问题（%1$d）。请重试。</string>
+    <string name="acc_err_offline">没有网络连接。请检查网络后重试。</string>
+    <string name="acc_err_sign_in_first">请先登录。</string>
+    <string name="acc_err_import_posting">请先导入你的发布密钥（设置 › 账户密钥）。</string>
+    <string name="acc_google_not_setup">Google 登录尚未设置。</string>
+    <string name="acc_google_failed">无法使用 Google 登录。请重试。</string>
+    <string name="acc_google_cancelled">Google 登录已取消或不可用。请重试。</string>
+</resources>

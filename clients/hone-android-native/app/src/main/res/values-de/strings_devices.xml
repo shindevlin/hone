@@ -1,0 +1,309 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared: time ago, small words -->
+    <string name="dev_never">nie</string>
+    <string name="dev_ago_sec">vor %1$d s</string>
+    <string name="dev_ago_min">vor %1$d min</string>
+    <string name="dev_ago_h">vor %1$d h</string>
+    <plurals name="dev_ago_days">
+        <item quantity="one">vor %1$d Tag</item>
+        <item quantity="other">vor %1$d Tagen</item>
+    </plurals>
+    <string name="dev_open">Öffnen</string>
+    <string name="dev_cancel">Abbrechen</string>
+    <string name="dev_offline">offline</string>
+
+    <!-- Flipper card (Devices, Ornigo Today) -->
+    <string name="dev_battery">Akku %1$d%%</string>
+    <string name="dev_battery_charging">Akku %1$d%%, lädt</string>
+    <string name="dev_seen">Gesehen %1$s</string>
+    <string name="dev_paused">pausiert</string>
+    <string name="dev_fl_none_card">Noch kein Flipper gehört. Lass Bluetooth an und bring einen HONE-Flipper in die Nähe; er erscheint dann von selbst hier.</string>
+    <string name="dev_fl_nearby_owner">Flipper in der Nähe (Besitzer %1$s)</string>
+    <string name="dev_connected">Verbunden</string>
+    <string name="dev_not_nearby">Nicht in der Nähe</string>
+    <string name="dev_can_sense">Erkennt: %1$s</string>
+    <string name="dev_can_sense_no_wifi">Erkennt: %1$s · keine WLAN-Platine (Personenzählungen kommen von Bluetooth, weniger genau)</string>
+    <string name="dev_relaying">Dieses Handy leitet ihn weiter. Tippe, um zu sehen, was er erkennt.</string>
+    <plurals name="dev_relaying_batches">
+        <item quantity="one">Dieses Handy leitet ihn weiter · %1$d Paket gesendet. Tippe, um zu sehen, was er erkennt.</item>
+        <item quantity="other">Dieses Handy leitet ihn weiter · %1$d Pakete gesendet. Tippe, um zu sehen, was er erkennt.</item>
+    </plurals>
+    <string name="dev_not_heard_lately">Von diesem Handy länger nicht gehört. Vielleicht trägt ihn gerade ein anderes HONE-Handy.</string>
+
+    <!-- Flipper screen -->
+    <string name="dev_fl_intro">Dein Flipper ist ein Funksensor für die Hosentasche. Er bemerkt WLAN, Funk, Infrarot und Tags um sich herum und schickt HONE über dein Handy nur Zählungen, nie das, was er gehört hat. Hier siehst du, was er bemerkt hat und warum das hilft.</string>
+    <string name="dev_wifi_networks">WLAN-Netze</string>
+    <string name="dev_fl_none">Noch kein Flipper gehört. Schalte Bluetooth ein und bring einen HONE-Flipper nah an dieses Handy.</string>
+    <string name="dev_fl_connected_phone">Mit diesem Handy verbunden</string>
+    <string name="dev_fl_not_near_phone">Nicht in der Nähe dieses Handys</string>
+    <string name="dev_relayed_by_phone">Von diesem Handy weitergeleitet.</string>
+    <plurals name="dev_relayed_waiting">
+        <item quantity="one">Von diesem Handy weitergeleitet. %1$d wartet auf eine Verbindung.</item>
+        <item quantity="other">Von diesem Handy weitergeleitet. %1$d warten auf eine Verbindung.</item>
+    </plurals>
+    <string name="dev_relayed_other">Ein anderes HONE-Handy hat ihn %1$s weitergeleitet.</string>
+    <string name="dev_relayed_nobody">Seitdem hat ihn niemand weitergeleitet. Er behält seine Messwerte und sendet sie, sobald ein HONE-Handy in der Nähe ist.</string>
+    <string name="dev_fl_tech">ID %1$s · Besitzer %2$s · %3$s · %4$d dBm</string>
+    <string name="dev_rejected_title">Flipper-Daten abgelehnt: Update nötig</string>
+    <plurals name="dev_rejected_body">
+        <item quantity="one">Dieses Handy hat %1$d Paket dieses Flippers verworfen, weil seine Signatur nicht stimmte, und seitdem wurde keins bestätigt. Aktualisiere die HONE-App und die Flipper-Firmware, damit sie zusammenpassen.</item>
+        <item quantity="other">Dieses Handy hat %1$d Pakete dieses Flippers verworfen, weil ihre Signaturen nicht stimmten, und seitdem wurde keins bestätigt. Aktualisiere die HONE-App und die Flipper-Firmware, damit sie zusammenpassen.</item>
+    </plurals>
+    <string name="dev_rejected_tech">zuletzt gültig %1$s · zuletzt abgelehnt %2$s</string>
+    <string name="dev_unreg_title">Einige Sensoren sind nicht auf der Chain registriert</string>
+    <string name="dev_held">Flipper-Daten zurückgehalten: %1$s</string>
+    <string name="dev_not_enrolled">Nicht angemeldet: %1$s. Ihre Commits warten auf diesem Handy (und bleiben auf der SD-Karte des Flippers), bis sie es sind.</string>
+    <string name="dev_enrolling">Wird angemeldet…</string>
+    <string name="dev_enroll_missing">Fehlende Sensoren anmelden</string>
+    <string name="dev_enroll_confirm">Mit deinem Posting-Schlüssel auf diesem Handy signieren und den Geräteschlüssel dieses Flippers registrieren für: %1$s. Das ist eine Chain-Transaktion von deinem Konto.</string>
+    <string name="dev_sign_enroll">Signieren und anmelden</string>
+    <string name="dev_last_hour">Letzte Stunde</string>
+    <string name="dev_today">Heute</string>
+    <string name="dev_activity">Aktivität</string>
+    <string name="dev_activity_none">In diesem Zeitraum noch nichts. Er sendet alle paar Minuten ein Paket, solange er in der Nähe eines Handys ist.</string>
+    <plurals name="dev_activity_hour">
+        <item quantity="one">%1$d Messwert in %2$d Paketen in der letzten Stunde.</item>
+        <item quantity="other">%1$d Messwerte in %2$d Paketen in der letzten Stunde.</item>
+    </plurals>
+    <plurals name="dev_activity_today">
+        <item quantity="one">%1$d Messwert in %2$d Paketen heute.</item>
+        <item quantity="other">%1$d Messwerte in %2$d Paketen heute.</item>
+    </plurals>
+    <string name="dev_bars_hour">Messwerte pro 5 Minuten, letzte Stunde</string>
+    <string name="dev_bars_today">Messwerte pro Stunde, heute</string>
+    <string name="dev_hour_ago">vor 1 Stunde</string>
+    <string name="dev_midnight">Mitternacht</string>
+    <string name="dev_now">jetzt</string>
+    <plurals name="dev_aps_around">
+        <item quantity="one">%1$d Netz gerade um dich herum.</item>
+        <item quantity="other">%1$d Netze gerade um dich herum.</item>
+    </plurals>
+    <string name="dev_aps_strongest">Stärkstes: %1$d dBm.</string>
+    <string name="dev_aps_busiest">Vollste Kanäle: %1$s.</string>
+    <string name="dev_wifi_why">Zählt WLAN-Netze, um die Signalabdeckung zu kartieren und Ausfälle zu erkennen, wenn ein Netz verschwindet. Namen und Adressen werden nie gespeichert.</string>
+    <string name="dev_devices_around">Geräte in der Nähe</string>
+    <plurals name="dev_ble_crowd">
+        <item quantity="one">Etwa %1$d Bluetooth-Gerät in der Nähe in den letzten Minuten.</item>
+        <item quantity="other">Etwa %1$d Bluetooth-Geräte in der Nähe in den letzten Minuten.</item>
+    </plurals>
+    <plurals name="dev_ble_crowd_hotspots">
+        <item quantity="one">Etwa %1$d Bluetooth-Gerät in der Nähe in den letzten Minuten, %2$d Handy-Hotspots.</item>
+        <item quantity="other">Etwa %1$d Bluetooth-Geräte in der Nähe in den letzten Minuten, %2$d Handy-Hotspots.</item>
+    </plurals>
+    <string name="dev_start_helper_count">Starte den Helfer, um Geräte um dich herum zu zählen.</string>
+    <string name="dev_crowd_why">Zählt, wie belebt ein Ort ist, ohne jemanden zu erkennen. Jedes Gerät wird zu einer Zahl, die sich jeden Tag ändert.</string>
+    <string name="dev_radio">Funkaktivität</string>
+    <string name="dev_radio_why">Garagentoröffner, Wetterstationen und Zähler funken auf diesen Bändern. Wie voll sie sind, hilft, Störungen zu kartieren. Geteilt wird nur die Menge, nie die Nachricht.</string>
+    <string name="dev_ir">Infrarot</string>
+    <string name="dev_ir_why">Fernbedienungen für Fernseher und Klimaanlagen. Zeigt, dass ein Ort genutzt wird, ohne jemanden zu sehen.</string>
+    <string name="dev_tags">Tags und Karten (NFC, RFID)</string>
+    <string name="dev_scrambled_ids">Verschlüsselte IDs: %1$s</string>
+    <string name="dev_tags_why">Tags, die er berührt oder gelesen hat. Nur als Zählung und verschlüsselte ID gespeichert, nie die Kartennummer.</string>
+    <string name="dev_places">Orte, die er abgedeckt hat</string>
+    <string name="dev_places_none">In diesem Zeitraum noch keine Orte (das Handy braucht eine Standortbestimmung).</string>
+    <plurals name="dev_batches">
+        <item quantity="one">%1$d Paket</item>
+        <item quantity="other">%1$d Pakete</item>
+    </plurals>
+    <string name="dev_places_private">Nur du siehst diese Orte. Auf der öffentlichen Karte sehen andere nur ein grobes Gebiet von ein paar Kilometern.</string>
+    <string name="dev_place_fallback">Ort %1$s</string>
+    <string name="dev_earns">Was er verdient</string>
+    <string name="dev_earns_body">HONE bezahlt für neue oder geänderte Infos, etwa einen neuen Ort oder eine Änderung an einem bekannten Ort. Wiederholungen werden nicht bezahlt.</string>
+    <string name="dev_asking_index">Frage HONE, was heute angekommen ist…</string>
+    <plurals name="dev_batches_waiting">
+        <item quantity="one">%1$d Paket wartet auf Prüfung</item>
+        <item quantity="other">%1$d Pakete warten auf Prüfung</item>
+    </plurals>
+    <string name="dev_index_today">Heute haben %1$d Pakete HONE erreicht, %2$d davon als von deinem Flipper bestätigt.</string>
+    <string name="dev_index_today_pending">Heute haben %1$d Pakete HONE erreicht, %2$d davon als von deinem Flipper bestätigt. %3$d weitere warten auf diesem Handy auf den Versand.</string>
+    <string name="dev_earned_none">Bisher verdient: noch nichts. Belohnungen für Flipper sind noch nicht eingeschaltet, daher warten seine Funde hier und werden auf neue Infos geprüft, sobald sie es sind.</string>
+    <string name="dev_sense_flipper">Flipper: %1$d Messwerte in %2$d Paketen, zuletzt %3$s.</string>
+    <string name="dev_nothing_time">In diesem Zeitraum nichts.</string>
+
+    <!-- Flipper enroll results (Flipper screen) -->
+    <string name="dev_enroll_no_key">Kein Posting-Schlüssel auf diesem Handy: Importiere ihn zuerst unter Schlüssel.</string>
+    <string name="dev_enroll_key_mismatch">Der Posting-Schlüssel dieses Handys ist nicht der Posting-Schlüssel von %1$s auf der Chain.</string>
+    <string name="dev_enroll_no_device_key">Der Geräteschlüssel dieses Flippers ist noch unbekannt: Bring ihn in die Nähe, damit seine Ankündigung gehört wird.</string>
+    <string name="dev_enroll_register_refused">%1$s: Registrierung abgelehnt %2$s %3$s</string>
+    <string name="dev_enroll_ok">%1$s: angemeldet (gilt ab dem nächsten Siegel)</string>
+    <string name="dev_enroll_key_refused">%1$s: Schlüssel abgelehnt %2$s %3$s</string>
+    <string name="dev_held_reason">Sensor %1$s nicht auf der Chain registriert</string>
+
+    <!-- Flipper re-anchor results (Settings, Device history) -->
+    <string name="dev_fs_no_enrolled">keine angemeldeten Sensoren</string>
+    <string name="dev_fs_not_enforced">Die Chain erzwingt Geräte-Heads noch nicht: nichts zu senden</string>
+    <string name="dev_fs_no_link">keine Verbindung zum Flipper (USB anstecken oder per Bluetooth koppeln)</string>
+    <string name="dev_fs_sent">%1$d Head(s) gesendet, Flags %2$d</string>
+    <string name="dev_fs_refused_write">Der Flipper hat das Schreiben abgelehnt</string>
+    <string name="dev_fs_write_failed">Schreiben fehlgeschlagen: %1$s</string>
+
+    <!-- Flipper Wi-Fi networks screen -->
+    <string name="dev_asking_flipper">Frage den Flipper</string>
+    <string name="dev_saving_flipper">Speichere auf dem Flipper</string>
+    <string name="dev_flipper_listening">Der Flipper lauscht (bis zu 2 Min.)</string>
+    <string name="dev_sending_hotspot">Sende deinen Hotspot</string>
+    <string name="dev_removing">Entferne</string>
+    <string name="dev_wifi_bring_close">Bring deinen Flipper nah an dieses Handy (Bluetooth an). Nur die App seines Besitzers kann seine Netze ändern.</string>
+    <string name="dev_add_hotspot">Hotspot dieses Handys zum Flipper hinzufügen</string>
+    <string name="dev_send_hotspot_again">Meinen Hotspot erneut an diesen Flipper senden</string>
+    <string name="dev_wifi_explain">Dein Flipper sendet seine Messwerte per Bluetooth über dein Handy. Wenn kein Handy sie abholt, kann er sie selbst über ein hier gespeichertes Netz hochladen. Ein Hotspot wird nur genutzt, wenn das Abholen per Bluetooth scheitert.</string>
+    <string name="dev_saved_on">Gespeichert auf Flipper %1$s</string>
+    <string name="dev_not_read">Noch nicht gelesen.</string>
+    <string name="dev_none_yet">Noch keine.</string>
+    <string name="dev_hotspot_note">Handy-Hotspot, nur genutzt, wenn kein Handy abholt</string>
+    <string name="dev_remove">Entfernen</string>
+    <string name="dev_refresh">Aktualisieren</string>
+    <string name="dev_add_network">Netz hinzufügen</string>
+    <string name="dev_add_manual">Netz manuell hinzufügen</string>
+    <string name="dev_pass_note">Passwörter gehen einmal über eine verschlüsselte Verbindung, die nur deine Apps öffnen können, an den Flipper. Sie kommen nie zu einem Handy zurück, und nichts wird an HONE-Server oder die Chain gesendet.</string>
+    <string name="dev_password">Passwort</string>
+    <string name="dev_hide_password">Passwort ausblenden</string>
+    <string name="dev_show_password">Passwort anzeigen</string>
+    <string name="dev_pass_len">8 bis 63 Zeichen</string>
+    <string name="dev_pick_network">Netz auswählen</string>
+    <string name="dev_pick_hint_phone">Netze, die dieses Handy hört. Der Flipper lauscht auch; seine Liste kommt dazu, sobald er antwortet.</string>
+    <string name="dev_pick_hint_both">Netze, die dieses Handy und dein Flipper hören. Die, die der Flipper hört, funktionieren am besten.</string>
+    <string name="dev_no_networks">Noch keine Netze gehört. Prüf, ob WLAN und Standort an sind.</string>
+    <string name="dev_on_it">dieses Handy ist verbunden</string>
+    <string name="dev_flipper_hears">Flipper hört es</string>
+    <string name="dev_phone_only">nur Handy</string>
+    <string name="dev_saved">gespeichert</string>
+    <string name="dev_secured">gesichert</string>
+    <string name="dev_share_title">Oder füge einen WLAN-Freigabecode ein</string>
+    <string name="dev_share_hint">Wenn ein anderes Gerät einen WLAN-QR-Code zeigt, kann eine Scanner-App seinen Text kopieren (er beginnt mit WIFI:). Füge ihn hier ein.</string>
+    <string name="dev_network">Netz</string>
+    <string name="dev_ssid">Netzname (SSID)</string>
+    <string name="dev_ssid_hint">Jedes Netz, auch versteckte oder gerade nicht erreichbare. Muss genau übereinstimmen.</string>
+    <string name="dev_pass_once">Einmal eintippen oder einfügen. Leer lassen bei einem offenen Netz.</string>
+    <string name="dev_save_flipper">Auf Flipper speichern</string>
+    <string name="dev_hotspot_title">Hotspot dieses Handys</string>
+    <string name="dev_hotspot_body">Nur wichtig, wenn das Abholen per Bluetooth scheitert: Dann kann dein Flipper über den Hotspot dieses Handys hochladen, solange er an ist. Er wird nie genutzt, während ein HONE-Handy per Bluetooth abholt.</string>
+    <string name="dev_hotspot_read">Aus den Hotspot-Einstellungen dieses Handys gelesen.</string>
+    <string name="dev_hotspot_cannot_read">Android lässt Apps das Hotspot-Passwort nicht lesen. Tippe Name und Passwort einmal ein, so wie in deinen Hotspot-Einstellungen.</string>
+    <string name="dev_hotspot_name">Hotspot-Name</string>
+    <string name="dev_hotspot_guess">Geraten aus dem Namen dieses Handys. Ändere ihn genau auf das, was deine Hotspot-Einstellungen zeigen.</string>
+    <string name="dev_hotspot_password">Hotspot-Passwort</string>
+    <string name="dev_hotspot_open">Hotspot-Einstellungen öffnen, um es zu kopieren</string>
+    <string name="dev_hotspot_save">Speichern und an Flipper senden</string>
+    <string name="dev_hotspot_kept">Verschlüsselt auf diesem Handy gespeichert und an jeden deiner Flipper gesendet, auch an neue, die du später koppelst.</string>
+
+    <!-- Flipper Wi-Fi results (shown on the Wi-Fi networks screen) -->
+    <string name="dev_wf_done">Fertig.</string>
+    <string name="dev_wf_bad">Der Flipper hat die Anfrage nicht angenommen.</string>
+    <string name="dev_wf_replay">Falsche Reihenfolge, versuch es noch einmal.</string>
+    <string name="dev_wf_full">Der Flipper hat schon 8 Netze; entferne zuerst eins.</string>
+    <string name="dev_wf_not_found">Nicht auf dem Flipper gespeichert.</string>
+    <string name="dev_wf_no_board">Die WLAN-Platine des Flippers hat nicht geantwortet (sie braucht hone-esp 0.4.0).</string>
+    <string name="dev_wf_unknown_key">Unbekannter Flipper-Schlüssel.</string>
+    <string name="dev_wf_no_hide_key">Dieses Handy hat keinen Versteck-Schlüssel; importiere ihn zuerst unter Schlüssel.</string>
+    <string name="dev_wf_too_long">Name oder Passwort zu lang.</string>
+    <string name="dev_wf_no_link">Keine Verbindung zum Flipper (per Bluetooth koppeln oder USB anstecken).</string>
+    <string name="dev_wf_refused_write">Der Flipper hat das Schreiben abgelehnt.</string>
+    <string name="dev_wf_answer_closed">Die Antwort des Flippers ließ sich nicht öffnen (ist das dein Flipper?).</string>
+    <string name="dev_wf_no_answer_scan">Der Flipper hat nicht geantwortet (WLAN-Platine beschäftigt oder fehlt).</string>
+    <string name="dev_wf_no_answer_fw">Der Flipper hat nicht geantwortet (er braucht Firmware 2.4.0 oder neuer).</string>
+    <string name="dev_wf_replay_twice">Zweimal falsche Reihenfolge, versuch es noch einmal.</string>
+    <string name="dev_wf_link_failed">Verbindung fehlgeschlagen: %1$s.</string>
+    <string name="dev_wf_no_hotspot">Noch kein Hotspot gespeichert.</string>
+
+    <!-- Firmware install errors (shown after fw_failed "Stopped at …: ") -->
+    <string name="dev_fw_no_answer">Der Flipper hat nicht geantwortet</string>
+    <string name="dev_fw_battery">Akku %1$s%%: auf 30%% laden oder anstecken</string>
+    <string name="dev_fw_no_sd">keine SD-Karte gefunden</string>
+    <string name="dev_fw_sd_full">SD-Karte ist voll: braucht %1$d KB frei</string>
+    <string name="dev_fw_write_failed">Schreiben von %1$s fehlgeschlagen</string>
+    <string name="dev_fw_mismatch">%1$s auf dem Flipper stimmt nicht überein; versuch es noch einmal</string>
+    <string name="dev_fw_refused_pkg">Der Flipper hat das Paket abgelehnt (Code %1$d); nichts wurde geändert</string>
+    <string name="dev_fw_waiting_restart">warte auf den Neustart des Flippers</string>
+    <string name="dev_fw_wrong_version">Der Flipper ist mit %1$s neu gestartet, nicht mit %2$s; prüf seinen Bildschirm</string>
+    <string name="dev_fw_not_back">Der Flipper ist noch nicht zurück. Lass ihn an; er macht von selbst fertig. Verbinde dich danach neu und prüf seine Version.</string>
+    <string name="dev_fw_refused">abgelehnt: %1$s</string>
+    <string name="dev_fw_no_flipper">kein Flipper: Steck das USB-Kabel an oder kopple ihn zuerst per Bluetooth</string>
+    <string name="dev_fw_hash_mismatch">%1$s passt nicht zum signierten Hash</string>
+    <string name="dev_fw_download_failed">Download fehlgeschlagen (%1$d)</string>
+    <string name="dev_fw_ble_no_service">Serieller Flipper-Dienst nicht gefunden; ist Bluetooth an und gekoppelt?</string>
+    <string name="dev_fw_no_release_key">In dieser App-Version ist kein Release-Schlüssel hinterlegt</string>
+    <string name="dev_fw_needs_newer_app">Diese Firmware braucht eine neuere HONE-App</string>
+
+    <!-- Devices screen -->
+    <string name="dev_your_devices">Deine Geräte</string>
+    <string name="dev_sensors_phone">Sensoren auf diesem Handy</string>
+    <string name="dev_sensors_phone_sub">Jeder Sensor, was er misst und was er teilt.</string>
+    <string name="dev_node">Node</string>
+    <string name="dev_node_sub">Der Helfer dieses Handys: starten, stoppen und Details.</string>
+    <string name="dev_find_things">Meine Sachen finden</string>
+    <string name="dev_find_things_sub">Wo deine Tags, Flipper und alten Handys zuletzt gesehen wurden.</string>
+    <string name="dev_help_run">Beim Netzwerk mithelfen</string>
+    <string name="dev_help_run_sub">Zeitnehmer, Prüfgremium und Sensor-Aufgaben.</string>
+    <string name="dev_your_jobs">Deine Aufgaben: %1$s.</string>
+    <string name="dev_status">Status</string>
+    <string name="dev_this_phone">Dieses Handy</string>
+    <string name="dev_running">Läuft</string>
+    <string name="dev_stopped">Gestoppt</string>
+    <string name="dev_helping">Hilft dem Netzwerk</string>
+    <string name="dev_helping_seat">Hilft dem Netzwerk · Zeitnehmer-Platz</string>
+    <string name="dev_not_helping">Hilft gerade nicht</string>
+    <string name="dev_phone_detail">Seine Sensoren und das Mikrofon melden sich alle 15 Minuten, solange er läuft.</string>
+    <string name="dev_phone_tech">Node · %1$s · Gerät %2$s</string>
+    <string name="dev_no_seat">kein Platz</string>
+    <string name="dev_pc_listener">PC-Zuhörer</string>
+    <string name="dev_device_id">Gerät %1$s</string>
+    <string name="dev_online">Online</string>
+    <string name="dev_quiet">Still</string>
+    <string name="dev_reported">In den letzten 15 Minuten gemeldet</string>
+    <string name="dev_no_report">In letzter Zeit keine Meldung</string>
+    <string name="dev_reporting">Meldet sich normal.</string>
+    <string name="dev_asleep">Wahrscheinlich im Ruhezustand oder nicht im WLAN. Nichts geht verloren; es holt alles nach, wenn es aufwacht.</string>
+    <string name="dev_tech_device">Gerät %1$s</string>
+    <string name="dev_yours">Deins</string>
+    <string name="dev_spotted">Erkannt von HONE-Geräten, die vorbeikommen</string>
+    <string name="dev_relayed_any">Seine Messwerte werden von jedem HONE-Gerät weitergeleitet, das es hört. Nur du kannst sehen, wo es war.</string>
+    <string name="dev_owned_tech">eigenes Gerät · %1$s…</string>
+    <string name="dev_find_it">Finden</string>
+    <string name="dev_asking_others">Frage nach deinen anderen Geräten…</string>
+    <string name="dev_less">Weniger</string>
+    <string name="dev_more">Mehr</string>
+    <string name="dev_helper_connected">Der Helfer dieses Handys ist verbunden</string>
+    <string name="dev_helper_stopped">Der Helfer dieses Handys ist gestoppt</string>
+    <plurals name="dev_talking">
+        <item quantity="one">Im Austausch mit %1$d Gerät</item>
+        <item quantity="other">Im Austausch mit %1$d Geräten</item>
+    </plurals>
+    <string name="dev_round">Runde %1$s</string>
+    <string name="dev_sealed_today">%1$d heute versiegelt</string>
+    <string name="dev_stop_helper">Helfer stoppen</string>
+    <string name="dev_start_helper">Helfer starten</string>
+    <string name="dev_node_details">Node-Details</string>
+
+    <!-- Phone sensors (Sensors screen labels) -->
+    <string name="dev_sensor_accel">Beschleunigungssensor</string>
+    <string name="dev_sensor_gyro">Gyroskop</string>
+    <string name="dev_sensor_mag">Magnetometer</string>
+    <string name="dev_sensor_baro">Barometer</string>
+    <string name="dev_sensor_light">Licht</string>
+    <string name="dev_sensor_proximity">Annäherung</string>
+    <string name="dev_sensor_steps">Schrittzähler</string>
+    <string name="dev_sensor_unit_steps">Schritte</string>
+
+    <!-- Device history notification -->
+    <string name="dev_hist_channel">Geräteverlauf</string>
+    <string name="dev_hist_paused">HONE: %1$s pausiert</string>
+    <string name="dev_hist_mismatch">Der Verlauf dieses Geräts passt nicht zur Chain – es wurde vielleicht wiederhergestellt oder kopiert. Übermittlungen pausiert.</string>
+    <string name="dev_hist_reanchor_hint">Einstellungen → Geräteverlauf → Neu verankern, sobald du sicher bist, dass dies die einzige Kopie ist.</string>
+
+    <!-- App update notification and banner -->
+    <string name="dev_upd_channel">App-Updates</string>
+    <string name="dev_upd_available_title">HONE-Update verfügbar</string>
+    <string name="dev_upd_available_text">Öffne HONE, um es herunterzuladen und zu installieren.</string>
+    <string name="dev_upd_ready">HONE-Update bereit</string>
+    <string name="dev_upd_tap">Tippe, um es zu installieren.</string>
+    <string name="dev_upd_available">Update verfügbar</string>
+    <string name="dev_upd_allow">Erlaube Installationen von HONE und tippe dann auf Installieren</string>
+    <string name="dev_upd_downloading">Wird heruntergeladen…</string>
+    <string name="dev_upd_downloading_pct">Wird heruntergeladen: %1$d%%</string>
+    <string name="dev_upd_installing">Geprüft, wird installiert (HONE startet neu)</string>
+    <string name="dev_upd_opening">Geprüft, Installationsprogramm wird geöffnet</string>
+    <string name="dev_upd_failed">Update fehlgeschlagen: %1$s</string>
+    <string name="dev_upd_install">Installieren</string>
+</resources>

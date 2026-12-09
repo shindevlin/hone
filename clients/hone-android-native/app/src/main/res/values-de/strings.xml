@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HONE</string>
+    <string name="read_heard_label">die von Hone gehörten Vögel und dein Hone-Konto sehen</string>
+    <string name="read_heard_desc">Erlaubt einem Vogelspiel wie Birderlands, die von Hone gehörten Vögel anzuzeigen (Vogel, Zeit und Gebiet, nie Audio oder deinen genauen Standort) und deinen Hone-Kontonamen zu verknüpfen.</string>
+</resources>

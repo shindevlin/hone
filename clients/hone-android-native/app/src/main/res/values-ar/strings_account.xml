@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Wallet, account keys, agent key, sponsor, sign-in errors.
+  %1$s, %2$d ... are filled in by the app. A leading @ is escaped as \@.
+-->
+<resources>
+    <!-- Shared wallet words -->
+    <string name="acc_asking_network">جارٍ سؤال الشبكة…</string>
+    <string name="acc_checking">جارٍ التحقق…</string>
+    <string name="acc_review">مراجعة</string>
+    <string name="acc_cancel">إلغاء</string>
+    <string name="acc_sending_key">مفتاح الإرسال</string>
+    <string name="acc_agent_key">مفتاح الوكيل</string>
+    <string name="acc_err_no_node">تعذّر الوصول إلى أي عقدة HONE</string>
+    <string name="acc_err_balance">تعذّرت قراءة الرصيد</string>
+    <string name="acc_err_amount">أدخل مبلغًا موجبًا، حتى 10 منازل عشرية</string>
+    <string name="acc_warn_balance">الرصيد غير كافٍ (%1$s)</string>
+    <string name="acc_row_action">الإجراء</string>
+    <string name="acc_row_to">إلى</string>
+    <string name="acc_row_who">مَن</string>
+    <string name="acc_row_job">المهمة</string>
+    <string name="acc_row_amount">المبلغ</string>
+    <string name="acc_row_fee">الرسوم</string>
+    <string name="acc_row_balance_after">الرصيد بعد ذلك</string>
+    <string name="acc_row_note">ملاحظة</string>
+    <string name="acc_row_account">الحساب</string>
+    <string name="acc_row_destination">الوجهة</string>
+    <string name="acc_row_stake_cap">حد الرهن</string>
+    <string name="acc_row_moves_hone">ينقل HONE</string>
+    <string name="acc_no">لا</string>
+
+    <!-- Wallet: review / sign / status steps -->
+    <string name="acc_check_before_signing">راجع قبل التوقيع</string>
+    <string name="acc_err_no_activity">لا توجد شاشة لطلب كلمة المرور</string>
+    <string name="acc_continue_to_password">المتابعة إلى كلمة المرور</string>
+    <string name="acc_status_rejected">لم يُقبل</string>
+    <string name="acc_status_pending">أُرسل، بانتظار الشبكة</string>
+    <string name="acc_entry_status">القيد %1$s… · %2$s</string>
+    <string name="acc_usually_minute">عادةً خلال دقيقة.</string>
+    <string name="acc_preparing">جارٍ التحضير…</string>
+    <string name="acc_submitting">جارٍ الإرسال…</string>
+    <string name="acc_err_not_on_chain">\@%1$s غير موجود على السلسلة</string>
+    <string name="acc_err_key_mismatch">المفتاح المحفوظ لم يعد يطابق المفتاح النشط لـ \@%1$s على السلسلة. أزله واستورد المفتاح الحالي.</string>
+    <string name="acc_rejected_reason">مرفوض: %1$s</string>
+    <string name="acc_unknown_error">خطأ غير معروف</string>
+    <string name="acc_err_bad_name">ليس حسابًا أو اسمًا صالحًا</string>
+    <string name="acc_err_no_name">لا يوجد حساب أو اسم «%1$s» على السلسلة</string>
+    <string name="acc_err_name_dangling">«%1$s» يشير إلى %2$s، وهو غير موجود</string>
+
+    <!-- Wallet: send -->
+    <string name="acc_send_title">إرسال HONE</string>
+    <string name="acc_to_label">إلى (اسم أو حساب HONE)</string>
+    <string name="acc_amount_label">المبلغ (HONE)</string>
+    <string name="acc_note_label">ملاحظة (اختيارية، يراها الجميع)</string>
+    <string name="acc_send_amount">إرسال %1$s</string>
+    <string name="acc_to_named">\@%1$s (الاسم «%2$s»)</string>
+    <string name="acc_warn_self">لا يمكنك الإرسال إلى نفسك</string>
+    <string name="acc_send_note">يصل خلال دقيقة تقريبًا. تظهر رسوم الشبكة قبل أن تؤكد.</string>
+
+    <!-- Wallet: back someone (role stake) -->
+    <string name="acc_back_title">ادعم شخصًا</string>
+    <string name="acc_chip_back">دعم</string>
+    <string name="acc_chip_take_back">استرداد</string>
+    <string name="acc_who_label">مَن (حساب HONE، أو account\@device)</string>
+    <string name="acc_for_which_job">لأي مهمة</string>
+    <string name="acc_role_tech">role: %1$s</string>
+    <plurals name="acc_stakes_summary">
+        <item quantity="zero">%1$s \@%2$s: %3$s من %4$d داعم · حصتك %5$s</item>
+        <item quantity="one">%1$s \@%2$s: %3$s من داعم واحد (%4$d) · حصتك %5$s</item>
+        <item quantity="two">%1$s \@%2$s: %3$s من داعمَين (%4$d) · حصتك %5$s</item>
+        <item quantity="few">%1$s \@%2$s: %3$s من %4$d داعمين · حصتك %5$s</item>
+        <item quantity="many">%1$s \@%2$s: %3$s من %4$d داعمًا · حصتك %5$s</item>
+        <item quantity="other">%1$s \@%2$s: %3$s من %4$d داعم · حصتك %5$s</item>
+    </plurals>
+    <string name="acc_err_node">ليس معرّف عقدة صالحًا</string>
+    <string name="acc_warn_back_more">أنت تدعم %1$s \@%2$s بمبلغ %3$s</string>
+    <string name="acc_plan_verb_amount">%1$s %2$s</string>
+    <string name="acc_job_value">%1$s (%2$s)</string>
+    <string name="acc_confirm_unstake">استرداد الرهن (%1$s)</string>
+    <string name="acc_confirm_stake">رهن (%1$s)</string>
+    <string name="acc_from_node">\@%1$s (من \@%2$s)</string>
+    <string name="acc_backing_note">الدعم يُعير HONE الخاص بك لجهاز شخص ما ليؤدي مهمته ويكسب. يبقى ملكك؛ استرده في أي وقت.</string>
+
+    <!-- Wallet screen -->
+    <string name="acc_tab_send">إرسال</string>
+    <string name="acc_no_account_yet">لا يوجد حساب HONE على هذا الهاتف بعد.</string>
+    <string name="acc_receive">استلام</string>
+    <string name="acc_bring_people">ادعُ الناس</string>
+    <string name="acc_bring_people_sub">ادعُ شخصًا، أو ادعم مستمعًا جديدًا، أو أنشئ قسائم.</string>
+    <string name="acc_bird_cards">بطاقات الطيور</string>
+    <string name="acc_bird_cards_sub">اطلب وأرسل واحتفظ ببطاقات الطيور التي وجدتها أولًا.</string>
+    <string name="acc_recent">الأحدث</string>
+    <string name="acc_nothing_yet">لا شيء بعد.</string>
+    <string name="acc_keys_experts">المفاتيح والأذونات (للخبراء)</string>
+    <string name="acc_you_have">لديك</string>
+    <string name="acc_free">متاح للاستخدام</string>
+    <string name="acc_set_aside">محجوز</string>
+    <string name="acc_backing_others">دعم الآخرين</string>
+    <string name="acc_earnings_link">الأرباح: المدفوعة والمنتظرة</string>
+    <string name="acc_tx_confirmed">مؤكدة</string>
+    <string name="acc_tx_pending">معلّقة</string>
+    <string name="acc_tx_failed">فشلت</string>
+    <string name="acc_receive_title">استلام HONE</string>
+    <string name="acc_copied">تم النسخ</string>
+    <string name="acc_copy_address">نسخ العنوان</string>
+    <string name="acc_no_account_paren">(لا يوجد حساب)</string>
+
+    <!-- Plain words for chain roles and entries (data/HoneChain.kt Plain) -->
+    <string name="acc_role_clock">ضابط الوقت</string>
+    <string name="acc_role_decide">لجنة التحقق</string>
+    <string name="acc_role_sensor">مستشعر</string>
+    <string name="acc_role_storage">التخزين</string>
+    <string name="acc_role_service">الخدمات</string>
+    <string name="acc_role_verifier">المُدقِّق</string>
+    <string name="acc_role_miner">المُعدِّن</string>
+    <string name="acc_role_mempool">المُرحِّل</string>
+    <string name="acc_metric_ble_crowd">مدى ازدحام Bluetooth</string>
+    <string name="acc_metric_hone_devices">أجهزة HONE القريبة</string>
+    <string name="acc_metric_mobile_ap">نقاط اتصال الهواتف القريبة</string>
+    <string name="acc_metric_wifi_aps">شبكات Wi-Fi القريبة</string>
+    <string name="acc_metric_wifi_max">أقوى إشارة Wi-Fi</string>
+    <string name="acc_metric_wifi_p50">إشارة Wi-Fi المعتادة</string>
+    <string name="acc_metric_wifi_band">Wi-Fi على %1$s GHz</string>
+    <string name="acc_metric_subghz">إشارات لاسلكية (أقل من GHz)</string>
+    <string name="acc_metric_ir">إشارات الأشعة تحت الحمراء</string>
+    <string name="acc_metric_sound">صوت الطيور</string>
+    <string name="acc_reason_proven">جديد على الخريطة وطابقه جهاز شخص آخر. يُحتسب مفيدًا بالدليل.</string>
+    <string name="acc_reason_pending">جديد على الخريطة. بانتظار أن يتحقق منه جهاز شخص آخر (حتى %1$d س تقريبًا).</string>
+    <string name="acc_reason_void">لم يؤكده أحد آخر في الوقت المحدد، لذا لا يكسب شيئًا. لا يُحتسب شيء ضدك.</string>
+    <string name="acc_entry_sent_to">أُرسل إلى %1$s</string>
+    <string name="acc_entry_from">من %1$s</string>
+    <string name="acc_entry_clock">مقابل ضبط الوقت</string>
+    <string name="acc_entry_storage">مقابل تخزين البيانات</string>
+    <string name="acc_entry_mempool">مقابل الترحيل</string>
+    <string name="acc_entry_service">مقابل الخدمات</string>
+    <string name="acc_entry_miner">مقابل التعدين</string>
+    <string name="acc_entry_sensor">مقابل الاكتشافات</string>
+    <string name="acc_entry_decide">مقابل التحقق من الاكتشافات</string>
+
+    <!-- Account keys screen, sending (active) key card -->
+    <string name="acc_keys_title">مفاتيح الحساب</string>
+    <string name="acc_no_account_setup">لم يُعدّ هذا الهاتف بحساب بعد.</string>
+    <string name="acc_add_agent_key">إضافة مفتاح وكيل</string>
+    <string name="acc_agent_wallet">محفظة الوكيل</string>
+    <string name="acc_agent_scope">يستطيع الوكيل: التسجيل والرهن على أجهزة %1$s نفسه، حتى 100 HONE. لا يستطيع الوكيل: إرسال الرموز أو تغيير المفاتيح.</string>
+    <string name="acc_err_hex">المتوقع 64 حرفًا ست عشريًا (0-9، a-f)؛ وصل %1$d</string>
+    <string name="acc_err_pw_short">استخدم كلمة مرور من %1$d أحرف على الأقل</string>
+    <string name="acc_err_pw_mismatch">كلمتا المرور غير متطابقتين</string>
+    <string name="acc_no_activity">لا توجد شاشة نشطة</string>
+    <string name="acc_active_key_tech">active key · \@%1$s</string>
+    <string name="acc_key_on_phone">على هذا الهاتف · %1$s… · مشفّر بكلمة مرورك (Argon2id) ومغلّف بمخزن مفاتيح الهاتف (%2$s). كل توقيع يعرض ما يوقّعه ويطلب كلمة المرور.</string>
+    <string name="acc_key_on_phone_bio">على هذا الهاتف · %1$s… · مشفّر بكلمة مرورك (Argon2id) ومغلّف بمخزن مفاتيح الهاتف (%2$s) · البصمة مطلوبة أيضًا. كل توقيع يعرض ما يوقّعه ويطلب كلمة المرور.</string>
+    <string name="acc_prot_tee">عتادي (TEE)</string>
+    <string name="acc_prot_hardware">عتادي</string>
+    <string name="acc_prot_software">برمجي</string>
+    <string name="acc_prot_none">لا يوجد</string>
+    <string name="acc_prot_unknown">غير معروف</string>
+    <string name="acc_remove_key">إزالة المفتاح</string>
+    <string name="acc_legacy_key">المفتاح الذي حفظه إصدار أقدم مقفل بالبصمة فقط ولم يعد يستطيع التوقيع. استورده مجددًا بكلمة مرور، أو أزله.</string>
+    <string name="acc_remove_old_key">إزالة المفتاح القديم</string>
+    <string name="acc_needs_active_key">الإرسال والدعم ومفتاح الوكيل تحتاج إلى المفتاح النشط لـ \@%1$s (وليس مفتاح النشر المستخدم للطيور). يُتحقق منه مقابل السلسلة ويُحفظ نصًا مشفّرًا فقط.</string>
+    <string name="acc_priv_label">المفتاح الخاص النشط (64 hex)</string>
+    <string name="acc_scan">مسح</string>
+    <string name="acc_new_pw_label">كلمة مرور جديدة (%1$d أحرف أو أكثر)</string>
+    <string name="acc_pw_again">كلمة المرور مرة أخرى</string>
+    <string name="acc_require_fp">طلب البصمة أيضًا</string>
+    <string name="acc_require_fp_sub">قفل إضافي. كلمة المرور مطلوبة دائمًا.</string>
+    <string name="acc_no_recover">لا أحد يستطيع استعادة كلمة المرور هذه. إن نسيتها، أزل المفتاح واستورده مجددًا.</string>
+    <string name="acc_encrypting">جارٍ التحقق والتشفير…</string>
+    <string name="acc_import_key">استيراد المفتاح النشط</string>
+    <string name="acc_remove_title">إزالة المفتاح النشط؟</string>
+    <string name="acc_remove_body">سيُمحى المفتاح المشفّر من هذا الهاتف. لن يستطيع بعدها الإرسال أو دعم أحد أو تعيين مفتاح الوكيل. لا يتأثر حسابك ولا أموالك.</string>
+
+    <!-- Confirm-and-sign dialog (every active-key signature) -->
+    <string name="acc_confirm_sign">التأكيد والتوقيع</string>
+    <string name="acc_no_hone_moves">لا شيء (لا ينتقل أي HONE)</string>
+    <string name="acc_signed_note">يُوقَّع بمفتاحك النشط. يُفتح لهذا التوقيع وحده، ثم يُقفل مجددًا.</string>
+    <string name="acc_password">كلمة المرور</string>
+    <string name="acc_too_many">محاولات خاطئة كثيرة. أعد المحاولة بعد %1$d ث.</string>
+    <string name="acc_sign">توقيع</string>
+
+    <!-- Scan active key QR -->
+    <string name="acc_scan_point">وجّه الكاميرا إلى رمز QR الخاص بالمفتاح</string>
+    <string name="acc_scan_title">مسح المفتاح النشط</string>
+    <string name="acc_scan_not_key">رمز QR هذا ليس مفتاحًا من 64 حرفًا ست عشريًا</string>
+    <string name="acc_camera_needed">يلزم إذن الكاميرا للمسح.</string>
+
+    <!-- Active key vault messages and fingerprint prompts -->
+    <string name="acc_err_chain_unread">تعذّرت قراءة المفتاح النشط للحساب من السلسلة؛ لم يُستورد</string>
+    <string name="acc_err_not_active_key">هذا ليس المفتاح النشط للحساب (المفتاح العام لا يطابق السلسلة)؛ لم يُستورد</string>
+    <string name="acc_bio_add_title">إضافة قفل البصمة</string>
+    <string name="acc_bio_add_sub">ستظل كلمة مرورك مطلوبة في كل استخدام</string>
+    <string name="acc_fp_cancel_import">أُلغيت البصمة؛ لم يُستورد</string>
+    <string name="acc_err_store">تعذّر حفظ المفتاح (%1$s)</string>
+    <string name="acc_legacy_sign">مفتاح الإرسال على هذا الهاتف يستخدم القفل القديم بالبصمة فقط. أزله واستورده مجددًا بكلمة مرور.</string>
+    <string name="acc_no_active_key">لا يوجد مفتاح نشط على هذا الهاتف</string>
+    <string name="acc_cancelled">أُلغي؛ لم يُوقَّع شيء</string>
+    <string name="acc_protection_missing">حماية المفتاح النشط مفقودة؛ أزل المفتاح واستورده مجددًا</string>
+    <string name="acc_fp_changed">تغيّرت بصماتك، فأُوقف المفتاح المحفوظ. أزله واستورده مجددًا.</string>
+    <string name="acc_bio_sign_sub">البصمة، ثم يُتحقق من كلمة مرورك</string>
+    <string name="acc_fp_cancel_sign">أُلغيت البصمة؛ لم يُوقَّع شيء</string>
+    <string name="acc_wrong_pw_left">كلمة مرور خاطئة (%1$d محاولات أخرى قبل الانتظار)</string>
+    <string name="acc_wrong_pw_wait">كلمة مرور خاطئة. انتظر %1$d ث.</string>
+    <string name="acc_tampered">المفتاح المحفوظ تالف أو تم تغييره. أزله واستورده مجددًا.</string>
+    <string name="acc_sign_failed">فشل التوقيع (%1$s)</string>
+
+    <!-- Agent key and agent wallet screens -->
+    <string name="acc_upgrade">متاح بعد ترقية الشبكة</string>
+    <string name="acc_gate_off">متاح بعد ترقية الشبكة. التوقيع معطّل حتى تُبلغ السلسلة أن مفاتيح الوكلاء مفعّلة.</string>
+    <string name="acc_revoke_agent_key">إبطال مفتاح الوكيل</string>
+    <string name="acc_revoke_action">إبطال مفتاح الوكيل (REVOKE_AGENT_KEY)</string>
+    <string name="acc_agent_key_dest">\@%1$s مفتاح الوكيل %2$s…</string>
+    <string name="acc_stake_cap_note">حد الرهن: %1$s (%2$s hunits). يتصرف الوكيل بصفته \@%3$s نفسه، ولصالح \@%3$s فقط.</string>
+    <string name="acc_current_agent_key">مفتاح الوكيل الحالي على السلسلة: %1$s…</string>
+    <string name="acc_needs_sending_key">تعيين مفتاح الوكيل يحتاج إلى مفتاح الإرسال أولًا.</string>
+    <string name="acc_set_agent_key">تعيين مفتاح الوكيل</string>
+    <string name="acc_set_action">تعيين مفتاح الوكيل (SET_AGENT_KEY)</string>
+    <string name="acc_make_on_phone">إنشاء مفتاح على هذا الهاتف</string>
+    <string name="acc_from_my_agents">من وكلائي</string>
+    <string name="acc_generate_agent_key">توليد مفتاح الوكيل</string>
+    <string name="acc_agent_pub_note">المفتاح العام للوكيل (يبقى النصف الخاص في مخزن مفاتيح هذا الهاتف):</string>
+    <string name="acc_discard_make_another">تجاهل وإنشاء آخر</string>
+    <string name="acc_agent_pub_label">المفتاح العام للوكيل (64 hex)</string>
+    <string name="acc_agent_pub_support">%1$d/64 · مفتاح عام فقط، وليس مفتاحًا خاصًا أبدًا</string>
+    <string name="acc_already_agent_key">هذا المفتاح هو مفتاح الوكيل بالفعل</string>
+    <string name="acc_review_sign">المراجعة والتوقيع</string>
+    <string name="acc_revoke_upgrade">إبطال · %1$s</string>
+    <string name="acc_no_agent_key_for">لا يوجد مفتاح وكيل معيّن لـ \@%1$s.</string>
+    <string name="acc_no_agent_key_yet">لا يوجد مفتاح وكيل بعد.</string>
+    <string name="acc_agent_key_line">مفتاح الوكيل %1$s…</string>
+    <string name="acc_agent_key_line_phone">مفتاح الوكيل %1$s… · أُنشئ على هذا الهاتف</string>
+    <string name="acc_staked_of">مرهون %1$s من %2$s</string>
+    <string name="acc_room_left">المتبقي: %1$s</string>
+    <string name="acc_seats">المقاعد</string>
+    <string name="acc_stakes_unlisted">لا تعرض الشبكة رهون الوكيل لكل مقعد بعد.</string>
+    <string name="acc_nothing_staked">لم يرهن الوكيل شيئًا.</string>
+    <string name="acc_revoke_needs_key">الإبطال يحتاج إلى مفتاح الإرسال على هذا الهاتف (مفاتيح الحساب).</string>
+    <string name="acc_revoke_note">الإبطال يوقف الوكيل فورًا. ما رهنه يبقى في مكانه ويبقى ملكك.</string>
+
+    <!-- Keys, grants and node (for experts) -->
+    <string name="acc_keys_kicker">الإعدادات · للخبراء</string>
+    <string name="acc_keys_grants_title">المفاتيح والأذونات والعقدة</string>
+    <string name="acc_keys_intro">لن تحتاج إلى هذه أبدًا لتكسب أو ترسل. يشرح كل صف ما هو بكلمات بسيطة، مع الاسم التقني تحته.</string>
+    <string name="acc_your_account">حسابك</string>
+    <string name="acc_tech_account">account · owner key</string>
+    <string name="acc_none">لا يوجد</string>
+    <string name="acc_owner_detail">مفتاح المالك يتحكم في الحساب ويبقى خارج هذا الهاتف. احفظ نسخته الاحتياطية في مكان آمن؛ لا أحد في Honemesh يستطيع استعادته.</string>
+    <string name="acc_tech_active">active key</string>
+    <string name="acc_on_phone">على هذا الهاتف</string>
+    <string name="acc_not_here">ليس هنا</string>
+    <string name="acc_sending_detail">يرسل HONE ويدعم الآخرين. مشفّر بكلمة مرورك؛ كل استخدام يعرض ما يوقّعه ويطلب كلمة المرور.</string>
+    <string name="acc_manage">إدارة</string>
+    <string name="acc_add_sending_key">إضافة مفتاح الإرسال</string>
+    <string name="acc_posting_key">مفتاح النشر</string>
+    <string name="acc_tech_posting">posting key</string>
+    <string name="acc_posting_detail">يوقّع تقارير الطيور والصور. لا يستطيع نقل HONE.</string>
+    <string name="acc_share_key">مفتاح المشاركة</string>
+    <string name="acc_tech_memo">memo key</string>
+    <string name="acc_share_detail">يفتح المواقع التي يشاركها الآخرون معك.</string>
+    <string name="acc_hide_key">مفتاح الإخفاء</string>
+    <string name="acc_tech_hide">hide key · hardware grant · Find My</string>
+    <string name="acc_granted_or_not">ممنوح أو غير معيّن</string>
+    <string name="acc_hide_detail">يتيح لأجهزتك أن تقول «هذا لي» دون إخبار أي أحد آخر.</string>
+    <string name="acc_sharing_perms">أذونات المشاركة</string>
+    <string name="acc_tech_grants">grants · monthly keys</string>
+    <plurals name="acc_shared_with_you">
+        <item quantity="zero">%1$d مشاركة معك</item>
+        <item quantity="one">مشاركة واحدة (%1$d) معك</item>
+        <item quantity="two">مشاركتان (%1$d) معك</item>
+        <item quantity="few">%1$d مشاركات معك</item>
+        <item quantity="many">%1$d مشاركة معك</item>
+        <item quantity="other">%1$d مشاركة معك</item>
+    </plurals>
+    <string name="acc_sharing_detail">مَن يستطيع رؤية أين كانت أغراضك، وأغراض مَن تستطيع رؤيتها. أبطل الإذن في أي وقت؛ تبقى الأشهر الماضية مقروءة حتى تنتهي.</string>
+    <string name="acc_keys_and_sharing">المفاتيح والمشاركة</string>
+    <string name="acc_device_keys">مفاتيح الأجهزة</string>
+    <string name="acc_tech_device">role keys · seat key · sensor ids</string>
+    <plurals name="acc_n_devices">
+        <item quantity="zero">%1$d جهاز</item>
+        <item quantity="one">جهاز واحد (%1$d)</item>
+        <item quantity="two">جهازان (%1$d)</item>
+        <item quantity="few">%1$d أجهزة</item>
+        <item quantity="many">%1$d جهازًا</item>
+        <item quantity="other">%1$d جهاز</item>
+    </plurals>
+    <string name="acc_device_detail">مفتاح واحد لكل جهاز. هذا الهاتف: %1$s.</string>
+    <string name="acc_helper">مساعد هذا الهاتف</string>
+    <string name="acc_tech_node">node · bootstrap peers · rounds 30 s</string>
+    <string name="acc_connected">متصل</string>
+    <string name="acc_stopped">متوقف</string>
+    <plurals name="acc_talking_to">
+        <item quantity="zero">يتواصل مع %1$d جهاز</item>
+        <item quantity="one">يتواصل مع جهاز واحد (%1$d)</item>
+        <item quantity="two">يتواصل مع جهازين (%1$d)</item>
+        <item quantity="few">يتواصل مع %1$d أجهزة</item>
+        <item quantity="many">يتواصل مع %1$d جهازًا</item>
+        <item quantity="other">يتواصل مع %1$d جهاز</item>
+    </plurals>
+    <string name="acc_detail_round"> · الجولة %1$s</string>
+    <string name="acc_detail_seat"> · المقعد %1$s</string>
+    <string name="acc_node_details">تفاصيل العقدة</string>
+    <string name="acc_name_on_birds">الاسم على الطيور التي سمّيتها</string>
+    <string name="acc_tech_namer">namer identity</string>
+    <string name="acc_hidden">مخفي</string>
+    <string name="acc_name_detail">هل يظهر اسم حسابك على الطيور التي سمّيتها (الإعدادات ‹ الطيور).</string>
+
+    <!-- Bring people in (sponsor) -->
+    <string name="acc_tab_invite">دعوة</string>
+    <string name="acc_tab_vouchers">القسائم</string>
+    <string name="acc_tab_backed">المدعومون</string>
+    <string name="acc_invite_link">رابط دعوتك</string>
+    <string name="acc_copy_link">نسخ الرابط</string>
+    <string name="acc_share">مشاركة</string>
+    <string name="acc_share_invite">مشاركة الدعوة</string>
+    <string name="acc_invite_note">يخبر الرابط HONE مَن دعاهم. لا يحمل أي مفتاح ولا ينقل أي HONE.</string>
+    <string name="acc_back_listener_title">ادعم مستمعًا جديدًا</string>
+    <string name="acc_back_listener_body">أعِر HONE لمستمع شخص ما ليكسب من اليوم الأول. يبقى ملكك ويعود إليك كلما نمت مدخراته.</string>
+    <string name="acc_free_amount">%1$s متاح للاستخدام</string>
+    <string name="acc_back_a_listener">ادعم مستمعًا</string>
+    <string name="acc_vouchers_body">ادفع مسبقًا لمستمعين جدد. القسيمة أحادية الاستخدام لشخص واحد؛ ومتعددة الاستخدام (لنادٍ أو صف) لها عدد من الأماكن. لكل قسيمة مهلة للمطالبة؛ يعود إليك HONE غير المُطالب به عند انتهائها، ويمكنك الإلغاء واسترداد المبلغ في أي وقت قبل ذلك.</string>
+    <string name="acc_vouchers_later">إنشاء القسائم من الهاتف قادم في تحديث قريب للتطبيق.</string>
+    <string name="acc_vouchers_tech">SPONSOR_VOUCHER_CREATE / CANCEL · SENSOR_SEAT_CLAIM · حتى 100 مكان، مهلة 30 يومًا</string>
+    <string name="acc_backed_intro">المستمعون الذين تدعمهم. يعود HONE الخاص بك كلما نمت مدخرات كل منهم.</string>
+    <string name="acc_no_hone_account">لا يوجد حساب HONE على هذا الهاتف.</string>
+    <string name="acc_back_nobody">لا تدعم أحدًا بعد.</string>
+    <string name="acc_backed_device">\@%1$s · الجهاز %2$s</string>
+    <string name="acc_paid_back">رُدّ %1$s من %2$s</string>
+    <string name="acc_take_back_hint">%1$s · يمكنك استرداده من المحفظة ‹ ادعم شخصًا</string>
+    <string name="acc_stake_on">رهن %1$s على %2$s</string>
+
+    <!-- Sign in / reset password (first run) -->
+    <string name="acc_email_becomes">يصبح حساب البريد هذا \@%1$s: الحساب نفسه والبيانات نفسها كما على هذا الهاتف.</string>
+    <string name="acc_google_continue">المتابعة باستخدام Google</string>
+    <string name="acc_google_failed_short">تعذّر تسجيل الدخول باستخدام Google.</string>
+    <string name="acc_forgot_pw">نسيت كلمة المرور؟</string>
+    <string name="acc_reset_title">إعادة تعيين كلمة المرور</string>
+    <string name="acc_reset_body">سنرسل إليك رمزًا من 6 أرقام بالبريد الإلكتروني. يعمل لمدة 10 دقائق.</string>
+    <string name="acc_reset_new_pw">كلمة مرور جديدة (10 أحرف أو أكثر)</string>
+    <string name="acc_send_code">إرسال الرمز</string>
+    <string name="acc_set_new_pw">تعيين كلمة مرور جديدة</string>
+    <string name="acc_back_to_sign_in">العودة إلى تسجيل الدخول</string>
+    <string name="acc_camera">الكاميرا</string>
+    <string name="acc_tier_tech">Tier %1$s · %2$s kHz %3$s · %4$s kbps</string>
+    <string name="acc_tier_tech_noise">Tier %1$s · %2$s kHz %3$s · %4$s kbps · background %5$s dB</string>
+
+    <!-- Account server and Google sign-in errors -->
+    <string name="acc_err_generic">حدث خطأ ما (%1$d). أعد المحاولة.</string>
+    <string name="acc_err_offline">لا يوجد اتصال. تحقق من الإنترنت وأعد المحاولة.</string>
+    <string name="acc_err_sign_in_first">يُرجى تسجيل الدخول أولًا.</string>
+    <string name="acc_err_import_posting">استورد مفتاح النشر أولًا (الإعدادات ‹ مفاتيح الحساب).</string>
+    <string name="acc_google_not_setup">تسجيل الدخول باستخدام Google غير مُعدّ بعد.</string>
+    <string name="acc_google_failed">تعذّر تسجيل الدخول باستخدام Google. يُرجى إعادة المحاولة.</string>
+    <string name="acc_google_cancelled">أُلغي تسجيل الدخول باستخدام Google أو لم يكن متاحًا. يُرجى إعادة المحاولة.</string>
+</resources>

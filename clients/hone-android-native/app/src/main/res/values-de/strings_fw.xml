@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firmware install, How to and language. crowd_* strings live in strings_crowd.xml. -->
+<resources>
+    <string name="fw_title">HONE-Firmware</string>
+    <string name="fw_open">HONE-Firmware installieren / aktualisieren</string>
+    <string name="fw_back">Zurück</string>
+    <string name="fw_intro">Dein Handy kann die HONE-Firmware auf deinen Flipper spielen. Nimm ein USB-C-Kabel, wenn du eins hast, sonst geht auch Bluetooth. Dein Flipper funktioniert die ganze Zeit weiter und nichts geht verloren.</string>
+    <string name="fw_link_usb">Flipper per USB-Kabel verbunden</string>
+    <string name="fw_link_ble">Flipper per Bluetooth gekoppelt</string>
+    <string name="fw_link_none">Kein Flipper gefunden. Steck das USB-Kabel ein oder kopple ihn per Bluetooth.</string>
+    <string name="fw_latest">Neueste HONE-Firmware: %1$s</string>
+    <string name="fw_none_yet">Es ist noch keine HONE-Firmware veröffentlicht.</string>
+    <string name="fw_checking">Suche nach der neuesten Firmware…</string>
+    <string name="fw_no_key">Diese App-Version hat noch keinen Firmware-Schlüssel und installiert daher nichts. Aktualisiere zuerst die App.</string>
+    <string name="fw_install">%1$s installieren</string>
+    <string name="fw_retry">Erneut versuchen (macht dort weiter, wo es aufgehört hat)</string>
+    <string name="fw_done">Fertig. Dein Flipper läuft mit %1$s (über %2$s).</string>
+    <string name="fw_failed">Angehalten bei „%1$s“: %2$s</string>
+    <string name="fw_safe">Abbrechen ist sicher: Dein Flipper ändert sich erst, wenn jede Datei geprüft wurde.</string>
+    <string name="fw_pair_title">Per Bluetooth koppeln (einmalig)</string>
+    <string name="fw_pair_steps">1. Am Flipper: Settings → Bluetooth → On.\n2. Am Handy auf „Bluetooth-Einstellungen öffnen“ tippen und deinen Flipper wählen.\n3. Der Flipper zeigt einen 6-stelligen Code. Prüf, ob er mit dem Handy übereinstimmt, und tippe auf Koppeln.</string>
+    <string name="fw_pair_open">Bluetooth-Einstellungen öffnen</string>
+    <string name="fw_cable_title">Mit USB-Kabel</string>
+    <string name="fw_cable_steps">Verbinde Handy und Flipper mit einem USB-C-Kabel. Erlaube HONE das USB-Gerät, wenn du gefragt wirst. Kein Koppeln nötig.</string>
+    <string name="fw_stock_title">Läuft dein Flipper mit der offiziellen Firmware?</string>
+    <string name="fw_stock_body">Die HONE-Firmware ist freiwillig. Sie fügt die HONE-Erkennung hinzu und behält die üblichen Flipper-Apps. Du kannst jederzeit zur offiziellen Firmware zurück.</string>
+    <string name="fw_stock_agree">Ich möchte die HONE-Firmware installieren</string>
+    <string name="fw_switch_back">Zurück zur offiziellen Firmware</string>
+    <string name="fw_switch_back_body">Installiert die offizielle Flipper-Firmware mit denselben Prüfungen. Deine Dateien auf der SD-Karte bleiben. Du kannst auch qFlipper auf einem Computer nutzen.</string>
+    <string name="fw_step_MANIFEST">Version wird geprüft</string>
+    <string name="fw_step_DOWNLOAD">wird heruntergeladen</string>
+    <string name="fw_step_CONNECT">Verbindung zum Flipper</string>
+    <string name="fw_step_CHECK">Akku und Speicher werden geprüft</string>
+    <string name="fw_step_UPLOAD">wird auf den Flipper kopiert</string>
+    <string name="fw_step_VERIFY">Kopie wird geprüft</string>
+    <string name="fw_step_START">Update wird gestartet</string>
+    <string name="fw_step_REBOOT">Flipper startet neu</string>
+    <string name="fw_step_CONFIRM">neue Version wird bestätigt</string>
+    <string name="fw_keep_close">Lass Handy und Flipper nah beieinander, bis das fertig ist.</string>
+
+    <string name="howto_title">Anleitungen</string>
+    <string name="howto_open">Anleitungen</string>
+    <string name="howto_apk">HONE-App installieren</string>
+    <string name="howto_usb">Firmware per USB-Kabel</string>
+    <string name="howto_ble">Firmware per Bluetooth</string>
+    <string name="howto_stock">Zurück zur offiziellen Firmware</string>
+    <string-array name="howto_apk_steps">
+        <item>Öffne auf deinem Android-Handy honemesh.net/app.</item>
+        <item>Tippe auf „App herunterladen“.</item>
+        <item>Wenn das Handy fragt, erlaube deinem Browser, Apps zu installieren.</item>
+        <item>Öffne die heruntergeladene Datei und tippe auf Installieren.</item>
+        <item>Öffne HONE und erteile die Berechtigungen, die es erklärt.</item>
+    </string-array>
+    <string-array name="howto_usb_steps">
+        <item>Lade den Flipper auf mindestens 30 %, oder lass ihn am Strom.</item>
+        <item>Verbinde Handy und Flipper mit einem USB-C-Kabel.</item>
+        <item>Öffne in HONE Geräte → Flipper → HONE-Firmware installieren / aktualisieren.</item>
+        <item>Erlaube HONE das USB-Gerät.</item>
+        <item>Tippe auf Installieren und lass das Kabel stecken, bis der Flipper neu startet.</item>
+        <item>Fertig: HONE zeigt die neue Version.</item>
+    </string-array>
+    <string-array name="howto_ble_steps">
+        <item>Am Flipper: Settings → Bluetooth → On.</item>
+        <item>Am Handy: Bluetooth-Einstellungen → deinen Flipper wählen → 6-stelligen Code prüfen → Koppeln.</item>
+        <item>Öffne in HONE Geräte → Flipper → HONE-Firmware installieren / aktualisieren.</item>
+        <item>Tippe auf Installieren. Lass das Handy neben dem Flipper.</item>
+        <item>Der Flipper startet von selbst neu und HONE bestätigt die Version.</item>
+    </string-array>
+    <string-array name="howto_stock_steps">
+        <item>Öffne in HONE Geräte → Flipper → HONE-Firmware installieren / aktualisieren.</item>
+        <item>Tippe auf „Zurück zur offiziellen Firmware“.</item>
+        <item>Verbinde per USB-Kabel oder Bluetooth, wie beim Installieren.</item>
+        <item>Tippe auf Installieren. Deine Dateien auf der SD-Karte bleiben.</item>
+        <item>Oder nutze qFlipper auf einem Computer: Install from file / Update.</item>
+    </string-array>
+
+    <string name="lang_title">Sprache</string>
+    <string name="lang_system">Sprache des Handys</string>
+    <string name="lang_mt_note">Maschinell übersetzt; Korrekturen willkommen.</string>
+</resources>

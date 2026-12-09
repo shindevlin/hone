@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firmware install, How to and language. crowd_* keys live in strings_crowd.xml. -->
+<resources>
+    <string name="fw_title">Firmware HONE</string>
+    <string name="fw_open">Instalar / atualizar o firmware HONE</string>
+    <string name="fw_back">Voltar</string>
+    <string name="fw_intro">Seu celular pode instalar o firmware HONE no seu Flipper. Use um cabo USB-C se tiver; se não, o Bluetooth também funciona. O Flipper continua funcionando o tempo todo e nada se perde.</string>
+    <string name="fw_link_usb">Flipper conectado por cabo USB</string>
+    <string name="fw_link_ble">Flipper pareado por Bluetooth</string>
+    <string name="fw_link_none">Nenhum Flipper encontrado. Conecte o cabo USB ou pareie por Bluetooth.</string>
+    <string name="fw_latest">Firmware HONE mais recente: %1$s</string>
+    <string name="fw_none_yet">Ainda não há nenhuma versão do firmware HONE publicada.</string>
+    <string name="fw_checking">Procurando o firmware mais recente…</string>
+    <string name="fw_no_key">Esta versão do app ainda não tem a chave de versões do firmware, então não vai instalar nada. Atualize o app primeiro.</string>
+    <string name="fw_install">Instalar %1$s</string>
+    <string name="fw_retry">Tentar de novo (continua de onde parou)</string>
+    <string name="fw_done">Pronto. Seu Flipper está com %1$s (via %2$s).</string>
+    <string name="fw_failed">Parou em “%1$s”: %2$s</string>
+    <string name="fw_safe">Pode interromper sem risco: o Flipper só muda depois que todos os arquivos forem verificados.</string>
+    <string name="fw_pair_title">Parear por Bluetooth (só uma vez)</string>
+    <string name="fw_pair_steps">1. No Flipper: Settings → Bluetooth → On.\n2. No celular, toque em “Abrir configurações de Bluetooth” e escolha seu Flipper.\n3. O Flipper mostra um código de 6 dígitos. Confira se é igual ao do celular e toque em Parear.</string>
+    <string name="fw_pair_open">Abrir configurações de Bluetooth</string>
+    <string name="fw_cable_title">Usando um cabo USB</string>
+    <string name="fw_cable_steps">Conecte o celular e o Flipper com um cabo USB-C. Quando pedir, permita que o HONE use o dispositivo USB. Não precisa parear.</string>
+    <string name="fw_stock_title">Seu Flipper está com o firmware oficial?</string>
+    <string name="fw_stock_body">O firmware HONE é opcional. Ele adiciona a detecção do HONE e mantém os apps de sempre do Flipper. Você pode voltar ao firmware oficial a qualquer momento.</string>
+    <string name="fw_stock_agree">Quero instalar o firmware HONE</string>
+    <string name="fw_switch_back">Voltar ao firmware oficial</string>
+    <string name="fw_switch_back_body">Instala o firmware oficial do Flipper com as mesmas verificações. Os arquivos do cartão SD são mantidos. Você também pode usar o qFlipper em um computador.</string>
+    <string name="fw_step_MANIFEST">verificando a versão</string>
+    <string name="fw_step_DOWNLOAD">baixando</string>
+    <string name="fw_step_CONNECT">conectando ao Flipper</string>
+    <string name="fw_step_CHECK">verificando bateria e espaço</string>
+    <string name="fw_step_UPLOAD">copiando para o Flipper</string>
+    <string name="fw_step_VERIFY">verificando a cópia</string>
+    <string name="fw_step_START">iniciando a atualização</string>
+    <string name="fw_step_REBOOT">Flipper reiniciando</string>
+    <string name="fw_step_CONFIRM">confirmando a nova versão</string>
+    <string name="fw_keep_close">Mantenha o celular e o Flipper perto até terminar.</string>
+
+    <string name="howto_title">Como fazer</string>
+    <string name="howto_open">Como fazer (guias)</string>
+    <string name="howto_apk">Instalar o app HONE</string>
+    <string name="howto_usb">Firmware por cabo USB</string>
+    <string name="howto_ble">Firmware por Bluetooth</string>
+    <string name="howto_stock">Voltar ao firmware oficial</string>
+    <string-array name="howto_apk_steps">
+        <item>No seu celular Android, abra honemesh.net/app.</item>
+        <item>Toque em “Baixar o app”.</item>
+        <item>Quando o celular pedir, permita que o navegador instale apps.</item>
+        <item>Abra o arquivo baixado e toque em Instalar.</item>
+        <item>Abra o HONE e conceda as permissões que ele explica.</item>
+    </string-array>
+    <string-array name="howto_usb_steps">
+        <item>Carregue o Flipper até pelo menos 30%, ou deixe-o na tomada.</item>
+        <item>Conecte o celular e o Flipper com um cabo USB-C.</item>
+        <item>No HONE, abra Dispositivos → Flipper → Instalar / atualizar o firmware HONE.</item>
+        <item>Permita que o HONE use o dispositivo USB.</item>
+        <item>Toque em Instalar e deixe o cabo conectado até o Flipper reiniciar.</item>
+        <item>Pronto: o HONE mostra a nova versão.</item>
+    </string-array>
+    <string-array name="howto_ble_steps">
+        <item>No Flipper: Settings → Bluetooth → On.</item>
+        <item>No celular: configurações de Bluetooth → escolha seu Flipper → confira o código de 6 dígitos → Parear.</item>
+        <item>No HONE, abra Dispositivos → Flipper → Instalar / atualizar o firmware HONE.</item>
+        <item>Toque em Instalar. Mantenha o celular ao lado do Flipper.</item>
+        <item>O Flipper reinicia sozinho e o HONE confirma a versão.</item>
+    </string-array>
+    <string-array name="howto_stock_steps">
+        <item>No HONE, abra Dispositivos → Flipper → Instalar / atualizar o firmware HONE.</item>
+        <item>Toque em “Voltar ao firmware oficial”.</item>
+        <item>Conecte por cabo USB ou Bluetooth, como na instalação.</item>
+        <item>Toque em Instalar. Os arquivos do cartão SD são mantidos.</item>
+        <item>Ou use o qFlipper em um computador: Install from file / Update.</item>
+    </string-array>
+
+    <string name="lang_title">Idioma</string>
+    <string name="lang_system">Idioma do celular</string>
+    <string name="lang_mt_note">Tradução automática; correções são bem-vindas.</string>
+</resources>

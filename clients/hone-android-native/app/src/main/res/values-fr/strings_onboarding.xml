@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sign up / sign in -->
+    <string name="ob_welcome_title">Découvrez qui chante chez vous</string>
+    <string name="ob_welcome_sub">HONE transforme votre téléphone, ou la caméra de sécurité que vous avez déjà, en oreille attentive à la nature.</string>
+    <string name="ob_name">Votre prénom</string>
+    <string name="ob_email">E-mail</string>
+    <string name="ob_password">Mot de passe (10 caractères minimum)</string>
+    <string name="ob_invite_code">Code d\'invitation (facultatif)</string>
+    <string name="ob_consent_ref">Les récompenses de vos découvertes vont à la personne qui vous a invité (%1$s) jusqu\'à ce que vous passiez à HONE.</string>
+    <string name="ob_consent_pool">Les récompenses de vos découvertes vont à la cagnotte commune jusqu\'à ce que vous passiez à HONE.</string>
+    <string name="ob_create">Créer mon compte</string>
+    <string name="ob_have_account">J\'ai déjà un compte</string>
+    <string name="ob_sign_in">Se connecter</string>
+    <string name="ob_new_account">Créer plutôt un compte</string>
+    <string name="ob_send_code">M\'envoyer un code par e-mail</string>
+    <string name="ob_code_label">Code à 6 chiffres</string>
+    <string name="ob_code_hint">Nous vous enverrons un code à 6 chiffres par e-mail. Il est valable 10 minutes. Pas besoin de mot de passe.</string>
+    <string name="ob_use_password">Utiliser plutôt un mot de passe</string>
+    <string name="ob_use_code">Recevoir plutôt un code par e-mail</string>
+    <string name="ob_skip">Plus tard</string>
+    <string name="ob_import_key">Vous utilisez déjà HONE ? Importez une clé existante</string>
+    <string name="ob_verify_title">Consultez vos e-mails</string>
+    <string name="ob_verify_body">Nous avons envoyé un code à 6 chiffres à %1$s.</string>
+    <string name="ob_verify_code">Code à 6 chiffres</string>
+    <string name="ob_verify_button">Vérifier</string>
+    <string name="ob_verify_later">Plus tard</string>
+    <string name="ob_verify_resend">Envoyer un nouveau code</string>
+    <string name="ob_verify_reminder">Rappel : confirmez votre e-mail dans les Paramètres pour vous connecter sur un autre téléphone.</string>
+    <string name="ob_verify_nudge">Vérifiez votre e-mail pour pouvoir vous connecter sur un autre téléphone.</string>
+    <string name="ob_verified">E-mail vérifié</string>
+
+    <!-- First run -->
+    <string name="fr_welcome">Bienvenue, %1$s. Découvrons qui chante chez vous.</string>
+    <string name="fr_welcome_noname">Bienvenue. Découvrons qui chante chez vous.</string>
+    <string name="fr_scanning">Recherche de caméras sur votre Wi-Fi…</string>
+    <string name="fr_found_one">Ajouter une caméra : nous avons trouvé 1 caméra sur votre Wi-Fi : %1$s.</string>
+    <string name="fr_found_many">Ajouter une caméra : nous avons trouvé %1$d caméras sur votre Wi-Fi.</string>
+    <string name="fr_found_none">Nous n\'avons trouvé aucune caméra sur votre Wi-Fi.</string>
+    <string name="fr_needs_wifi">Connectez ce téléphone au même Wi-Fi que votre caméra, puis réessayez.</string>
+    <string name="fr_use_this">Utiliser celle-ci</string>
+    <string name="fr_scan_again">Chercher à nouveau</string>
+    <string name="fr_use_mic">Utiliser plutôt le micro de ce téléphone</string>
+    <string name="fr_cam_login">Identifiant et mot de passe de la caméra</string>
+    <string name="fr_cam_login_hint">Les mêmes que dans l\'app de votre caméra. Ils restent sur ce téléphone, verrouillés.</string>
+    <string name="fr_cam_user">Identifiant de la caméra</string>
+    <string name="fr_cam_pass">Mot de passe de la caméra</string>
+    <string name="fr_connect">Connecter</string>
+    <string name="fr_testing">Écoute de votre caméra pendant quelques secondes…</string>
+    <string name="fr_tier_a">Excellent. Votre caméra entend tout, des plus petits passereaux aux chouettes.</string>
+    <string name="fr_tier_b">Bien. Votre caméra entend bien la plupart des oiseaux.</string>
+    <string name="fr_tier_c">Basique. Votre caméra entend bien les sons graves, comme les chouettes, les tourterelles, les grenouilles et les engoulevents. Parfait pour l\'écoute nocturne.</string>
+    <string name="fr_no_audio">Cette caméra n\'envoie pas de son. Vérifiez que son micro est activé dans l\'app de la caméra, puis réessayez.</string>
+    <string name="fr_bad_login">Identifiant ou mot de passe incorrect. Réessayez.</string>
+    <string name="fr_cant_reach">Impossible de se connecter à cette caméra. Vérifiez qu\'elle est allumée et sur le même Wi-Fi.</string>
+    <string name="fr_continue">Continuer</string>
+    <string name="fr_privacy">Nous utilisons uniquement le son, jamais la vidéo. Toute voix humaine est supprimée immédiatement.</string>
+    <string name="fr_rules_tick">J\'ai vérifié la réglementation locale et je veux commencer.</string>
+    <string name="fr_start">Commencer l\'écoute</string>
+    <string name="fr_listening">Écoute en cours… Nous vous préviendrons dès que nous entendrons votre premier oiseau.</string>
+    <string name="fr_runs_when">Votre station caméra écoute quand ce téléphone est en charge et connecté au Wi-Fi.</string>
+    <string name="fr_done">Terminé</string>
+
+    <!-- Stations screen -->
+    <string name="st_title">Écoute</string>
+    <string name="st_add">Ajouter une caméra</string>
+    <string name="st_paused">En pause : branchez le téléphone et connectez-vous au Wi-Fi pour écouter.</string>
+    <string name="st_running">Écoute en cours</string>
+    <string name="st_unreachable">Caméra injoignable. Nouvel essai bientôt.</string>
+    <string name="st_stats">%1$d oiseaux entendus · %2$d voix supprimées</string>
+    <string name="st_checked">%1$d sons analysés</string>
+    <string name="st_remove">Retirer</string>
+    <string name="st_mic">Micro de ce téléphone</string>
+
+    <!-- Notifications -->
+    <string name="nt_channel">Oiseaux</string>
+    <string name="nt_first_bird">Premier oiseau ! Un(e) %1$s chantait à %2$s.</string>
+    <string name="nt_digest">Cette nuit : %1$d espèces, %2$d chants. %3$d nouvelles dans votre liste.</string>
+    <string name="nt_milestone">%1$d espèces chez vous !</string>
+    <string name="nt_first_area">Une première dans votre zone : %1$s.</string>
+    <string name="nt_rarest">Le plus rare ce mois-ci chez vous : %1$s.</string>
+    <string name="nt_station_service">Écoute de votre caméra</string>
+    <string name="set_digest">Résumé matinal des oiseaux de la nuit</string>
+    <string name="set_advanced">Avancé</string>
+    <string name="nt_alerts_channel">Alertes d\'écoute</string>
+    <string name="nt_mic_paused">Écoute en pause — touchez pour reprendre</string>
+    <string name="nt_mic_paused_body">Android a coupé le micro de HONE en arrière-plan. Touchez pour ouvrir HONE et continuer à écouter les oiseaux.</string>
+    <string name="nt_battery_title">Batterie faible</string>
+    <string name="nt_battery_low">Batterie à %1$d %%. L\'écoute des oiseaux est en pause jusqu\'à ce que vous branchiez votre téléphone.</string>
+    <string name="nt_battery_weak">Batterie à %1$d %% alors qu\'elle est en charge. Essayez un chargeur plus puissant pour que HONE puisse continuer à écouter.</string>
+    <string name="set_publish_tiered">Publier selon l\'aire locale</string>
+    <string name="set_publish_tiered_sub" formatted="false">Activé : 60 % pour les oiseaux locaux, 70 % si la liste locale est inconnue, 85 % pour les espèces rares. Désactivé : 70 % pour tous. Un oiseau entendu deux fois en 15 minutes est toujours publié.</string>
+    <string name="bd_tab_mine">Moi</string>
+    <string name="bd_tab_around">Autour de moi</string>
+    <string name="bd_tab_everyone">Tout le monde</string>
+    <string name="bd_tab_map">Carte</string>
+    <string name="bd_around_intro">Les oiseaux de votre zone, captés par tous les téléphones et caméras à l\'écoute près d\'ici.</string>
+    <string name="bd_around_loading">Recherche des oiseaux autour de vous…</string>
+    <string name="bd_around_offline">Impossible de charger les oiseaux autour de vous pour le moment. Vérifiez votre connexion Internet ou activez la localisation.</string>
+    <string name="bd_around_empty">Rien pour l\'instant. Continuez d\'écouter : les oiseaux apparaissent au bout de quelques jours.</string>
+    <string name="set_labels_share">Aidez à améliorer l\'identification : partagez vos réponses oui/non.</string>
+    <string name="set_labels_share_sub">Désactivé sauf si vous l\'activez. Seuls l\'oiseau, le score et votre réponse sont envoyés, jamais le son.</string>
+</resources>

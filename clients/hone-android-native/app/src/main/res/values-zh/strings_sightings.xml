@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things -->
+    <string name="sig_findmy_title">查找我的物品</string>
+    <string name="sig_search_again">重新搜索</string>
+    <string name="sig_unlocated">无位置</string>
+
+    <!-- Find my things, plain view -->
+    <string name="sig_things_loading">正在查看最近 7 天…</string>
+    <string name="sig_things_empty">还没有物品。可在“密钥和共享”中添加标签、Flipper 或旧手机。</string>
+    <string name="sig_seen">%1$s被发现</string>
+    <string name="sig_seen_within">%1$s被发现 · 误差约 %2$d 米</string>
+    <string name="sig_not_seen">最近 7 天内未被发现</string>
+    <string name="sig_things_cell_line">单元格 %1$s · %2$d dBm · 经由 %3$s</string>
+    <string name="sig_show_on_map">在地图上显示</string>
+    <string name="sig_keys_and_sharing">密钥和共享</string>
+    <string name="sig_things_privacy">其他 HONE 设备能发现你的物品，但不知道它们是什么、属于谁。只有你和你共享的人能看到它们去过哪里。</string>
+    <string name="sig_just_now">刚刚</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="other">%1$d 分钟前</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="other">%1$d 小时前</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing -->
+    <string name="sig_findmy_intro">最近 7 天。目击记录：仅限这部手机（索引器稍后推出）。账户：%1$s</string>
+    <string name="sig_wallet_keys_title">这部手机上的钱包密钥</string>
+    <string name="sig_role_has">%1$s 有</string>
+    <string name="sig_role_missing">%1$s 无</string>
+    <string name="sig_active_in_wallet">active：钱包</string>
+    <string name="sig_help_memo">memo 密钥：解密发送到你账户的位置共享。</string>
+    <string name="sig_help_posting">posting 密钥：为这部手机上传的鸟类内容签名。</string>
+    <string name="sig_key_bad_hex">应为 64 个十六进制字符（0-9、a-f）；实际为 %1$d 个</string>
+    <string name="sig_key_imported_unregistered">%1$s 密钥已导入（未在链上注册）</string>
+    <string name="sig_key_imported_matches">%1$s 密钥已导入（与链上一致）</string>
+    <string name="sig_key_field">%1$s 私钥（64 位十六进制）</string>
+    <string name="sig_key_import">导入 %1$s 密钥</string>
+    <string name="sig_my_devices">我的设备</string>
+    <string name="sig_device_name">设备名称</string>
+    <string name="sig_device_pub">设备公钥（64 位十六进制）</string>
+    <string name="sig_add_device">添加设备</string>
+    <string name="sig_share_title">共享设备位置</string>
+    <string name="sig_share_with">共享给哪个账户</string>
+    <string name="sig_unknown_device">未知设备</string>
+    <string name="sig_error">错误</string>
+    <string name="sig_share_status">共享 %1$s -> %2$s：%3$s</string>
+    <string name="sig_revoke_status">撤销 %1$s -> %2$s：%3$s</string>
+    <string name="sig_sign_share">共享位置</string>
+    <string name="sig_sign_revoke">撤销位置共享</string>
+    <string name="sig_sign_what">你的账户记录（Find My 共享条目）</string>
+    <string name="sig_share_btn">共享（本月 + 下月）</string>
+    <string name="sig_revoke">撤销</string>
+    <string name="sig_revoke_note">撤销会删除授权；已收到的月度密钥在当月结束前仍然有效。</string>
+    <string name="sig_shared_with_me">共享给我的</string>
+    <string name="sig_shared_with_me_count">共享给我的：%1$d</string>
+    <string name="sig_import_memo_first">导入你的 memo 密钥才能接收共享</string>
+    <string name="sig_refresh">刷新</string>
+    <string name="sig_shared_from">来自：%1$s</string>
+    <string name="sig_none">无</string>
+    <string name="sig_months">月份 %1$s</string>
+    <string name="sig_sightings">目击记录</string>
+    <string name="sig_searching">正在搜索…</string>
+    <string name="sig_no_sightings">还没有目击记录。</string>
+    <string name="sig_accuracy_m"> · ±%1$d 米</string>
+    <string name="sig_sighting_line">单元格 %1$s%2$s · %3$d dBm · 时段 %4$d · 经由 %5$s</string>
+
+    <!-- Find my things, hardware grant card -->
+    <string name="sig_hw_title">硬件授权</string>
+    <string name="sig_hw_body">你的隐藏密钥保留在钱包主机上。它为这部手机的硬件密钥授权；设备种子会导入手机的安全硬件，永远不会离开。</string>
+    <string name="sig_hw_key_none">硬件密钥：尚未创建</string>
+    <string name="sig_hw_key">硬件密钥 %1$s…，位于 %2$s</string>
+    <string name="sig_hw_no_grant">未导入授权</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="other">来自 \@%1$s 的授权：%2$d 台设备</item>
+    </plurals>
+    <string name="sig_hw_test_grant">测试授权</string>
+    <string name="sig_hw_export_failed">导出失败：%1$s</string>
+    <string name="sig_hw_import_failed">导入失败：%1$s</string>
+    <string name="sig_hw_selftest_failed">自检失败：%1$s</string>
+    <string name="sig_hw_forget_failed">忘记失败：%1$s</string>
+    <string name="sig_hw_exported">硬件密钥已导出：%1$s</string>
+    <string name="sig_hw_export">导出硬件密钥</string>
+    <string name="sig_hw_import">导入授权</string>
+    <string name="sig_hw_selftest_ok">自检：lid %1$d/%2$d 一致 · 测试目击记录已解密</string>
+    <string name="sig_hw_selftest_bad">自检：lid %1$d/%2$d 一致 · 测试目击记录未能解密</string>
+    <string name="sig_hw_selftest">自检</string>
+    <string name="sig_hw_removed">已从这部手机移除授权</string>
+    <string name="sig_hw_remove">移除授权</string>
+
+    <!-- Find my things, messages from the sightings code -->
+    <string name="sig_src_this_phone">这部手机</string>
+    <string name="sig_no_memo_key">%1$s 在链上没有 memo 密钥</string>
+    <string name="sig_not_in_grant">此设备不在这部手机的硬件授权中</string>
+    <string name="sig_no_node">无法连接任何节点</string>
+    <string name="sig_not_signed">未签名</string>
+    <string name="sig_key_expected_hex">应为 64 个十六进制字符</string>
+    <string name="sig_key_chain_mismatch">与该账户链上的 %1$s 密钥不一致</string>
+    <string name="sig_hw_no_bundle">%2$s 中没有 %1$s</string>
+    <string name="sig_hw_wrong_phone">此数据包属于另一部手机的硬件密钥</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="other">已将 %1$d 个设备种子导入 %2$s</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="other">已将 %1$d 个设备种子导入 %2$s（测试授权）</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">此授权中没有自检向量</string>
+    <string name="sig_hw_seed_missing">种子不在硬件中</string>
+
+    <!-- Coverage card issues -->
+    <string name="sig_issue_location_denied">定位被拒绝：读数不带位置保存，不排队提交</string>
+    <string name="sig_issue_location_foreground">仅在 App 打开时定位（请选择“始终允许”）</string>
+    <string name="sig_issue_h3">H3 不可用</string>
+    <string name="sig_issue_no_grant">无硬件授权：临时身份（查找我的物品 > 硬件授权）</string>
+    <string name="sig_issue_adv_permission">缺少蓝牙广播权限</string>
+    <string name="sig_adv_no_permission">没有 BLUETOOTH_ADVERTISE 权限</string>
+    <string name="sig_adv_no_advertiser">没有 BLE 广播器（蓝牙已关闭？）</string>
+    <string name="sig_adv_failed">广播失败（%1$d）</string>
+    <string name="sig_adv_error">广播错误</string>
+</resources>

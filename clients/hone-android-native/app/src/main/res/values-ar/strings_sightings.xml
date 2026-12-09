@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things (FindThingsScreen + FindMyScreen) -->
+    <string name="sig_findmy_title">العثور على أغراضي</string>
+    <string name="sig_search_again">البحث مجددًا</string>
+    <string name="sig_unlocated">دون موقع</string>
+
+    <!-- Find my things, plain view (FindThingsScreen) -->
+    <string name="sig_things_loading">جارٍ البحث في آخر 7 أيام…</string>
+    <string name="sig_things_empty">لا أغراض بعد. أضف شارة تتبّع أو Flipper أو هاتفًا قديمًا من «المفاتيح والمشاركة».</string>
+    <string name="sig_seen">شوهد %1$s</string>
+    <string name="sig_seen_within">شوهد %1$s · في نطاق %2$d م تقريبًا</string>
+    <string name="sig_not_seen">لم يُشاهد في آخر 7 أيام</string>
+    <string name="sig_things_cell_line">الخلية %1$s · %2$d dBm · عبر %3$s</string>
+    <string name="sig_show_on_map">عرض على الخريطة</string>
+    <string name="sig_keys_and_sharing">المفاتيح والمشاركة</string>
+    <string name="sig_things_privacy">ترصد أجهزة HONE الأخرى أغراضك دون أن تعرف ما هي أو لمن. أنت وحدك، ومن تشاركهم، يمكنكم معرفة أين كانت.</string>
+    <string name="sig_just_now">الآن</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="zero">قبل %1$d دقيقة</item>
+        <item quantity="one">قبل %1$d دقيقة</item>
+        <item quantity="two">قبل %1$d دقيقة</item>
+        <item quantity="few">قبل %1$d دقائق</item>
+        <item quantity="many">قبل %1$d دقيقة</item>
+        <item quantity="other">قبل %1$d دقيقة</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="zero">قبل %1$d ساعة</item>
+        <item quantity="one">قبل %1$d ساعة</item>
+        <item quantity="two">قبل %1$d ساعة</item>
+        <item quantity="few">قبل %1$d ساعات</item>
+        <item quantity="many">قبل %1$d ساعة</item>
+        <item quantity="other">قبل %1$d ساعة</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="zero">قبل %1$d يوم</item>
+        <item quantity="one">قبل %1$d يوم</item>
+        <item quantity="two">قبل %1$d يوم</item>
+        <item quantity="few">قبل %1$d أيام</item>
+        <item quantity="many">قبل %1$d يومًا</item>
+        <item quantity="other">قبل %1$d يوم</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing (FindMyScreen) -->
+    <string name="sig_findmy_intro">آخر 7 أيام. المشاهدات: هذا الهاتف فقط (الفهرس لاحقًا). الحساب: %1$s</string>
+    <string name="sig_wallet_keys_title">مفاتيح المحفظة على هذا الهاتف</string>
+    <string name="sig_role_has">%1$s نعم</string>
+    <string name="sig_role_missing">%1$s لا</string>
+    <string name="sig_active_in_wallet">النشط: المحفظة</string>
+    <string name="sig_help_memo">مفتاح المذكرات: يفك تشفير مشاركات الموقع المرسلة إلى حسابك.</string>
+    <string name="sig_help_posting">مفتاح النشر: يوقّع رفع الطيور من هذا الهاتف.</string>
+    <string name="sig_key_bad_hex">المتوقع 64 حرفًا ست عشريًا (0-9، a-f)؛ وصل %1$d</string>
+    <string name="sig_key_imported_unregistered">تم استيراد مفتاح %1$s (غير مسجّل على السلسلة)</string>
+    <string name="sig_key_imported_matches">تم استيراد مفتاح %1$s (مطابق للسلسلة)</string>
+    <string name="sig_key_field">المفتاح الخاص %1$s ‏(64 hex)</string>
+    <string name="sig_key_import">استيراد مفتاح %1$s</string>
+    <string name="sig_my_devices">أجهزتي</string>
+    <string name="sig_device_name">اسم الجهاز</string>
+    <string name="sig_device_pub">المفتاح العام للجهاز (64 hex)</string>
+    <string name="sig_add_device">إضافة جهاز</string>
+    <string name="sig_share_title">مشاركة موقع جهاز</string>
+    <string name="sig_share_with">الحساب المراد المشاركة معه</string>
+    <string name="sig_unknown_device">جهاز غير معروف</string>
+    <string name="sig_error">خطأ</string>
+    <string name="sig_share_status">مشاركة %1$s ← %2$s: %3$s</string>
+    <string name="sig_revoke_status">إلغاء %1$s ← %2$s: %3$s</string>
+    <string name="sig_sign_share">مشاركة الموقع</string>
+    <string name="sig_sign_revoke">إلغاء مشاركة الموقع</string>
+    <string name="sig_sign_what">ذاكرة حسابك (إدخال مشاركة Find My)</string>
+    <string name="sig_share_btn">مشاركة (هذا الشهر والتالي)</string>
+    <string name="sig_revoke">إلغاء</string>
+    <string name="sig_revoke_note">الإلغاء يحذف التفويض؛ مفاتيح الأشهر المستلمة سابقًا تبقى صالحة حتى نهاية تلك الأشهر.</string>
+    <string name="sig_shared_with_me">تمت مشاركتها معي</string>
+    <string name="sig_shared_with_me_count">تمت مشاركتها معي: %1$d</string>
+    <string name="sig_import_memo_first">استورد مفتاح المذكرات لتستلم المشاركات</string>
+    <string name="sig_refresh">تحديث</string>
+    <string name="sig_shared_from">من: %1$s</string>
+    <string name="sig_none">لا شيء</string>
+    <string name="sig_months">الأشهر %1$s</string>
+    <string name="sig_sightings">المشاهدات</string>
+    <string name="sig_searching">جارٍ البحث…</string>
+    <string name="sig_no_sightings">لا مشاهدات بعد.</string>
+    <string name="sig_accuracy_m"> · ±%1$d م</string>
+    <string name="sig_sighting_line">الخلية %1$s%2$s · %3$d dBm · الفترة %4$d · عبر %5$s</string>
+
+    <!-- Find my things, hardware grant card (FindMyScreen) -->
+    <string name="sig_hw_title">تفويض العتاد</string>
+    <string name="sig_hw_body">يبقى مفتاح الإخفاء على مضيف محفظتك. وهو يفوّض مفتاح العتاد في هذا الهاتف؛ وتُستورد بذور الأجهزة إلى العتاد الآمن في الهاتف ولا تغادره أبدًا.</string>
+    <string name="sig_hw_key_none">مفتاح العتاد: لم يُنشأ بعد</string>
+    <string name="sig_hw_key">مفتاح العتاد %1$s… في %2$s</string>
+    <string name="sig_hw_no_grant">لم يُستورد أي تفويض</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="zero">تفويض من \@%1$s: %2$d جهاز</item>
+        <item quantity="one">تفويض من \@%1$s: %2$d جهاز</item>
+        <item quantity="two">تفويض من \@%1$s: %2$d جهاز</item>
+        <item quantity="few">تفويض من \@%1$s: %2$d أجهزة</item>
+        <item quantity="many">تفويض من \@%1$s: %2$d جهازًا</item>
+        <item quantity="other">تفويض من \@%1$s: %2$d جهاز</item>
+    </plurals>
+    <string name="sig_hw_test_grant">تفويض تجريبي</string>
+    <string name="sig_hw_export_failed">فشل التصدير: %1$s</string>
+    <string name="sig_hw_import_failed">فشل الاستيراد: %1$s</string>
+    <string name="sig_hw_selftest_failed">فشل الاختبار الذاتي: %1$s</string>
+    <string name="sig_hw_forget_failed">فشل النسيان: %1$s</string>
+    <string name="sig_hw_exported">تم تصدير مفتاح العتاد: %1$s</string>
+    <string name="sig_hw_export">تصدير مفتاح العتاد</string>
+    <string name="sig_hw_import">استيراد تفويض</string>
+    <string name="sig_hw_selftest_ok">الاختبار الذاتي: تطابق lids ‏%1$d/%2$d · فُك تشفير المشاهدة التجريبية</string>
+    <string name="sig_hw_selftest_bad">الاختبار الذاتي: تطابق lids ‏%1$d/%2$d · لم يُفك تشفير المشاهدة التجريبية</string>
+    <string name="sig_hw_selftest">اختبار ذاتي</string>
+    <string name="sig_hw_removed">أُزيل التفويض من هذا الهاتف</string>
+    <string name="sig_hw_remove">إزالة التفويض</string>
+
+    <!-- Find my things, messages from the sightings code (FindMy, HwKeys, RoleKeys) -->
+    <string name="sig_src_this_phone">هذا الهاتف</string>
+    <string name="sig_no_memo_key">لا يملك %1$s مفتاح مذكرات على السلسلة</string>
+    <string name="sig_not_in_grant">هذا الجهاز ليس ضمن تفويض العتاد لهذا الهاتف</string>
+    <string name="sig_no_node">لا توجد عقدة يمكن الوصول إليها</string>
+    <string name="sig_not_signed">غير موقّع</string>
+    <string name="sig_key_expected_hex">المتوقع 64 حرفًا ست عشريًا</string>
+    <string name="sig_key_chain_mismatch">لا يطابق مفتاح %1$s للحساب على السلسلة</string>
+    <string name="sig_hw_no_bundle">لا يوجد %1$s في %2$s</string>
+    <string name="sig_hw_wrong_phone">الحزمة مخصصة لمفتاح العتاد في هاتف آخر</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="zero">تم استيراد %1$d بذرة جهاز إلى %2$s</item>
+        <item quantity="one">تم استيراد %1$d بذرة جهاز إلى %2$s</item>
+        <item quantity="two">تم استيراد %1$d بذرة جهاز إلى %2$s</item>
+        <item quantity="few">تم استيراد %1$d بذور أجهزة إلى %2$s</item>
+        <item quantity="many">تم استيراد %1$d بذرة جهاز إلى %2$s</item>
+        <item quantity="other">تم استيراد %1$d بذرة جهاز إلى %2$s</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="zero">تم استيراد %1$d بذرة جهاز إلى %2$s (تفويض تجريبي)</item>
+        <item quantity="one">تم استيراد %1$d بذرة جهاز إلى %2$s (تفويض تجريبي)</item>
+        <item quantity="two">تم استيراد %1$d بذرة جهاز إلى %2$s (تفويض تجريبي)</item>
+        <item quantity="few">تم استيراد %1$d بذور أجهزة إلى %2$s (تفويض تجريبي)</item>
+        <item quantity="many">تم استيراد %1$d بذرة جهاز إلى %2$s (تفويض تجريبي)</item>
+        <item quantity="other">تم استيراد %1$d بذرة جهاز إلى %2$s (تفويض تجريبي)</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">لا توجد متجهات اختبار ذاتي في هذا التفويض</string>
+    <string name="sig_hw_seed_missing">البذرة غير موجودة في العتاد</string>
+
+    <!-- Coverage card issues (SightingsEngine, IdAdvertiser) -->
+    <string name="sig_issue_location_denied">الموقع مرفوض: تُحفظ القراءات دون موقع، ولا شيء في الانتظار</string>
+    <string name="sig_issue_location_foreground">الموقع فقط أثناء فتح التطبيق (اسمح «طوال الوقت»)</string>
+    <string name="sig_issue_h3">H3 غير متاح</string>
+    <string name="sig_issue_no_grant">لا يوجد تفويض عتاد: هوية مؤقتة (العثور على أغراضي ← تفويض العتاد)</string>
+    <string name="sig_issue_adv_permission">إذن البث عبر Bluetooth غير ممنوح</string>
+    <string name="sig_adv_no_permission">لا يوجد إذن BLUETOOTH_ADVERTISE</string>
+    <string name="sig_adv_no_advertiser">لا يوجد باث BLE ‏(Bluetooth متوقف؟)</string>
+    <string name="sig_adv_failed">فشل البث (%1$d)</string>
+    <string name="sig_adv_error">خطأ في البث</string>
+</resources>

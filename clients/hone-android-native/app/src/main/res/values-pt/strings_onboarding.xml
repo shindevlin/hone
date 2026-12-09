@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First-run flow, stations and bird notifications. No crypto jargon in this file. -->
+<resources>
+    <!-- Sign up / sign in -->
+    <string name="ob_welcome_title">Ouça quem está cantando na sua casa</string>
+    <string name="ob_welcome_sub">O HONE transforma seu celular, ou a câmera de segurança que você já tem, em um ouvinte da natureza.</string>
+    <string name="ob_name">Seu primeiro nome</string>
+    <string name="ob_email">E-mail</string>
+    <string name="ob_password">Senha (pelo menos 10 caracteres)</string>
+    <string name="ob_invite_code">Código de convite (opcional)</string>
+    <string name="ob_consent_ref">As recompensas das suas descobertas vão para quem convidou você (%1$s) até você mudar para o HONE.</string>
+    <string name="ob_consent_pool">As recompensas das suas descobertas vão para o fundo da comunidade até você mudar para o HONE.</string>
+    <string name="ob_create">Criar minha conta</string>
+    <string name="ob_have_account">Já tenho uma conta</string>
+    <string name="ob_sign_in">Entrar</string>
+    <string name="ob_new_account">Criar uma conta</string>
+    <string name="ob_send_code">Enviar um código por e-mail</string>
+    <string name="ob_code_label">Código de 6 dígitos</string>
+    <string name="ob_code_hint">Vamos enviar um código de 6 dígitos por e-mail. Ele vale por 10 minutos. Não precisa de senha.</string>
+    <string name="ob_use_password">Usar senha</string>
+    <string name="ob_use_code">Receber um código por e-mail</string>
+    <string name="ob_skip">Agora não</string>
+    <string name="ob_import_key">Já usa o HONE? Importe uma chave existente</string>
+    <string name="ob_verify_title">Confira seu e-mail</string>
+    <string name="ob_verify_body">Enviamos um código de 6 dígitos para %1$s.</string>
+    <string name="ob_verify_code">Código de 6 dígitos</string>
+    <string name="ob_verify_button">Confirmar</string>
+    <string name="ob_verify_later">Depois</string>
+    <string name="ob_verify_resend">Enviar um novo código</string>
+    <string name="ob_verify_reminder">Lembrete: confirme seu e-mail em Configurações para entrar em outro celular.</string>
+    <string name="ob_verify_nudge">Confirme seu e-mail para poder entrar em outro celular.</string>
+    <string name="ob_verified">E-mail confirmado</string>
+
+    <!-- First run -->
+    <string name="fr_welcome">Boas-vindas, %1$s. Vamos descobrir quem está cantando na sua casa.</string>
+    <string name="fr_welcome_noname">Boas-vindas. Vamos descobrir quem está cantando na sua casa.</string>
+    <string name="fr_scanning">Procurando câmeras no seu Wi-Fi…</string>
+    <string name="fr_found_one">Adicionar uma câmera: encontramos 1 câmera no seu Wi-Fi: %1$s.</string>
+    <string name="fr_found_many">Adicionar uma câmera: encontramos %1$d câmeras no seu Wi-Fi.</string>
+    <string name="fr_found_none">Não encontramos nenhuma câmera no seu Wi-Fi.</string>
+    <string name="fr_needs_wifi">Conecte este celular ao mesmo Wi-Fi da sua câmera e tente de novo.</string>
+    <string name="fr_use_this">Usar esta</string>
+    <string name="fr_scan_again">Procurar de novo</string>
+    <string name="fr_use_mic">Usar o microfone deste celular</string>
+    <string name="fr_cam_login">Usuário e senha da câmera</string>
+    <string name="fr_cam_login_hint">Os mesmos que você usa no app da câmera. Eles ficam neste celular, protegidos.</string>
+    <string name="fr_cam_user">Usuário da câmera</string>
+    <string name="fr_cam_pass">Senha da câmera</string>
+    <string name="fr_connect">Conectar</string>
+    <string name="fr_testing">Ouvindo sua câmera por alguns segundos…</string>
+    <string name="fr_tier_a">Ótimo. Sua câmera ouve de tudo, de pequenos pássaros canoros a corujas.</string>
+    <string name="fr_tier_b">Bom. Sua câmera ouve bem a maioria dos pássaros.</string>
+    <string name="fr_tier_c">Básico. Sua câmera ouve bem sons graves, como corujas, pombas, sapos e bacuraus. Perfeito para ouvir à noite.</string>
+    <string name="fr_no_audio">Esta câmera não envia som. Verifique se o microfone dela está ligado no app da câmera e tente de novo.</string>
+    <string name="fr_bad_login">Usuário ou senha incorretos. Tente de novo.</string>
+    <string name="fr_cant_reach">Não conseguimos conectar a esta câmera. Verifique se ela está ligada e no mesmo Wi-Fi.</string>
+    <string name="fr_continue">Continuar</string>
+    <string name="fr_privacy">Usamos só o som, nunca o vídeo. Qualquer fala é apagada na hora.</string>
+    <string name="fr_rules_tick">Verifiquei as regras locais e quero começar.</string>
+    <string name="fr_start">Começar a ouvir</string>
+    <string name="fr_listening">Ouvindo… Avisamos quando ouvirmos seu primeiro pássaro.</string>
+    <string name="fr_runs_when">Sua estação de câmera ouve enquanto este celular está carregando e no Wi-Fi.</string>
+    <string name="fr_done">Pronto</string>
+
+    <!-- Stations screen -->
+    <string name="st_title">Ouvindo</string>
+    <string name="st_add">Adicionar uma câmera</string>
+    <string name="st_paused">Pausado: conecte o celular na tomada e no Wi-Fi para ouvir.</string>
+    <string name="st_running">Ouvindo agora</string>
+    <string name="st_unreachable">Não foi possível acessar a câmera. Tentando de novo em breve.</string>
+    <string name="st_stats">%1$d pássaros ouvidos · %2$d vozes apagadas</string>
+    <string name="st_checked">%1$d sons verificados</string>
+    <string name="st_remove">Remover</string>
+    <string name="st_mic">Microfone deste celular</string>
+
+    <!-- Notifications -->
+    <string name="nt_channel">Pássaros</string>
+    <string name="nt_first_bird">Primeiro pássaro! Um(a) %1$s estava cantando às %2$s.</string>
+    <string name="nt_digest">Ontem à noite: %1$d espécies, %2$d cantos. %3$d novas na sua lista.</string>
+    <string name="nt_milestone">%1$d espécies na sua casa!</string>
+    <string name="nt_first_area">Primeiro na sua região: %1$s.</string>
+    <string name="nt_rarest">O mais raro deste mês na sua casa: %1$s.</string>
+    <string name="nt_station_service">Ouvindo sua câmera</string>
+    <string name="set_digest">Resumo matinal dos pássaros da noite</string>
+    <string name="set_advanced">Avançado</string>
+    <string name="nt_alerts_channel">Alertas de escuta</string>
+    <string name="nt_mic_paused">Escuta pausada — toque para retomar</string>
+    <string name="nt_mic_paused_body">O Android desligou o microfone do HONE em segundo plano. Toque para abrir o HONE e continuar ouvindo os pássaros.</string>
+    <string name="nt_battery_title">Bateria fraca</string>
+    <string name="nt_battery_low">A bateria está em %1$d%%. A escuta de pássaros fica pausada até você conectar o celular na tomada.</string>
+    <string name="nt_battery_weak">A bateria está em %1$d%% mesmo carregando. Tente um carregador mais forte para o HONE continuar ouvindo.</string>
+    <string name="set_publish_tiered">Publicar pela ocorrência local</string>
+    <string name="set_publish_tiered_sub" formatted="false">Ligado: 60% para pássaros locais, 70% quando a lista local é desconhecida, 85% para os raros. Desligado: 70% para todos. Ouvido duas vezes em 15 minutos sempre publica.</string>
+    <string name="bd_tab_mine">Eu</string>
+    <string name="bd_tab_around">Por aqui</string>
+    <string name="bd_tab_everyone">Todos</string>
+    <string name="bd_tab_map">Mapa</string>
+    <string name="bd_around_intro">Pássaros da sua região, de todos os celulares e câmeras ouvindo por perto.</string>
+    <string name="bd_around_loading">Buscando pássaros por aqui…</string>
+    <string name="bd_around_offline">Não foi possível carregar os pássaros por aqui agora. Verifique sua internet ou ative a localização.</string>
+    <string name="bd_around_empty">Nada por aqui ainda. Continue ouvindo: os pássaros aparecem depois de alguns dias.</string>
+    <string name="set_labels_share">Ajude a melhorar a identificação de pássaros: compartilhe suas respostas sim/não.</string>
+    <string name="set_labels_share_sub">Desligado, a menos que você ative. Só são enviados o pássaro, a pontuação e sua resposta, nunca o som.</string>
+</resources>

@@ -6,4 +6,6 @@
     <string name="crowd_desc">Use em lugares com muita gente e muitos sinais: uma feira, um jogo, um festival. Enquanto o app está aberto, o Wi-Fi e o Bluetooth são escaneados com a maior frequência que o Android permite. Conecte a placa Wi-Fi ao seu Flipper para somar contagens de pessoas.</string>
     <string name="crowd_off">Modo multidão desligado</string>
     <string name="crowd_on">Modo multidão · %1$s · %2$d Wi-Fi · %3$d BT</string>
+    <string name="crowd_left_hm">%1$dh %2$dmin</string>
+    <string name="crowd_left_m">%1$dmin</string>
 </resources>

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orn_brand">Ornigo</string>
+    <string name="orn_disclaimer">Gespräche von Menschen werden automatisch gelöscht. Gezählt wird nur, wie viele Stimmen entfernt wurden. Ton wird nie gespeichert oder gesendet, nur alle 15 Minuten ein kurzer Vogelbericht.</string>
+    <string name="orn_singing_now">Singt gerade</string>
+    <string name="orn_regular_here">Stammgast hier</string>
+    <string name="orn_heard_recently">Kürzlich gehört</string>
+    <string name="orn_possible">Möglich</string>
+    <string name="orn_fading">Wird seltener</string>
+    <string name="orn_gone">Für diese Saison weg</string>
+    <string name="orn_very_likely">sehr wahrscheinlich</string>
+    <string name="orn_unlikely_here">hier unwahrscheinlich</string>
+    <string name="orn_unlikely_review">hier unwahrscheinlich, zum Prüfen aufbewahrt</string>
+    <string name="orn_likely">wahrscheinlich</string>
+    <string name="orn_possibly">vielleicht</string>
+    <string name="orn_this_phone">Dieses Handy</string>
+    <string name="orn_camera_at">Kamera bei %1$s</string>
+    <string name="orn_q_great">Super für Vögel</string>
+    <string name="orn_q_good">Gut für Vögel</string>
+    <string name="orn_q_basic">Einfach für Vögel</string>
+    <string name="orn_q_needs_password">In deinem WLAN gefunden · braucht ihr Passwort</string>
+
+    <!-- First run -->
+    <string name="orn_fr_headline">Hör die Vögel, die dir bisher entgangen sind.</string>
+    <string name="orn_fr_sub">Dein Handy lauscht nach Vögeln rund um dein Zuhause und sagt dir, wer singt. Es speichert nie eine Aufnahme.</string>
+    <string name="orn_fr_sample_label">Ein Beispielmorgen</string>
+    <string name="orn_fr_start">Zuhören starten</string>
+    <string name="orn_fr_privacy_title">Bevor wir zuhören</string>
+    <string name="orn_fr_privacy_more">Gleich fragt dein Handy nach dem Mikrofon und nach dem Standort, damit Vögel an der richtigen Stelle der Karte landen. Dein genauer Ort bleibt auf diesem Handy.</string>
+    <string name="orn_fr_understand">Verstanden, weiter</string>
+    <string name="orn_fr_not_now">Nicht jetzt</string>
+    <string name="orn_fr_sources_title">Was soll zuhören?</string>
+    <string name="orn_fr_all">Mit allen zuhören</string>
+    <string name="orn_fr_pick">Selbst auswählen</string>
+    <string name="orn_fr_looking">Suche nach Kameras in deinem WLAN…</string>
+    <string name="orn_fr_no_cameras">Keine Kameras in diesem WLAN gefunden. Du kannst später eine hinzufügen.</string>
+    <string name="orn_fr_home_chip">Zuhause · 5 km · Hier festlegen</string>
+    <string name="orn_fr_home_set">Zuhause · 5 km ✓</string>
+    <string name="orn_fr_home_note">Vögel, die zu Hause gehört werden, werden als 5-km-Gebiet geteilt, nie mit deiner Adresse.</string>
+    <string name="orn_fr_continue">Weiter</string>
+    <string name="orn_fr_first_wait">Dein erster Vogel</string>
+    <string name="orn_fr_first_got">Dein erster Vogel!</string>
+    <string name="orn_fr_first_listening">Hört zu… Der erste Vogel erscheint hier, sobald er singt.</string>
+    <string name="orn_fr_first_off">Zuhören ist aus. Du kannst es jederzeit unter Zuhören einschalten.</string>
+    <string name="orn_fr_to_map">Zeig mir die Karte</string>
+    <string name="orn_save_title">Sichere deine Vögel</string>
+    <string name="orn_save_body">Gib deine E-Mail an, damit deine Vögel, Namen und Serie auf jedem Handy oder Computer dir gehören.</string>
+    <string name="orn_save_button">Meine Vögel sichern</string>
+    <string name="orn_consent_ref">Belohnungen für deine Funde gehen an die Person, die dich eingeladen hat (%1$s), bis du zu HONE wechselst.</string>
+    <string name="orn_consent_pool">Belohnungen für deine Funde gehen in den Community-Topf, bis du zu HONE wechselst.</string>
+
+    <!-- Map -->
+    <string name="orn_map_near">In der Nähe von %1$s</string>
+    <string name="orn_map_your_area">Deine Gegend</string>
+    <string name="orn_energy">Energie %1$d</string>
+    <string name="orn_map_rare">HIER SELTEN</string>
+    <string name="orn_map_nearby">IN DER NÄHE GEHÖRT</string>
+    <string name="orn_map_heard_ago">Gehört %1$s</string>
+    <string name="orn_map_times_today">· heute %1$d-mal</string>
+    <string name="orn_map_empty_title">Noch keine Vögel auf der Karte</string>
+    <string name="orn_map_empty_body">Fang an zuzuhören, dann erscheinen Vögel dort, wo du sie hörst.</string>
+    <string name="orn_map_tap">Tippe auf eine Markierung, um zu sehen, wer es war.</string>
+    <plurals name="orn_map_kinds">
+        <item quantity="one">Heute %1$d Art in deiner Nähe gehört</item>
+        <item quantity="other">Heute %1$d Arten in deiner Nähe gehört</item>
+    </plurals>
+    <string name="orn_go_listen">Los, zuhören</string>
+    <string name="orn_map_only_you">Auf dieser Karte bist nur du. Vögel erscheinen dort, wo sie gehört wurden, nie dort, wo Menschen sind.</string>
+
+    <!-- Today -->
+    <string name="orn_today">Heute</string>
+    <string name="orn_settings">Einstellungen</string>
+    <string name="orn_counting">Zähle…</string>
+    <string name="orn_day_streak">Tage in Folge</string>
+    <string name="orn_streak_note_free">10 echte Minuten Zuhören halten die Serie. Eine Pause pro Woche (diese Woche noch frei).</string>
+    <string name="orn_streak_note_used">10 echte Minuten Zuhören halten die Serie. Eine Pause pro Woche (diese Woche schon genutzt).</string>
+    <string name="orn_kinds_today">Arten heute</string>
+    <string name="orn_new_for_you">neu für dich</string>
+    <string name="orn_came_back">zurückgekehrt</string>
+    <string name="orn_daily_goals">Tagesziele</string>
+    <string name="orn_goal_listen">10 Minuten zuhören</string>
+    <string name="orn_goal_kinds">3 Vogelarten hören</string>
+    <string name="orn_goal_answer">Ein „Stimmt das?“ beantworten</string>
+    <string name="orn_of">%1$d von %2$d</string>
+    <string name="orn_energy_title">Energie</string>
+    <string name="orn_energy_body">Gibt es fürs Live-Zuhören, neue Blöcke und ehrliche Antworten. Einsetzbar für Fokusmodus, Wer ist in der Nähe und Spot-Herausforderungen. Nicht käuflich, nicht handelbar.</string>
+
+    <!-- Listen -->
+    <string name="orn_listening">Hört zu</string>
+    <string name="orn_not_listening">Hört nicht zu</string>
+    <string name="orn_quiet">Gerade ist es still. Vögel erscheinen hier, sobald sie singen.</string>
+    <string name="orn_turn_on">Zuhören einschalten</string>
+
+    <!-- Encounter -->
+    <string name="orn_enc_kicker_listen">GENAU HINHÖREN</string>
+    <string name="orn_enc_title_listen">Ganz in der Nähe singt jemand</string>
+    <string name="orn_enc_body_listen">Halt still und lass dein Handy zuhören. Jeder Ruf füllt den Ring ein Stück.</string>
+    <string name="orn_enc_calls">%1$d von 3 Rufen</string>
+    <string name="orn_enc_kicker_caught">GEFANGEN</string>
+    <string name="orn_enc_new">Neu in deiner Sammlung</string>
+    <string name="orn_enc_again">Wieder gehört · jetzt %1$d-mal</string>
+    <string name="orn_enc_replay">Das klang nach einer Aufnahme. Nur ein echter Vogel zählt.</string>
+    <string name="orn_enc_live_only">Nur ein echter Vogel zählt. Aufnahmen von einem Handy oder Lautsprecher werden erkannt und zählen nicht.</string>
+    <string name="orn_enc_see_collection">In deiner Sammlung ansehen</string>
+    <string name="orn_enc_keep">Weiter zuhören</string>
+    <string name="orn_enc_start">Los, zuhören</string>
+    <string name="orn_enc_off">Schalte erst das Zuhören ein und komm dann zurück.</string>
+    <string name="orn_enc_timeout">Es ist still geworden. Versuch es gleich noch mal oder geh näher an die Stelle, wo du ihn gehört hast.</string>
+    <string name="orn_enc_try_again">Erneut versuchen</string>
+    <string name="orn_enc_body_more">Fast geschafft. Noch ein paar klare Rufe.</string>
+    <string name="orn_enc_body_regular">Ein Stammgast hier. Ein paar klare Rufe reichen.</string>
+    <string name="orn_enc_body_unlikely">Ungewöhnlich für hier, daher braucht es mehr Rufe, um sicher zu sein.</string>
+    <string name="orn_enc_caught_unlikely">Ungewöhnlich für hier. Zum Prüfen für dich aufbewahrt.</string>
+    <plurals name="orn_enc_calls_heard">
+        <item quantity="one">%d Ruf</item>
+        <item quantity="other">%d Rufe</item>
+    </plurals>
+
+    <!-- Collection / bird page -->
+    <string name="orn_rarity_common">Häufig</string>
+    <string name="orn_rarity_uncommon">Ungewöhnlich</string>
+    <string name="orn_rarity_rare">Selten</string>
+    <string name="orn_rarity_shiny">Glänzend</string>
+    <string name="orn_rarity_legendary">Legendär</string>
+    <string name="orn_collection">Sammlung</string>
+    <plurals name="orn_collection_count">
+        <item quantity="one">%1$d Art gefangen</item>
+        <item quantity="other">%1$d Arten gefangen</item>
+    </plurals>
+    <string name="orn_twelve_weeks">Letzte 12 Wochen</string>
+    <string name="orn_naming_note">Benennen wird für %1$s möglich, sobald Ornigo die einzelnen Vögel an der Stimme unterscheiden kann.</string>
+    <string name="orn_collection_empty">Noch nichts gehört.</string>
+    <plurals name="orn_collection_kinds">
+        <item quantity="one">%1$d Art gehört</item>
+        <item quantity="other">%1$d Arten gehört</item>
+    </plurals>
+    <string name="orn_collection_caught">%1$d gefangen</string>
+    <string name="orn_weeks_ago">vor 12 Wochen</string>
+    <string name="orn_this_week">diese Woche</string>
+    <string name="orn_shiny_why">Glänzend: bestätigt durch ein Foto, einen zweiten Zuhörer oder als Erster in seinem Block.</string>
+
+    <!-- Spots and Keepers -->
+    <string name="orn_spots">Spots</string>
+    <string name="orn_spot_keeper">Hüter: %1$s</string>
+    <string name="orn_spot_no_keeper">Noch kein Hüter</string>
+    <string name="orn_spot_you_keep">Du bist Hüter dieses Spots</string>
+    <string name="orn_spot_rule">Hüter wird, wer hier über 30 Tage an den meisten Morgen zuhört und die meisten Arten hört. Nur öffentliche Orte; Wohnungen und Häuser können nicht beansprucht werden.</string>
+    <string name="orn_spot_challenge">Herausfordern (20 Energie, 7 Tage)</string>
+    <string name="orn_spot_need_here">Geh zum Spot, um ihn herauszufordern. Es zählen nur Rufe, die dort mit genauem Standort gehört wurden.</string>
+    <string name="orn_spot_need_energy">Du brauchst 20 Energie zum Herausfordern.</string>
+    <string name="orn_spot_challenging">Herausforderung läuft · noch %1$d Tage</string>
+    <string name="orn_spot_mornings">%1$d Morgen · %2$d Arten (letzte 30 Tage)</string>
+    <string name="orn_focus">Fokusmodus (10)</string>
+    <string name="orn_focus_on">An · noch %1$d Min.</string>
+    <string name="orn_nearby">Wer ist in der Nähe (5)</string>
+    <string name="orn_event_dawn">Morgenkonzert %1$s · doppelte Energie</string>
+    <string name="orn_event_note">Von zu Hause oder öffentlichen Wegen.</string>
+    <string name="orn_event_private">Hör von zu Hause oder öffentlichen Wegen aus zu. Ornigo schickt dich nie auf Privatgrund.</string>
+    <string name="orn_event_live">JETZT LIVE</string>
+    <string name="orn_event_next">JEDEN MORGEN</string>
+    <string name="orn_focus_title">Fokusmodus</string>
+    <string name="orn_focus_body">Eine Stunde lang längere Zuhörphasen</string>
+    <string name="orn_nearby_title">Wer ist in der Nähe</string>
+    <string name="orn_nearby_body">Zeigt 5 Vögel, die diese Woche wahrscheinlich in deiner Nähe sind</string>
+    <string name="orn_nearby_offline">Die gemeinsamen Wertungen sind gerade nicht erreichbar. Es wurde keine Energie verbraucht.</string>
+    <string name="orn_spots_offline">Spots brauchen Standort und Verbindung. Versuch es draußen noch einmal.</string>
+    <string name="orn_spots_empty">Noch keine Spots in der Nähe. Hör auf einem öffentlichen Weg zu, dann könnte dieser hier deiner sein.</string>
+    <string name="orn_spot_near">In der Nähe von %1$s</string>
+    <string name="orn_spot_a_listener">ein Zuhörer</string>
+    <string name="orn_spot_kinds_here">%1$d Arten hier gefunden · %2$d Zuhörer</string>
+    <string name="orn_spot_kicker">SPOT · ÖFFENTLICHER ORT</string>
+    <string name="orn_spot_you">Du, letzte 30 Tage</string>
+    <string name="orn_spot_mornings_label">Morgen hier</string>
+    <string name="orn_spot_kinds_label">Hier gefundene Arten</string>
+    <string name="orn_spot_privacy">Hüter zeigen nur einen Anzeigenamen. Niemand wird live auf der Karte gezeigt.</string>
+    <string name="orn_not_enough_energy">Noch nicht genug Energie.</string>
+
+    <!-- HONE mode -->
+    <string name="hone_get_paid">Lass dich für deine Vögel bezahlen → HONE</string>
+    <string name="hone_handoff_title">Lass dich für deine Vögel bezahlen</string>
+    <string name="hone_handoff_same">Bleibt gleich: dein Konto, deine Vögel, Namen und Serie.</string>
+    <string name="hone_handoff_new">Neu: deine eigene Wallet auf diesem Handy, bezahlt für das, was deine Zuhörer finden.</string>
+    <string name="hone_handoff_rewards">Belohnungen gingen bisher an die Person, die dich eingeladen hat, oder in den Community-Topf.</string>
+    <string name="hone_handoff_intro">HONE ist die vollständige App hinter Ornigo. Deine Vögel helfen, die Natur zu kartieren, und HONE bezahlt für Funde, die neu und geprüft sind.</string>
+    <string name="hone_handoff_optional">Ornigo funktioniert weiter wie bisher. HONE ist freiwillig, und unter Einstellungen › Erweitert › HONE-Modus wechselst du zurück.</string>
+    <string name="hone_handoff_go">Auf diesem Handy zu HONE wechseln</string>
+    <string name="hone_handoff_back">Zurück zu Ornigo</string>
+    <string name="hone_details_experts">Details für Fachleute</string>
+</resources>

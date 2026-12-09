@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orn_brand">Ornigo</string>
+    <string name="orn_disclaimer">Les conversations humaines sont supprimées automatiquement. L\'écoute ne garde qu\'un décompte des voix retirées. Aucun son n\'est jamais enregistré ni envoyé ; seulement un court rapport d\'oiseaux toutes les 15 minutes.</string>
+    <string name="orn_singing_now">Chante en ce moment</string>
+    <string name="orn_regular_here">Habitué des lieux</string>
+    <string name="orn_heard_recently">Entendu récemment</string>
+    <string name="orn_possible">Possible</string>
+    <string name="orn_fading">Se fait rare</string>
+    <string name="orn_gone">Parti pour la saison</string>
+    <string name="orn_very_likely">très probable</string>
+    <string name="orn_unlikely_here">peu probable ici</string>
+    <string name="orn_unlikely_review">peu probable ici, gardé pour que vous vérifiiez</string>
+    <string name="orn_likely">probable</string>
+    <string name="orn_possibly">peut-être</string>
+    <string name="orn_this_phone">Ce téléphone</string>
+    <string name="orn_camera_at">Caméra à %1$s</string>
+    <string name="orn_q_great">Excellente pour les oiseaux</string>
+    <string name="orn_q_good">Bonne pour les oiseaux</string>
+    <string name="orn_q_basic">Basique pour les oiseaux</string>
+    <string name="orn_q_needs_password">Trouvée sur votre Wi-Fi · mot de passe requis</string>
+
+    <!-- First run -->
+    <string name="orn_fr_headline">Entendez les oiseaux qui vous échappaient.</string>
+    <string name="orn_fr_sub">Votre téléphone écoute les oiseaux autour de chez vous et vous dit qui chante. Il ne garde jamais d\'enregistrement.</string>
+    <string name="orn_fr_sample_label">Un exemple de matinée</string>
+    <string name="orn_fr_start">Commencer l\'écoute</string>
+    <string name="orn_fr_privacy_title">Avant d\'écouter</string>
+    <string name="orn_fr_privacy_more">Votre téléphone va ensuite demander l\'accès au micro, et à la localisation pour placer les oiseaux au bon endroit sur la carte. Votre position exacte reste sur ce téléphone.</string>
+    <string name="orn_fr_understand">J\'ai compris, continuer</string>
+    <string name="orn_fr_not_now">Plus tard</string>
+    <string name="orn_fr_sources_title">Qu\'est-ce qui doit écouter ?</string>
+    <string name="orn_fr_all">Tout utiliser</string>
+    <string name="orn_fr_pick">Je choisis</string>
+    <string name="orn_fr_looking">Recherche de caméras sur votre Wi-Fi…</string>
+    <string name="orn_fr_no_cameras">Aucune caméra trouvée sur ce Wi-Fi. Vous pourrez en ajouter une plus tard.</string>
+    <string name="orn_fr_home_chip">Zone de domicile · 5 km · Définir ici</string>
+    <string name="orn_fr_home_set">Zone de domicile · 5 km ✓</string>
+    <string name="orn_fr_home_note">Les oiseaux entendus chez vous sont partagés sur une zone de 5 km, jamais avec votre adresse.</string>
+    <string name="orn_fr_continue">Continuer</string>
+    <string name="orn_fr_first_wait">Votre premier oiseau</string>
+    <string name="orn_fr_first_got">Votre premier oiseau !</string>
+    <string name="orn_fr_first_listening">Écoute en cours… le premier oiseau apparaît ici dès qu\'il chante.</string>
+    <string name="orn_fr_first_off">L\'écoute est désactivée. Vous pouvez l\'activer à tout moment depuis Écouter.</string>
+    <string name="orn_fr_to_map">Voir la carte</string>
+    <string name="orn_save_title">Sauvegardez vos oiseaux</string>
+    <string name="orn_save_body">Ajoutez votre e-mail pour garder vos oiseaux, vos noms et votre série sur n\'importe quel téléphone ou ordinateur.</string>
+    <string name="orn_save_button">Sauvegarder mes oiseaux</string>
+    <string name="orn_consent_ref">Les récompenses de vos découvertes vont à la personne qui vous a invité (%1$s) jusqu\'à ce que vous passiez à HONE.</string>
+    <string name="orn_consent_pool">Les récompenses de vos découvertes vont à la cagnotte commune jusqu\'à ce que vous passiez à HONE.</string>
+
+    <!-- Map -->
+    <string name="orn_map_near">Près de %1$s</string>
+    <string name="orn_map_your_area">Votre zone</string>
+    <string name="orn_energy">Énergie %1$d</string>
+    <string name="orn_map_rare">RARE ICI</string>
+    <string name="orn_map_nearby">ENTENDU PRÈS D\'ICI</string>
+    <string name="orn_map_heard_ago">Entendu %1$s</string>
+    <string name="orn_map_times_today">· %1$d fois aujourd\'hui</string>
+    <string name="orn_map_empty_title">Aucun oiseau sur la carte pour l\'instant</string>
+    <string name="orn_map_empty_body">Commencez à écouter et les oiseaux apparaîtront là où vous les entendez.</string>
+    <string name="orn_map_tap">Touchez une épingle pour voir de qui il s\'agit.</string>
+    <plurals name="orn_map_kinds">
+        <item quantity="one">%1$d espèce entendue près de vous aujourd\'hui</item>
+        <item quantity="other">%1$d espèces entendues près de vous aujourd\'hui</item>
+    </plurals>
+    <string name="orn_go_listen">Partir écouter</string>
+    <string name="orn_map_only_you">Vous seul figurez sur cette carte. Les oiseaux apparaissent là où ils ont été entendus, jamais là où se trouvent les gens.</string>
+
+    <!-- Today -->
+    <string name="orn_today">Aujourd\'hui</string>
+    <string name="orn_settings">Paramètres</string>
+    <string name="orn_counting">Comptage…</string>
+    <string name="orn_day_streak">jours de suite</string>
+    <string name="orn_streak_note_free">10 vraies minutes d\'écoute maintiennent la série. Un gel par semaine (encore disponible cette semaine).</string>
+    <string name="orn_streak_note_used">10 vraies minutes d\'écoute maintiennent la série. Un gel par semaine (utilisé cette semaine).</string>
+    <string name="orn_kinds_today">espèces aujourd\'hui</string>
+    <string name="orn_new_for_you">nouvelles pour vous</string>
+    <string name="orn_came_back">de retour</string>
+    <string name="orn_daily_goals">Objectifs du jour</string>
+    <string name="orn_goal_listen">Écouter pendant 10 minutes</string>
+    <string name="orn_goal_kinds">Entendre 3 espèces d\'oiseaux</string>
+    <string name="orn_goal_answer">Répondre à un « Est-ce correct ? »</string>
+    <string name="orn_of">%1$d sur %2$d</string>
+    <string name="orn_energy_title">Énergie</string>
+    <string name="orn_energy_body">Gagnée par l\'écoute en direct, les nouveaux secteurs et les réponses honnêtes. Utilisez-la pour le mode Concentration, Qui est dans le coin et les défis de lieux. Ni à vendre, ni échangeable.</string>
+
+    <!-- Listen -->
+    <string name="orn_listening">Écoute en cours</string>
+    <string name="orn_not_listening">Écoute arrêtée</string>
+    <string name="orn_quiet">Calme pour l\'instant. Les oiseaux apparaissent ici dès qu\'ils chantent.</string>
+    <string name="orn_turn_on">Activer l\'écoute</string>
+
+    <!-- Encounter -->
+    <string name="orn_enc_kicker_listen">TENDEZ L\'OREILLE</string>
+    <string name="orn_enc_title_listen">Quelqu\'un chante près d\'ici</string>
+    <string name="orn_enc_body_listen">Restez immobile et laissez votre téléphone l\'entendre. Chaque chant remplit un peu l\'anneau.</string>
+    <string name="orn_enc_calls">%1$d chants sur 3</string>
+    <string name="orn_enc_kicker_caught">ATTRAPÉ</string>
+    <string name="orn_enc_new">Nouveau dans votre collection</string>
+    <string name="orn_enc_again">Entendu à nouveau · %1$d fois maintenant</string>
+    <string name="orn_enc_replay">On aurait dit un enregistrement. Seul un oiseau en direct compte.</string>
+    <string name="orn_enc_live_only">Seul un oiseau en direct compte. Les enregistrements joués sur un téléphone ou une enceinte sont détectés et ne comptent pas.</string>
+    <string name="orn_enc_see_collection">Voir dans votre collection</string>
+    <string name="orn_enc_keep">Continuer d\'écouter</string>
+    <string name="orn_enc_start">Partir écouter</string>
+    <string name="orn_enc_off">Activez d\'abord l\'écoute, puis revenez.</string>
+    <string name="orn_enc_timeout">C\'est devenu calme. Réessayez dans un instant, ou rapprochez-vous de l\'endroit où vous l\'avez entendu.</string>
+    <string name="orn_enc_try_again">Réessayer</string>
+    <string name="orn_enc_body_more">Presque. Encore quelques chants bien nets et ce sera bon.</string>
+    <string name="orn_enc_body_regular">Un habitué des lieux. Quelques chants bien nets suffiront pour l\'attraper.</string>
+    <string name="orn_enc_body_unlikely">Inhabituel par ici, il faut donc plus de chants pour en être sûr.</string>
+    <string name="orn_enc_caught_unlikely">Inhabituel par ici. Il est gardé pour que vous le vérifiiez.</string>
+    <plurals name="orn_enc_calls_heard">
+        <item quantity="one">%d chant</item>
+        <item quantity="other">%d chants</item>
+    </plurals>
+
+    <!-- Collection / bird page -->
+    <string name="orn_rarity_common">Commun</string>
+    <string name="orn_rarity_uncommon">Peu commun</string>
+    <string name="orn_rarity_rare">Rare</string>
+    <string name="orn_rarity_shiny">Chromatique</string>
+    <string name="orn_rarity_legendary">Légendaire</string>
+    <string name="orn_collection">Collection</string>
+    <plurals name="orn_collection_count">
+        <item quantity="one">%1$d espèce attrapée</item>
+        <item quantity="other">%1$d espèces attrapées</item>
+    </plurals>
+    <string name="orn_twelve_weeks">12 dernières semaines</string>
+    <string name="orn_naming_note">Vous pourrez nommer les %1$s dès qu\'Ornigo saura les distinguer à la voix.</string>
+    <string name="orn_collection_empty">Rien d\'entendu pour l\'instant.</string>
+    <plurals name="orn_collection_kinds">
+        <item quantity="one">%1$d espèce entendue</item>
+        <item quantity="other">%1$d espèces entendues</item>
+    </plurals>
+    <string name="orn_collection_caught">%1$d attrapées</string>
+    <string name="orn_weeks_ago">Il y a 12 semaines</string>
+    <string name="orn_this_week">cette semaine</string>
+    <string name="orn_shiny_why">Chromatique : confirmé par une photo, un second auditeur, ou le premier de son secteur.</string>
+
+    <!-- Spots and Keepers -->
+    <string name="orn_spots">Lieux</string>
+    <string name="orn_spot_keeper">Gardien : %1$s</string>
+    <string name="orn_spot_no_keeper">Pas encore de Gardien</string>
+    <string name="orn_spot_you_keep">Vous êtes le Gardien de ce lieu</string>
+    <string name="orn_spot_rule">Le Gardien est celui qui écoute ici le plus de matins et entend le plus d\'espèces sur 30 jours. Lieux publics uniquement ; les domiciles ne peuvent pas être revendiqués.</string>
+    <string name="orn_spot_challenge">Défier (20 d\'énergie, 7 jours)</string>
+    <string name="orn_spot_need_here">Rendez-vous sur le lieu pour lancer un défi. Seuls les chants entendus sur place avec une position précise comptent.</string>
+    <string name="orn_spot_need_energy">Il vous faut 20 d\'énergie pour lancer un défi.</string>
+    <string name="orn_spot_challenging">Défi en cours · %1$d jours restants</string>
+    <string name="orn_spot_mornings">%1$d matins · %2$d espèces (30 derniers jours)</string>
+    <string name="orn_focus">Mode Concentration (10)</string>
+    <string name="orn_focus_on">Activé · %1$d min restantes</string>
+    <string name="orn_nearby">Qui est dans le coin (5)</string>
+    <string name="orn_event_dawn">Chœur de l\'aube %1$s · énergie doublée</string>
+    <string name="orn_event_note">Depuis chez vous ou un chemin public.</string>
+    <string name="orn_event_private">Écoutez depuis chez vous ou un chemin public. Ornigo ne vous envoie jamais sur un terrain privé.</string>
+    <string name="orn_event_live">EN CE MOMENT</string>
+    <string name="orn_event_next">CHAQUE MATIN</string>
+    <string name="orn_focus_title">Mode Concentration</string>
+    <string name="orn_focus_body">Des écoutes plus longues pendant une heure</string>
+    <string name="orn_nearby_title">Qui est dans le coin</string>
+    <string name="orn_nearby_body">Affiche 5 oiseaux probablement autour de vous cette semaine</string>
+    <string name="orn_nearby_offline">Impossible d\'accéder aux scores partagés pour le moment. Aucune énergie n\'a été dépensée.</string>
+    <string name="orn_spots_offline">Les lieux nécessitent la localisation et une connexion. Réessayez à l\'extérieur.</string>
+    <string name="orn_spots_empty">Aucun lieu par ici pour l\'instant. Écoutez sur un chemin public et celui-ci pourrait être le vôtre.</string>
+    <string name="orn_spot_near">Près de %1$s</string>
+    <string name="orn_spot_a_listener">un auditeur</string>
+    <string name="orn_spot_kinds_here">%1$d espèces trouvées ici · %2$d auditeurs</string>
+    <string name="orn_spot_kicker">LIEU · ESPACE PUBLIC</string>
+    <string name="orn_spot_you">Vous, 30 derniers jours</string>
+    <string name="orn_spot_mornings_label">Matins ici</string>
+    <string name="orn_spot_kinds_label">Espèces trouvées ici</string>
+    <string name="orn_spot_privacy">Les Gardiens n\'affichent qu\'un pseudo. Personne n\'apparaît en direct sur la carte.</string>
+    <string name="orn_not_enough_energy">Pas encore assez d\'énergie.</string>
+
+    <!-- HONE mode -->
+    <string name="hone_get_paid">Faites-vous payer pour vos oiseaux → HONE</string>
+    <string name="hone_handoff_title">Faites-vous payer pour vos oiseaux</string>
+    <string name="hone_handoff_same">Ce qui ne change pas : votre compte, vos oiseaux, vos noms et votre série.</string>
+    <string name="hone_handoff_new">Nouveau : votre propre portefeuille sur ce téléphone, rémunéré pour ce que vos écoutes trouvent.</string>
+    <string name="hone_handoff_rewards">Jusqu\'ici, les récompenses allaient à la personne qui vous a invité, ou à la cagnotte commune.</string>
+    <string name="hone_handoff_intro">HONE est l\'app complète derrière Ornigo. Vos oiseaux aident à cartographier la nature, et HONE paie les découvertes nouvelles et vérifiées.</string>
+    <string name="hone_handoff_optional">Ornigo continue de fonctionner tel quel. HONE est facultatif, et Paramètres › Avancé › Mode HONE permet de revenir en arrière.</string>
+    <string name="hone_handoff_go">Passer à HONE sur ce téléphone</string>
+    <string name="hone_handoff_back">Retour à Ornigo</string>
+    <string name="hone_details_experts">Détails pour les experts</string>
+</resources>

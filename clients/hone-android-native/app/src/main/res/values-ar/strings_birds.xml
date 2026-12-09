@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared (birds screens) -->
+    <string name="brd_cancel">إلغاء</string>
+    <string name="brd_loading">جارٍ التحميل…</string>
+    <string name="brd_status_no_longer_heard">لم يعد يُسمع</string>
+    <string name="brd_last">آخر مرة %1$s</string>
+    <string name="brd_map_credit">الخريطة: OpenFreeMap · © مساهمو OpenStreetMap</string>
+
+    <!-- Birds screen: Me tab -->
+    <string name="brd_mine_listening">جارٍ الاستماع. تظهر الأنواع هنا فور سماعها.</string>
+    <string name="brd_mine_off">شغّل الاستماع (الإعدادات ← استشعار الصوت) لتبدأ سماع الطيور.</string>
+    <string name="brd_row_heard">سُمع %1$d× · آخر مرة %2$s</string>
+    <string name="brd_row_heard_caught">سُمع %1$d× · آخر مرة %2$s · التُقط %3$d×</string>
+
+    <!-- Birds screen: species detail -->
+    <string name="brd_detail_heard">سُمع %1$d× · أول مرة %2$s · آخر مرة %3$s</string>
+    <string name="brd_detail_heard_caught">سُمع %1$d× · أول مرة %2$s · آخر مرة %3$s · التُقط %4$d×</string>
+    <string name="brd_photo_credit">الصورة: %1$s · %2$s</string>
+    <string name="brd_photo_credit_commons">الصورة: %1$s · %2$s · Wikimedia Commons</string>
+    <string name="brd_your_photos">صورك</string>
+    <string name="brd_from_gallery">من المعرض</string>
+    <string name="brd_take_photo">التقاط صورة</string>
+    <string name="brd_photo_queued">بانتظار الرفع</string>
+    <string name="brd_photo_published">منشورة</string>
+    <string name="brd_photo_refused">غير مقبولة</string>
+    <string name="brd_history">السجل</string>
+    <string name="brd_history_note">لا تُجب إلا إذا كنت متأكدًا. غير متأكد؟ اتركه فارغًا، أو شغّل نداءه للمقارنة. تدرّب الإجابات نموذج HONE المحلي وتُبعد الأخطاء عن الخريطة. حتى الآن: %1$d نعم · %2$d لا.</string>
+    <string name="brd_yes_sure">نعم، متأكد</string>
+    <string name="brd_no_sure">لا، متأكد</string>
+
+    <!-- Birds screen: photo licence dialog -->
+    <string name="brd_ufl_title">شارك صورتك</string>
+    <string name="brd_ufl_body">تؤكد أنك التقطت هذه الصورة لـ %1$s. ستُنشر على HONE بموجب ترخيص HONE ‏(UFL). تُزال بيانات الموقع والكاميرا قبل أن تغادر هاتفك.</string>
+    <string name="brd_ufl_read">اقرأ ترخيص UFL</string>
+    <string name="brd_ufl_tick">أوافق على نشر هذه الصورة بموجب ترخيص HONE ‏(UFL).</string>
+    <string name="brd_agree">موافق</string>
+
+    <!-- Birds screen: Everyone tab and public species page -->
+    <string name="brd_everyone_empty">لا مشاهدات عامة بعد. تظهر مشاهداتك هنا بعد كل فترة مدتها 15 دقيقة.</string>
+    <plurals name="brd_n_sightings">
+        <item quantity="zero">%1$d مشاهدة</item>
+        <item quantity="one">مشاهدة واحدة (%1$d)</item>
+        <item quantity="two">مشاهدتان (%1$d)</item>
+        <item quantity="few">%1$d مشاهدات</item>
+        <item quantity="many">%1$d مشاهدةً</item>
+        <item quantity="other">%1$d مشاهدة</item>
+    </plurals>
+    <plurals name="brd_n_places">
+        <item quantity="zero">%1$d مكان</item>
+        <item quantity="one">مكان واحد (%1$d)</item>
+        <item quantity="two">مكانان (%1$d)</item>
+        <item quantity="few">%1$d أماكن</item>
+        <item quantity="many">%1$d مكانًا</item>
+        <item quantity="other">%1$d مكان</item>
+    </plurals>
+    <plurals name="brd_n_photos">
+        <item quantity="zero">%1$d صورة</item>
+        <item quantity="one">صورة واحدة (%1$d)</item>
+        <item quantity="two">صورتان (%1$d)</item>
+        <item quantity="few">%1$d صور</item>
+        <item quantity="many">%1$d صورةً</item>
+        <item quantity="other">%1$d صورة</item>
+    </plurals>
+    <string name="brd_n_rare">%1$d نادر</string>
+    <string name="brd_community_photos">صور المجتمع (UFL)</string>
+    <string name="brd_anonymous">مجهول</string>
+    <string name="brd_sightings_count">المشاهدات: %1$d</string>
+    <string name="brd_hidden_name">اسم مخفي</string>
+    <string name="brd_sighting_row">%1$s · %2$d%% · %3$s · دقة الخلية %4$d</string>
+    <string name="brd_rare_unconfirmed">نادر، غير مؤكد</string>
+    <string name="brd_rare_confirmed">نادر، مؤكد</string>
+
+    <!-- Birds screen: Map tab -->
+    <plurals name="brd_map_areas">
+        <item quantity="zero">%1$d منطقة فيها مشاهدات</item>
+        <item quantity="one">منطقة واحدة فيها مشاهدات (%1$d)</item>
+        <item quantity="two">منطقتان فيهما مشاهدات (%1$d)</item>
+        <item quantity="few">%1$d مناطق فيها مشاهدات</item>
+        <item quantity="many">%1$d منطقةً فيها مشاهدات</item>
+        <item quantity="other">%1$d منطقة فيها مشاهدات</item>
+    </plurals>
+    <string name="brd_map_unavailable">بيانات الخريطة غير متاحة</string>
+    <string name="brd_scale_local">محلي</string>
+    <string name="brd_scale_regional">إقليمي</string>
+    <string name="brd_scale_world">العالم</string>
+
+    <!-- Birds screen: where I heard this bird -->
+    <plurals name="brd_heard_in_places">
+        <item quantity="zero">سُمع في %1$d مكان</item>
+        <item quantity="one">سُمع في مكان واحد (%1$d)</item>
+        <item quantity="two">سُمع في مكانين (%1$d)</item>
+        <item quantity="few">سُمع في %1$d أماكن</item>
+        <item quantity="many">سُمع في %1$d مكانًا</item>
+        <item quantity="other">سُمع في %1$d مكان</item>
+    </plurals>
+    <string name="brd_place_row">%1$d× · أول مرة %2$s · آخر مرة %3$s · %4$s</string>
+    <string name="brd_place_not_recorded">المكان غير مسجّل</string>
+    <string name="brd_heard_no_fix">سُمع %1$d× دون تحديد الموقع</string>
+    <string name="brd_places_note">من سجل هذا الهاتف نفسه. أسماء الأماكن: GeoNames، دون اتصال. يبقى على هذا الهاتف.</string>
+    <!-- Place labels (birds/Places.kt) -->
+    <string name="brd_place_home">المنزل</string>
+    <string name="brd_place_from_home">%1$s نحو %2$s من المنزل</string>
+    <string name="brd_place_from_here">%1$s نحو %2$s من هنا</string>
+    <string name="brd_place_near">بالقرب من %1$s</string>
+    <string-array name="brd_compass">
+        <item>الشمال</item>
+        <item>الشمال الشرقي</item>
+        <item>الشرق</item>
+        <item>الجنوب الشرقي</item>
+        <item>الجنوب</item>
+        <item>الجنوب الغربي</item>
+        <item>الغرب</item>
+        <item>الشمال الغربي</item>
+    </string-array>
+
+    <!-- Reference call player -->
+    <string name="brd_call_title">نداؤه</string>
+    <string name="brd_call_loading">جارٍ تحميل النداءات المرجعية…</string>
+    <string name="brd_call_play_error">تعذّر تشغيل هذا التسجيل</string>
+    <string name="brd_call_play">تشغيل النداء</string>
+    <string name="brd_call_pause">إيقاف النداء مؤقتًا</string>
+    <string name="brd_call_next">التسجيل التالي</string>
+    <string name="brd_call_index">%1$d من %2$d</string>
+    <string name="brd_call_quality">الجودة %1$s</string>
+    <string name="brd_call_credit">التسجيل: %1$s، XC%2$s، %3$s · دون تعديل</string>
+    <string name="brd_call_license">الترخيص</string>
+    <string name="brd_call_page">صفحة التسجيل (xeno-canto)</string>
+    <string name="brd_call_pauses">يتوقف استشعار الصوت مؤقتًا أثناء تشغيل النداء.</string>
+    <string name="brd_calls_not_yet">النداءات المرجعية غير متاحة بعد</string>
+    <string name="brd_calls_http">تعذّر تحميل النداءات (HTTP %1$d)</string>
+    <string name="brd_calls_none">لا تسجيلات مرجعية لهذا النوع</string>
+    <string name="brd_calls_offline">تعذّر تحميل النداءات (لا اتصال؟)</string>
+
+    <!-- In-app bird camera -->
+    <string name="brd_cam_title">التصوير في HONE</string>
+    <string name="brd_cam_hint">وجّه الهاتف نحو الطائر. حرّكه قليلًا أثناء الالتقاط.</string>
+    <string name="brd_cam_permission">يلزم إذن الكاميرا.</string>
+    <string name="brd_cam_capturing">جارٍ الالتقاط…</string>
+    <string name="brd_cam_failed">فشل الالتقاط، أعد المحاولة.</string>
+    <string name="brd_cam_capture">التقاط</string>
+
+    <!-- Ornigo Today -->
+    <string name="brd_your_devices">أجهزتك</string>
+</resources>

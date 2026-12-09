@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sign up / sign in -->
+    <string name="ob_welcome_title">听听你家附近谁在歌唱</string>
+    <string name="ob_welcome_sub">HONE 能把你的手机，或你已有的监控摄像头，变成大自然的聆听者。</string>
+    <string name="ob_name">你的名字</string>
+    <string name="ob_email">电子邮箱</string>
+    <string name="ob_password">密码（至少 10 个字符）</string>
+    <string name="ob_invite_code">邀请码（可选）</string>
+    <string name="ob_consent_ref">在你切换到 HONE 之前，你的发现所得奖励归邀请你的人（%1$s）。</string>
+    <string name="ob_consent_pool">在你切换到 HONE 之前，你的发现所得奖励归社区奖池。</string>
+    <string name="ob_create">创建我的账户</string>
+    <string name="ob_have_account">我已有账户</string>
+    <string name="ob_sign_in">登录</string>
+    <string name="ob_new_account">改为创建账户</string>
+    <string name="ob_send_code">给我发送验证码</string>
+    <string name="ob_code_label">6 位验证码</string>
+    <string name="ob_code_hint">我们会给你发送一个 6 位验证码，10 分钟内有效。无需密码。</string>
+    <string name="ob_use_password">改用密码</string>
+    <string name="ob_use_code">改用邮箱验证码</string>
+    <string name="ob_skip">以后再说</string>
+    <string name="ob_import_key">已在使用 HONE？导入现有密钥</string>
+    <string name="ob_verify_title">查收你的邮件</string>
+    <string name="ob_verify_body">我们已向 %1$s 发送了 6 位验证码。</string>
+    <string name="ob_verify_code">6 位验证码</string>
+    <string name="ob_verify_button">验证</string>
+    <string name="ob_verify_later">稍后</string>
+    <string name="ob_verify_resend">重新发送验证码</string>
+    <string name="ob_verify_reminder">提醒：在“设置”中确认你的邮箱，才能在其他手机上登录。</string>
+    <string name="ob_verify_nudge">请验证你的邮箱，以便在其他手机上登录。</string>
+    <string name="ob_verified">邮箱已验证</string>
+
+    <!-- First run -->
+    <string name="fr_welcome">欢迎，%1$s。一起听听你家附近谁在歌唱吧。</string>
+    <string name="fr_welcome_noname">欢迎。一起听听你家附近谁在歌唱吧。</string>
+    <string name="fr_scanning">正在 Wi-Fi 上查找摄像头…</string>
+    <string name="fr_found_one">添加摄像头：我们在你的 Wi-Fi 上找到 1 个摄像头：%1$s。</string>
+    <string name="fr_found_many">添加摄像头：我们在你的 Wi-Fi 上找到 %1$d 个摄像头。</string>
+    <string name="fr_found_none">没有在你的 Wi-Fi 上找到摄像头。</string>
+    <string name="fr_needs_wifi">请把这部手机连到与摄像头相同的 Wi-Fi，然后重试。</string>
+    <string name="fr_use_this">用这个</string>
+    <string name="fr_scan_again">再找一次</string>
+    <string name="fr_use_mic">改用这部手机的麦克风</string>
+    <string name="fr_cam_login">摄像头用户名和密码</string>
+    <string name="fr_cam_login_hint">就是你在摄像头 App 里用的那组。它们只加密保存在这部手机上。</string>
+    <string name="fr_cam_user">摄像头用户名</string>
+    <string name="fr_cam_pass">摄像头密码</string>
+    <string name="fr_connect">连接</string>
+    <string name="fr_testing">正在试听摄像头几秒钟…</string>
+    <string name="fr_tier_a">很棒。你的摄像头能听到从小鸣禽到猫头鹰的所有声音。</string>
+    <string name="fr_tier_b">不错。你的摄像头能清楚听到大多数鸟。</string>
+    <string name="fr_tier_c">基础。你的摄像头擅长听低沉的声音，比如猫头鹰、鸽子、青蛙和夜鹰。非常适合夜间聆听。</string>
+    <string name="fr_no_audio">这个摄像头没有传送声音。请在摄像头 App 中确认已打开麦克风，然后重试。</string>
+    <string name="fr_bad_login">用户名或密码不正确，请重试。</string>
+    <string name="fr_cant_reach">无法连接这个摄像头。请确认它已开机，并且在同一个 Wi-Fi 上。</string>
+    <string name="fr_continue">继续</string>
+    <string name="fr_privacy">我们只用声音，从不用视频。任何人声都会被立即删除。</string>
+    <string name="fr_rules_tick">我已了解当地规定，准备开始。</string>
+    <string name="fr_start">开始聆听</string>
+    <string name="fr_listening">正在聆听… 听到第一只鸟时我们会告诉你。</string>
+    <string name="fr_runs_when">当这部手机在充电并连着 Wi-Fi 时，摄像头聆听站就会工作。</string>
+    <string name="fr_done">完成</string>
+
+    <!-- Stations screen -->
+    <string name="st_title">聆听</string>
+    <string name="st_add">添加摄像头</string>
+    <string name="st_paused">已暂停：给手机插上电源并连接 Wi-Fi 即可聆听。</string>
+    <string name="st_running">正在聆听</string>
+    <string name="st_unreachable">无法连接摄像头，稍后会重试。</string>
+    <string name="st_stats">听到 %1$d 只鸟 · 删除 %2$d 段人声</string>
+    <string name="st_checked">已检查 %1$d 段声音</string>
+    <string name="st_remove">移除</string>
+    <string name="st_mic">这部手机的麦克风</string>
+
+    <!-- Notifications -->
+    <string name="nt_channel">鸟类</string>
+    <string name="nt_first_bird">第一只鸟！%2$s 有一只%1$s在鸣叫。</string>
+    <string name="nt_digest">昨晚：%1$d 种鸟，%2$d 次鸣叫，其中 %3$d 种是你的新记录。</string>
+    <string name="nt_milestone">你家附近已有 %1$d 种鸟！</string>
+    <string name="nt_first_area">你所在区域首次出现：%1$s。</string>
+    <string name="nt_rarest">本月你家附近最稀有：%1$s。</string>
+    <string name="nt_station_service">正在聆听你的摄像头</string>
+    <string name="set_digest">每天早上汇总昨晚的鸟</string>
+    <string name="set_advanced">高级</string>
+    <string name="nt_alerts_channel">聆听提醒</string>
+    <string name="nt_mic_paused">聆听已暂停，点按即可恢复</string>
+    <string name="nt_mic_paused_body">Android 在后台关闭了 HONE 的麦克风。点按打开 HONE，继续聆听鸟鸣。</string>
+    <string name="nt_battery_title">电量低</string>
+    <string name="nt_battery_low">电量仅剩 %1$d%%。在你给手机充电之前，鸟鸣聆听会暂停。</string>
+    <string name="nt_battery_weak">正在充电，但电量仍只有 %1$d%%。请换一个功率更大的充电器，让 HONE 继续聆听。</string>
+    <string name="set_publish_tiered">按本地分布发布</string>
+    <string name="set_publish_tiered_sub" formatted="false">开启：本地鸟种 60%，本地名录未知时 70%，稀有鸟种 85%。关闭：一律 70%。15 分钟内听到两次的总会发布。</string>
+    <string name="bd_tab_mine">我</string>
+    <string name="bd_tab_around">附近</string>
+    <string name="bd_tab_everyone">所有人</string>
+    <string name="bd_tab_map">地图</string>
+    <string name="bd_around_intro">你所在区域的鸟，来自附近每一部正在聆听的手机和摄像头。</string>
+    <string name="bd_around_loading">正在查找附近的鸟…</string>
+    <string name="bd_around_offline">暂时无法加载附近的鸟。请检查网络，或打开定位。</string>
+    <string name="bd_around_empty">这里还没有记录。继续聆听，几天后鸟就会出现。</string>
+    <string name="set_labels_share">帮助改进鸟类识别：分享你的“是/否”回答。</string>
+    <string name="set_labels_share_sub">默认关闭，除非你打开。只发送鸟种、评分和你的回答，绝不发送声音。</string>
+</resources>

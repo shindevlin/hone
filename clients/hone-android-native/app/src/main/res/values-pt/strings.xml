@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HONE</string>
+    <string name="read_heard_label">ver os pássaros que o Hone ouviu e sua conta Hone</string>
+    <string name="read_heard_desc">Permite que um jogo de pássaros como o Birderlands mostre os pássaros que o Hone ouviu (pássaro, horário e região, nunca áudio nem sua posição exata) e se conecte ao nome da sua conta Hone.</string>
+</resources>

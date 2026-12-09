@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orn_brand">Ornigo</string>
+    <string name="orn_disclaimer">يُحذف كلام البشر تلقائيًا. لا يحتفظ المستمع إلا بعدد الأصوات التي أزالها. لا يُحفظ أي صوت ولا يُرسل أبدًا؛ فقط تقرير قصير عن الطيور كل 15 دقيقة.</string>
+    <string name="orn_singing_now">يغرّد الآن</string>
+    <string name="orn_regular_here">مقيم هنا</string>
+    <string name="orn_heard_recently">سُمع مؤخرًا</string>
+    <string name="orn_possible">محتمل</string>
+    <string name="orn_fading">يتلاشى</string>
+    <string name="orn_gone">غاب لهذا الموسم</string>
+    <string name="orn_very_likely">مرجّح جدًا</string>
+    <string name="orn_unlikely_here">غير مرجّح هنا</string>
+    <string name="orn_unlikely_review">غير مرجّح هنا، محفوظ لتتحقق منه</string>
+    <string name="orn_likely">مرجّح</string>
+    <string name="orn_possibly">ربما</string>
+    <string name="orn_this_phone">هذا الهاتف</string>
+    <string name="orn_camera_at">كاميرا عند %1$s</string>
+    <string name="orn_q_great">ممتازة للطيور</string>
+    <string name="orn_q_good">جيدة للطيور</string>
+    <string name="orn_q_basic">أساسية للطيور</string>
+    <string name="orn_q_needs_password">موجودة على شبكة Wi-Fi · تحتاج إلى كلمة مرورها</string>
+
+    <!-- First run -->
+    <string name="orn_fr_headline">اسمع الطيور التي كانت تفوتك.</string>
+    <string name="orn_fr_sub">يستمع هاتفك إلى الطيور حول منزلك ويخبرك من يغرّد. لا يحتفظ بأي تسجيل أبدًا.</string>
+    <string name="orn_fr_sample_label">صباح نموذجي</string>
+    <string name="orn_fr_start">ابدأ الاستماع</string>
+    <string name="orn_fr_privacy_title">قبل أن نستمع</string>
+    <string name="orn_fr_privacy_more">بعد ذلك، يطلب هاتفك إذن الميكروفون، والموقع لتظهر الطيور في المكان الصحيح على الخريطة. يبقى موقعك الدقيق على هذا الهاتف.</string>
+    <string name="orn_fr_understand">فهمت، متابعة</string>
+    <string name="orn_fr_not_now">ليس الآن</string>
+    <string name="orn_fr_sources_title">ما الذي يستمع؟</string>
+    <string name="orn_fr_all">الاستماع بالجميع</string>
+    <string name="orn_fr_pick">دعني أختار</string>
+    <string name="orn_fr_looking">جارٍ البحث عن كاميرات على شبكة Wi-Fi…</string>
+    <string name="orn_fr_no_cameras">لم يُعثر على كاميرات في شبكة Wi-Fi هذه. يمكنك إضافة واحدة لاحقًا.</string>
+    <string name="orn_fr_home_chip">منطقة المنزل · 5 كم · حدّدها هنا</string>
+    <string name="orn_fr_home_set">منطقة المنزل · 5 كم ✓</string>
+    <string name="orn_fr_home_note">تُشارك الطيور المسموعة في المنزل كمنطقة بقطر 5 كم، ولا يُشارك عنوانك أبدًا.</string>
+    <string name="orn_fr_continue">متابعة</string>
+    <string name="orn_fr_first_wait">أول طائر لك</string>
+    <string name="orn_fr_first_got">أول طائر لك!</string>
+    <string name="orn_fr_first_listening">جارٍ الاستماع… يظهر أول طائر هنا لحظة تغريده.</string>
+    <string name="orn_fr_first_off">الاستماع متوقف. يمكنك تشغيله في أي وقت من «استمع».</string>
+    <string name="orn_fr_to_map">أرني الخريطة</string>
+    <string name="orn_save_title">احفظ طيورك</string>
+    <string name="orn_save_body">أضف بريدك الإلكتروني لتبقى طيورك وأسماؤك وسلسلة أيامك لك على أي هاتف أو كمبيوتر.</string>
+    <string name="orn_save_button">احفظ طيوري</string>
+    <string name="orn_consent_ref">تذهب مكافآت اكتشافاتك إلى الشخص الذي دعاك (%1$s) حتى تنتقل إلى HONE.</string>
+    <string name="orn_consent_pool">تذهب مكافآت اكتشافاتك إلى صندوق المجتمع حتى تنتقل إلى HONE.</string>
+
+    <!-- Map -->
+    <string name="orn_map_near">بالقرب من %1$s</string>
+    <string name="orn_map_your_area">منطقتك</string>
+    <string name="orn_energy">الطاقة %1$d</string>
+    <string name="orn_map_rare">نادر هنا</string>
+    <string name="orn_map_nearby">سُمع بالقرب منك</string>
+    <string name="orn_map_heard_ago">سُمع %1$s</string>
+    <string name="orn_map_times_today">· %1$d مرة اليوم</string>
+    <string name="orn_map_empty_title">لا طيور على الخريطة بعد</string>
+    <string name="orn_map_empty_body">ابدأ الاستماع وستظهر الطيور حيث تسمعها.</string>
+    <string name="orn_map_tap">اضغط على دبوس لترى من كان.</string>
+    <plurals name="orn_map_kinds">
+        <item quantity="zero">%1$d نوع سُمع بالقرب منك اليوم</item>
+        <item quantity="one">نوع واحد (%1$d) سُمع بالقرب منك اليوم</item>
+        <item quantity="two">نوعان (%1$d) سُمعا بالقرب منك اليوم</item>
+        <item quantity="few">%1$d أنواع سُمعت بالقرب منك اليوم</item>
+        <item quantity="many">%1$d نوعًا سُمع بالقرب منك اليوم</item>
+        <item quantity="other">%1$d نوع سُمع بالقرب منك اليوم</item>
+    </plurals>
+    <string name="orn_go_listen">اذهب واستمع</string>
+    <string name="orn_map_only_you">أنت وحدك على هذه الخريطة. تظهر الطيور حيث سُمعت، ولا يظهر مكان الأشخاص أبدًا.</string>
+
+    <!-- Today -->
+    <string name="orn_today">اليوم</string>
+    <string name="orn_settings">الإعدادات</string>
+    <string name="orn_counting">جارٍ العدّ…</string>
+    <string name="orn_day_streak">أيام متتالية</string>
+    <string name="orn_streak_note_free">10 دقائق استماع حقيقي تحافظ على السلسلة. تجميد واحد في الأسبوع (ما زال متاحًا هذا الأسبوع).</string>
+    <string name="orn_streak_note_used">10 دقائق استماع حقيقي تحافظ على السلسلة. تجميد واحد في الأسبوع (استُخدم هذا الأسبوع).</string>
+    <string name="orn_kinds_today">أنواع اليوم</string>
+    <string name="orn_new_for_you">جديد عليك</string>
+    <string name="orn_came_back">عاد</string>
+    <string name="orn_daily_goals">الأهداف اليومية</string>
+    <string name="orn_goal_listen">استمع لمدة 10 دقائق</string>
+    <string name="orn_goal_kinds">اسمع 3 أنواع من الطيور</string>
+    <string name="orn_goal_answer">أجب عن سؤال «هل هذا صحيح؟» واحد</string>
+    <string name="orn_of">%1$d من %2$d</string>
+    <string name="orn_energy_title">الطاقة</string>
+    <string name="orn_energy_body">تُكتسب بالاستماع المباشر والمربعات الجديدة والإجابات الصادقة. أنفقها على وضع التركيز و«من حولي» وتحديات المواقع. ليست للبيع ولا للتداول.</string>
+
+    <!-- Listen -->
+    <string name="orn_listening">يستمع</string>
+    <string name="orn_not_listening">لا يستمع</string>
+    <string name="orn_quiet">هادئ الآن. تظهر الطيور هنا لحظة تغريدها.</string>
+    <string name="orn_turn_on">تشغيل الاستماع</string>
+
+    <!-- Encounter -->
+    <string name="orn_enc_kicker_listen">استمع جيدًا</string>
+    <string name="orn_enc_title_listen">هناك من يغرّد بالقرب منك</string>
+    <string name="orn_enc_body_listen">ابقَ ساكنًا ودع هاتفك يسمعه. كل نداء يملأ الحلقة قليلًا.</string>
+    <string name="orn_enc_calls">%1$d من 3 نداءات</string>
+    <string name="orn_enc_kicker_caught">تم الالتقاط</string>
+    <string name="orn_enc_new">جديد في مجموعتك</string>
+    <string name="orn_enc_again">سُمع مجددًا · %1$d مرة حتى الآن</string>
+    <string name="orn_enc_replay">بدا ذلك كتسجيل. لا يُحتسب إلا الطائر الحي.</string>
+    <string name="orn_enc_live_only">لا يُحتسب إلا الطائر الحي. التسجيلات المشغّلة من هاتف أو مكبر صوت تُكتشف ولا تُحتسب.</string>
+    <string name="orn_enc_see_collection">شاهده في مجموعتك</string>
+    <string name="orn_enc_keep">واصل الاستماع</string>
+    <string name="orn_enc_start">اذهب واستمع</string>
+    <string name="orn_enc_off">شغّل الاستماع أولًا، ثم عد.</string>
+    <string name="orn_enc_timeout">ساد الهدوء. أعد المحاولة بعد قليل، أو اقترب من المكان الذي سمعته فيه.</string>
+    <string name="orn_enc_try_again">أعد المحاولة</string>
+    <string name="orn_enc_body_more">اقتربت. بضعة نداءات واضحة أخرى وتنتهي.</string>
+    <string name="orn_enc_body_regular">مقيم هنا. بضعة نداءات واضحة تكفي لالتقاطه.</string>
+    <string name="orn_enc_body_unlikely">غير معتاد هنا، لذا يحتاج إلى نداءات أكثر للتأكد.</string>
+    <string name="orn_enc_caught_unlikely">غير معتاد هنا. محفوظ لتتحقق منه.</string>
+    <plurals name="orn_enc_calls_heard">
+        <item quantity="zero">%d نداء</item>
+        <item quantity="one">نداء واحد (%d)</item>
+        <item quantity="two">نداءان (%d)</item>
+        <item quantity="few">%d نداءات</item>
+        <item quantity="many">%d نداءً</item>
+        <item quantity="other">%d نداء</item>
+    </plurals>
+
+    <!-- Collection / bird page -->
+    <string name="orn_rarity_common">شائع</string>
+    <string name="orn_rarity_uncommon">غير شائع</string>
+    <string name="orn_rarity_rare">نادر</string>
+    <string name="orn_rarity_shiny">لامع</string>
+    <string name="orn_rarity_legendary">أسطوري</string>
+    <string name="orn_collection">المجموعة</string>
+    <plurals name="orn_collection_count">
+        <item quantity="zero">%1$d نوع ملتقط</item>
+        <item quantity="one">نوع واحد ملتقط (%1$d)</item>
+        <item quantity="two">نوعان ملتقطان (%1$d)</item>
+        <item quantity="few">%1$d أنواع ملتقطة</item>
+        <item quantity="many">%1$d نوعًا ملتقطًا</item>
+        <item quantity="other">%1$d نوع ملتقط</item>
+    </plurals>
+    <string name="orn_twelve_weeks">آخر 12 أسبوعًا</string>
+    <string name="orn_naming_note">تُفتح التسمية لـ %1$s عندما يستطيع Ornigo تمييز كل طائر عن الآخر بصوته.</string>
+    <string name="orn_collection_empty">لم يُسمع شيء بعد.</string>
+    <plurals name="orn_collection_kinds">
+        <item quantity="zero">%1$d نوع مسموع</item>
+        <item quantity="one">نوع واحد مسموع (%1$d)</item>
+        <item quantity="two">نوعان مسموعان (%1$d)</item>
+        <item quantity="few">%1$d أنواع مسموعة</item>
+        <item quantity="many">%1$d نوعًا مسموعًا</item>
+        <item quantity="other">%1$d نوع مسموع</item>
+    </plurals>
+    <string name="orn_collection_caught">%1$d ملتقط</string>
+    <string name="orn_weeks_ago">قبل 12 أسبوعًا</string>
+    <string name="orn_this_week">هذا الأسبوع</string>
+    <string name="orn_shiny_why">لامع: مؤكَّد بصورة، أو بمستمع ثانٍ، أو الأول في مربعه.</string>
+
+    <!-- Spots and Keepers -->
+    <string name="orn_spots">المواقع</string>
+    <string name="orn_spot_keeper">الحارس: %1$s</string>
+    <string name="orn_spot_no_keeper">لا حارس بعد</string>
+    <string name="orn_spot_you_keep">أنت حارس هذا الموقع</string>
+    <string name="orn_spot_rule">الحارس هو من يستمع هنا في أكثر الصباحات ويسمع أكثر الأنواع خلال 30 يومًا. الأماكن العامة فقط؛ لا يمكن المطالبة بالمنازل.</string>
+    <string name="orn_spot_challenge">تحدٍّ (20 طاقة، 7 أيام)</string>
+    <string name="orn_spot_need_here">اذهب إلى الموقع لتتحدى. لا تُحتسب إلا النداءات المسموعة هناك مع تحديد موقع دقيق.</string>
+    <string name="orn_spot_need_energy">تحتاج إلى 20 طاقة لتتحدى.</string>
+    <string name="orn_spot_challenging">التحدي جارٍ · بقي %1$d يوم</string>
+    <string name="orn_spot_mornings">%1$d صباح · %2$d نوع (آخر 30 يومًا)</string>
+    <string name="orn_focus">وضع التركيز (10)</string>
+    <string name="orn_focus_on">مُفعّل · بقي %1$d دقيقة</string>
+    <string name="orn_nearby">من حولي (5)</string>
+    <string name="orn_event_dawn">جوقة الفجر %1$s · طاقة مضاعفة</string>
+    <string name="orn_event_note">من المنزل أو الممرات العامة.</string>
+    <string name="orn_event_private">استمع من المنزل أو الممرات العامة. لا يرسلك Ornigo أبدًا إلى أرض خاصة.</string>
+    <string name="orn_event_live">جارٍ الآن</string>
+    <string name="orn_event_next">كل صباح</string>
+    <string name="orn_focus_title">وضع التركيز</string>
+    <string name="orn_focus_body">جلسات استماع أطول لمدة ساعة</string>
+    <string name="orn_nearby_title">من حولي</string>
+    <string name="orn_nearby_body">اعرض 5 طيور يُرجّح وجودها حولك هذا الأسبوع</string>
+    <string name="orn_nearby_offline">تعذّر الوصول إلى النتائج المشتركة الآن. لم تُنفق أي طاقة.</string>
+    <string name="orn_spots_offline">تحتاج المواقع إلى تحديد الموقع واتصال بالإنترنت. أعد المحاولة في الخارج.</string>
+    <string name="orn_spots_empty">لا مواقع هنا بعد. استمع على ممر عام وقد يصبح هذا الموقع لك.</string>
+    <string name="orn_spot_near">بالقرب من %1$s</string>
+    <string name="orn_spot_a_listener">مستمع</string>
+    <string name="orn_spot_kinds_here">%1$d نوع وُجد هنا · %2$d مستمع</string>
+    <string name="orn_spot_kicker">موقع · مكان عام</string>
+    <string name="orn_spot_you">أنت، آخر 30 يومًا</string>
+    <string name="orn_spot_mornings_label">الصباحات هنا</string>
+    <string name="orn_spot_kinds_label">الأنواع الموجودة هنا</string>
+    <string name="orn_spot_privacy">لا يظهر للحرّاس إلا اسم العرض. لا يظهر أحد مباشرة على الخريطة.</string>
+    <string name="orn_not_enough_energy">لا تكفي الطاقة بعد.</string>
+
+    <!-- HONE mode -->
+    <string name="hone_get_paid">اكسب مقابل طيورك ← HONE</string>
+    <string name="hone_handoff_title">اكسب مقابل طيورك</string>
+    <string name="hone_handoff_same">يبقى كما هو: حسابك وطيورك وأسماؤك وسلسلة أيامك.</string>
+    <string name="hone_handoff_new">جديد: محفظتك الخاصة على هذا الهاتف، تُدفع لك مقابل ما تجده أجهزة الاستماع لديك.</string>
+    <string name="hone_handoff_rewards">ذهبت المكافآت حتى الآن إلى الشخص الذي دعاك، أو إلى صندوق المجتمع.</string>
+    <string name="hone_handoff_intro">HONE هو التطبيق الكامل وراء Ornigo. تساعد طيورك في رسم خريطة الطبيعة، ويدفع HONE مقابل الاكتشافات الجديدة التي تم التحقق منها.</string>
+    <string name="hone_handoff_optional">يواصل Ornigo العمل كما هو. HONE اختياري، ويمكنك العودة من الإعدادات ‹ متقدم ‹ وضع HONE.</string>
+    <string name="hone_handoff_go">الانتقال إلى HONE على هذا الهاتف</string>
+    <string name="hone_handoff_back">العودة إلى Ornigo</string>
+    <string name="hone_details_experts">تفاصيل للخبراء</string>
+</resources>

@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared: time ago, small words -->
+    <string name="dev_never">从未</string>
+    <string name="dev_ago_sec">%1$d 秒前</string>
+    <string name="dev_ago_min">%1$d 分钟前</string>
+    <string name="dev_ago_h">%1$d 小时前</string>
+    <plurals name="dev_ago_days">
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+    <string name="dev_open">打开</string>
+    <string name="dev_cancel">取消</string>
+    <string name="dev_offline">离线</string>
+
+    <!-- Flipper card (Devices, Ornigo Today) -->
+    <string name="dev_battery">电量 %1$d%%</string>
+    <string name="dev_battery_charging">电量 %1$d%%，充电中</string>
+    <string name="dev_seen">%1$s出现过</string>
+    <string name="dev_paused">已暂停</string>
+    <string name="dev_fl_none_card">还没有听到 Flipper。请保持蓝牙开启，并把 HONE Flipper 拿近，它会自动出现在这里。</string>
+    <string name="dev_fl_nearby_owner">附近的 Flipper（主人 %1$s）</string>
+    <string name="dev_connected">已连接</string>
+    <string name="dev_not_nearby">不在附近</string>
+    <string name="dev_can_sense">可感知：%1$s</string>
+    <string name="dev_can_sense_no_wifi">可感知：%1$s · 无 Wi-Fi 板（人群计数来自蓝牙，精度较低）</string>
+    <string name="dev_relaying">这部手机正在为它转发数据。点按查看它看到的内容。</string>
+    <plurals name="dev_relaying_batches">
+        <item quantity="other">这部手机正在为它转发数据 · 已发送 %1$d 批。点按查看它看到的内容。</item>
+    </plurals>
+    <string name="dev_not_heard_lately">这部手机最近没有听到它。可能有另一部 HONE 手机在转发。</string>
+
+    <!-- Flipper screen -->
+    <string name="dev_fl_intro">你的 Flipper 是一个口袋大小的无线电传感器。它能察觉周围的 Wi-Fi、无线电、红外和标签，并通过你的手机向 HONE 发送计数，绝不发送它听到的内容。下面是它察觉到的东西，以及这些为什么有用。</string>
+    <string name="dev_wifi_networks">Wi-Fi 网络</string>
+    <string name="dev_fl_none">还没有听到 Flipper。请打开蓝牙，并把 HONE Flipper 拿近这部手机。</string>
+    <string name="dev_fl_connected_phone">已连接到这部手机</string>
+    <string name="dev_fl_not_near_phone">不在这部手机附近</string>
+    <string name="dev_relayed_by_phone">由这部手机转发。</string>
+    <plurals name="dev_relayed_waiting">
+        <item quantity="other">由这部手机转发。%1$d 批正在等待连接。</item>
+    </plurals>
+    <string name="dev_relayed_other">另一部 HONE 手机于%1$s转发了它的数据。</string>
+    <string name="dev_relayed_nobody">此后没有人转发过。它会保留读数，等 HONE 手机靠近时再发送。</string>
+    <string name="dev_fl_tech">id %1$s · 主人 %2$s · %3$s · %4$d dBm</string>
+    <string name="dev_rejected_title">Flipper 数据被拒绝：需要更新</string>
+    <plurals name="dev_rejected_body">
+        <item quantity="other">由于签名校验失败，这部手机丢弃了这个 Flipper 的 %1$d 帧数据，此后也没有任何帧通过校验。请更新 HONE App 和 Flipper 固件，使两者版本匹配。</item>
+    </plurals>
+    <string name="dev_rejected_tech">上次有效 %1$s · 上次拒绝 %2$s</string>
+    <string name="dev_unreg_title">部分传感器未在链上注册</string>
+    <string name="dev_held">Flipper 数据已暂存：%1$s</string>
+    <string name="dev_not_enrolled">未登记：%1$s。在登记之前，它们的提交会留在这部手机上（也保存在 Flipper 的 SD 卡上）。</string>
+    <string name="dev_enrolling">正在登记…</string>
+    <string name="dev_enroll_missing">登记缺失的传感器</string>
+    <string name="dev_enroll_confirm">在这部手机上用你的发布密钥签名，为以下传感器注册这个 Flipper 的设备密钥：%1$s。这是一笔从你账户发出的链上交易。</string>
+    <string name="dev_sign_enroll">签名并登记</string>
+    <string name="dev_last_hour">过去一小时</string>
+    <string name="dev_today">今天</string>
+    <string name="dev_activity">活动</string>
+    <string name="dev_activity_none">这段时间还没有数据。它靠近手机时，每隔几分钟发送一批。</string>
+    <plurals name="dev_activity_hour">
+        <item quantity="other">过去一小时共 %2$d 批，%1$d 条读数。</item>
+    </plurals>
+    <plurals name="dev_activity_today">
+        <item quantity="other">今天共 %2$d 批，%1$d 条读数。</item>
+    </plurals>
+    <string name="dev_bars_hour">每 5 分钟读数，过去一小时</string>
+    <string name="dev_bars_today">每小时读数，今天</string>
+    <string name="dev_hour_ago">1 小时前</string>
+    <string name="dev_midnight">午夜</string>
+    <string name="dev_now">现在</string>
+    <plurals name="dev_aps_around">
+        <item quantity="other">你周围现在有 %1$d 个网络。</item>
+    </plurals>
+    <string name="dev_aps_strongest">最强：%1$d dBm。</string>
+    <string name="dev_aps_busiest">最繁忙的信道：%1$s。</string>
+    <string name="dev_wifi_why">统计 Wi-Fi 网络数量，用于绘制信号覆盖图，并在网络消失时发现故障。从不保存网络名称和地址。</string>
+    <string name="dev_devices_around">周围的设备</string>
+    <plurals name="dev_ble_crowd">
+        <item quantity="other">过去几分钟附近约有 %1$d 台蓝牙设备。</item>
+    </plurals>
+    <plurals name="dev_ble_crowd_hotspots">
+        <item quantity="other">过去几分钟附近约有 %1$d 台蓝牙设备，%2$d 个手机热点。</item>
+    </plurals>
+    <string name="dev_start_helper_count">启动助手，统计你周围的设备。</string>
+    <string name="dev_crowd_why">统计一个地方有多热闹，但不识别任何人。每台设备都会变成一个每天更换的数字。</string>
+    <string name="dev_radio">无线电活动</string>
+    <string name="dev_radio_why">车库遥控器、气象站和仪表都在这些频段上通信。它们的繁忙程度有助于绘制干扰地图。只分享数量，绝不分享内容。</string>
+    <string name="dev_ir">红外</string>
+    <string name="dev_ir_why">电视和空调的遥控器。无需看到任何人，就能知道一个地方有人在用。</string>
+    <string name="dev_tags">标签和卡片（NFC、RFID）</string>
+    <string name="dev_scrambled_ids">加扰 id：%1$s</string>
+    <string name="dev_tags_why">它接触或读取过的标签。只保留计数和加扰 id，绝不保留卡号。</string>
+    <string name="dev_places">它覆盖过的地点</string>
+    <string name="dev_places_none">这段时间还没有地点（手机需要先定位）。</string>
+    <plurals name="dev_batches">
+        <item quantity="other">%1$d 批</item>
+    </plurals>
+    <string name="dev_places_private">这些地点只有你能看到。在公共地图上，别人只能看到几公里范围的大致区域。</string>
+    <string name="dev_place_fallback">地点 %1$s</string>
+    <string name="dev_earns">它的收益</string>
+    <string name="dev_earns_body">HONE 为新的或有变化的信息付费，比如一个新地点，或已知地点发生的变化。重复的信息不付费。</string>
+    <string name="dev_asking_index">正在向 HONE 查询今天收到的数据…</string>
+    <plurals name="dev_batches_waiting">
+        <item quantity="other">%1$d 批等待检查</item>
+    </plurals>
+    <string name="dev_index_today">今天有 %1$d 批到达 HONE，其中 %2$d 批确认来自你的 Flipper。</string>
+    <string name="dev_index_today_pending">今天有 %1$d 批到达 HONE，其中 %2$d 批确认来自你的 Flipper。另有 %3$d 批在这部手机上等待发送。</string>
+    <string name="dev_earned_none">目前收益：暂无。Flipper 奖励尚未开启，它的发现会先保存在这里，开启后再检查是否有新信息。</string>
+    <string name="dev_sense_flipper">Flipper：%2$d 批共 %1$d 条读数，最近一次 %3$s。</string>
+    <string name="dev_nothing_time">这段时间没有数据。</string>
+
+    <!-- Flipper enroll results (Flipper screen) -->
+    <string name="dev_enroll_no_key">这部手机上没有发布密钥：请先在“密钥”中导入。</string>
+    <string name="dev_enroll_key_mismatch">这部手机上的发布密钥不是 %1$s 在链上的发布密钥。</string>
+    <string name="dev_enroll_no_device_key">还不知道这个 Flipper 的设备密钥：请把它拿近，以便听到它的广播。</string>
+    <string name="dev_enroll_register_refused">%1$s：注册被拒绝 %2$s %3$s</string>
+    <string name="dev_enroll_ok">%1$s：已登记（在下一次封存时生效）</string>
+    <string name="dev_enroll_key_refused">%1$s：密钥被拒绝 %2$s %3$s</string>
+    <string name="dev_held_reason">传感器 %1$s 未在链上注册</string>
+
+    <!-- Flipper re-anchor results (Settings, Device history) -->
+    <string name="dev_fs_no_enrolled">没有已登记的传感器</string>
+    <string name="dev_fs_not_enforced">链上尚未强制设备头：无需发送</string>
+    <string name="dev_fs_no_link">未连接 Flipper（插上 USB 或通过蓝牙配对）</string>
+    <string name="dev_fs_sent">已发送 %1$d 个头，标志 %2$d</string>
+    <string name="dev_fs_refused_write">Flipper 拒绝了写入</string>
+    <string name="dev_fs_write_failed">写入失败：%1$s</string>
+
+    <!-- Flipper Wi-Fi networks screen -->
+    <string name="dev_asking_flipper">正在询问 Flipper</string>
+    <string name="dev_saving_flipper">正在保存到 Flipper</string>
+    <string name="dev_flipper_listening">Flipper 正在监听（最多 2 分钟）</string>
+    <string name="dev_sending_hotspot">正在发送你的热点</string>
+    <string name="dev_removing">正在移除</string>
+    <string name="dev_wifi_bring_close">把你的 Flipper 拿近这部手机（打开蓝牙）。只有它主人的 App 才能更改它的网络。</string>
+    <string name="dev_add_hotspot">把这部手机的热点添加到 Flipper</string>
+    <string name="dev_send_hotspot_again">再次把我的热点发送到这个 Flipper</string>
+    <string name="dev_wifi_explain">你的 Flipper 通过蓝牙经由你的手机发送读数。没有手机接收时，它可以通过这里保存的网络自行上传。只有在蓝牙接收失败时才会使用热点。</string>
+    <string name="dev_saved_on">已保存在 Flipper %1$s 上</string>
+    <string name="dev_not_read">尚未读取。</string>
+    <string name="dev_none_yet">暂无。</string>
+    <string name="dev_hotspot_note">手机热点，仅在没有手机接收时使用</string>
+    <string name="dev_remove">移除</string>
+    <string name="dev_refresh">刷新</string>
+    <string name="dev_add_network">添加网络</string>
+    <string name="dev_add_manual">手动添加网络</string>
+    <string name="dev_pass_note">密码只会通过一条只有你的 App 能打开的加密链路发送到 Flipper 一次。它不会再传回任何手机，也不会发送到 HONE 服务器或链上。</string>
+    <string name="dev_password">密码</string>
+    <string name="dev_hide_password">隐藏密码</string>
+    <string name="dev_show_password">显示密码</string>
+    <string name="dev_pass_len">8 到 63 个字符</string>
+    <string name="dev_pick_network">选择网络</string>
+    <string name="dev_pick_hint_phone">这部手机听到的网络。Flipper 也在监听，它应答后会加入它的列表。</string>
+    <string name="dev_pick_hint_both">这部手机和你的 Flipper 听到的网络。Flipper 能听到的网络效果最好。</string>
+    <string name="dev_no_networks">还没有听到网络。请确认 Wi-Fi 和定位已打开。</string>
+    <string name="dev_on_it">这部手机正连着它</string>
+    <string name="dev_flipper_hears">Flipper 能听到</string>
+    <string name="dev_phone_only">仅手机</string>
+    <string name="dev_saved">已保存</string>
+    <string name="dev_secured">已加密</string>
+    <string name="dev_share_title">或粘贴 Wi-Fi 分享码</string>
+    <string name="dev_share_hint">如果另一台设备显示了 Wi-Fi 二维码，可以用扫码 App 复制其中的文字（以 WIFI: 开头），然后粘贴到这里。</string>
+    <string name="dev_network">网络</string>
+    <string name="dev_ssid">网络名称（SSID）</string>
+    <string name="dev_ssid_hint">任何网络都可以，包括隐藏网络或当前不在范围内的网络。必须完全一致。</string>
+    <string name="dev_pass_once">输入或粘贴一次即可。开放网络请留空。</string>
+    <string name="dev_save_flipper">保存到 Flipper</string>
+    <string name="dev_hotspot_title">这部手机的热点</string>
+    <string name="dev_hotspot_body">仅在蓝牙接收失败时有用：这时，只要热点开着，你的 Flipper 就能通过这部手机的热点上传。有 HONE 手机通过蓝牙接收时，绝不会使用热点。</string>
+    <string name="dev_hotspot_read">已从这部手机的热点设置中读取。</string>
+    <string name="dev_hotspot_cannot_read">Android 不允许 App 读取热点密码。请按热点设置中显示的内容，输入一次名称和密码。</string>
+    <string name="dev_hotspot_name">热点名称</string>
+    <string name="dev_hotspot_guess">根据这部手机的名称推测。请改成与热点设置中显示的完全一致。</string>
+    <string name="dev_hotspot_password">热点密码</string>
+    <string name="dev_hotspot_open">打开热点设置复制</string>
+    <string name="dev_hotspot_save">保存并发送到 Flipper</string>
+    <string name="dev_hotspot_kept">加密保存在这部手机上，并发送到你的每个 Flipper，包括你以后配对的新设备。</string>
+
+    <!-- Flipper Wi-Fi results (shown on the Wi-Fi networks screen) -->
+    <string name="dev_wf_done">完成。</string>
+    <string name="dev_wf_bad">Flipper 没有接受该请求。</string>
+    <string name="dev_wf_replay">顺序错乱，请重试。</string>
+    <string name="dev_wf_full">Flipper 已有 8 个网络，请先移除一个。</string>
+    <string name="dev_wf_not_found">Flipper 上没有保存。</string>
+    <string name="dev_wf_no_board">Flipper 的 Wi-Fi 板没有应答（需要 hone-esp 0.4.0）。</string>
+    <string name="dev_wf_unknown_key">未知的 Flipper 密钥。</string>
+    <string name="dev_wf_no_hide_key">这部手机没有隐藏密钥，请先在“密钥”中导入。</string>
+    <string name="dev_wf_too_long">名称或密码过长。</string>
+    <string name="dev_wf_no_link">未连接 Flipper（通过蓝牙配对或插上 USB）。</string>
+    <string name="dev_wf_refused_write">Flipper 拒绝了写入。</string>
+    <string name="dev_wf_answer_closed">无法打开 Flipper 的应答（这是你的 Flipper 吗？）。</string>
+    <string name="dev_wf_no_answer_scan">Flipper 没有应答（Wi-Fi 板忙碌或缺失）。</string>
+    <string name="dev_wf_no_answer_fw">Flipper 没有应答（需要 2.4.0 或更新的固件）。</string>
+    <string name="dev_wf_replay_twice">两次顺序错乱，请重试。</string>
+    <string name="dev_wf_link_failed">连接失败：%1$s。</string>
+    <string name="dev_wf_no_hotspot">尚未保存热点。</string>
+
+    <!-- Firmware install errors (shown after fw_failed "Stopped at …: ") -->
+    <string name="dev_fw_no_answer">Flipper 没有应答</string>
+    <string name="dev_fw_battery">电量 %1$s%%：请充电到 30%% 或插上电源</string>
+    <string name="dev_fw_no_sd">未找到 SD 卡</string>
+    <string name="dev_fw_sd_full">SD 卡已满：需要 %1$d KB 可用空间</string>
+    <string name="dev_fw_write_failed">写入 %1$s 失败</string>
+    <string name="dev_fw_mismatch">Flipper 上的 %1$s 不匹配，请重试</string>
+    <string name="dev_fw_refused_pkg">Flipper 拒绝了安装包（代码 %1$d），未做任何更改</string>
+    <string name="dev_fw_waiting_restart">正在等待 Flipper 重启</string>
+    <string name="dev_fw_wrong_version">Flipper 重启后运行的是 %1$s，而不是 %2$s，请查看它的屏幕</string>
+    <string name="dev_fw_not_back">Flipper 还没有恢复。请保持开机，它会自行完成。然后重新连接并检查版本。</string>
+    <string name="dev_fw_refused">被拒绝：%1$s</string>
+    <string name="dev_fw_no_flipper">没有 Flipper：请插上 USB 线，或先通过蓝牙配对</string>
+    <string name="dev_fw_hash_mismatch">%1$s 与签名的哈希值不匹配</string>
+    <string name="dev_fw_download_failed">下载失败（%1$d）</string>
+    <string name="dev_fw_ble_no_service">未找到 Flipper 串口服务。蓝牙是否已打开并配对？</string>
+    <string name="dev_fw_no_release_key">此版本 App 未内置发布密钥</string>
+    <string name="dev_fw_needs_newer_app">此固件需要更新版本的 HONE App</string>
+
+    <!-- Devices screen -->
+    <string name="dev_your_devices">你的设备</string>
+    <string name="dev_sensors_phone">这部手机上的传感器</string>
+    <string name="dev_sensors_phone_sub">每个传感器读取什么、分享什么。</string>
+    <string name="dev_node">节点</string>
+    <string name="dev_node_sub">这部手机的助手：启动、停止和详情。</string>
+    <string name="dev_find_things">查找我的物品</string>
+    <string name="dev_find_things_sub">你的标签、Flipper 和旧手机最后出现的位置。</string>
+    <string name="dev_help_run">帮助运行网络</string>
+    <string name="dev_help_run_sub">计时员、核查小组和传感器任务。</string>
+    <string name="dev_your_jobs">你的任务：%1$s。</string>
+    <string name="dev_status">状态</string>
+    <string name="dev_this_phone">这部手机</string>
+    <string name="dev_running">运行中</string>
+    <string name="dev_stopped">已停止</string>
+    <string name="dev_helping">正在帮助网络</string>
+    <string name="dev_helping_seat">正在帮助网络 · 计时员席位</string>
+    <string name="dev_not_helping">目前没有在帮助</string>
+    <string name="dev_phone_detail">运行期间，它的传感器和麦克风每 15 分钟报告一次。</string>
+    <string name="dev_phone_tech">节点 · %1$s · 设备 %2$s</string>
+    <string name="dev_no_seat">无席位</string>
+    <string name="dev_pc_listener">电脑聆听器</string>
+    <string name="dev_device_id">设备 %1$s</string>
+    <string name="dev_online">在线</string>
+    <string name="dev_quiet">安静</string>
+    <string name="dev_reported">过去 15 分钟内有报告</string>
+    <string name="dev_no_report">最近没有报告</string>
+    <string name="dev_reporting">报告正常。</string>
+    <string name="dev_asleep">可能在休眠或断开了 Wi-Fi。不会丢失数据，它醒来后会补上。</string>
+    <string name="dev_tech_device">设备 %1$s</string>
+    <string name="dev_yours">你的</string>
+    <string name="dev_spotted">由路过的 HONE 设备发现</string>
+    <string name="dev_relayed_any">任何听到它的 HONE 设备都会转发它的读数。只有你能看到它去过哪里。</string>
+    <string name="dev_owned_tech">自有设备 · %1$s…</string>
+    <string name="dev_find_it">查找</string>
+    <string name="dev_asking_others">正在查询你的其他设备…</string>
+    <string name="dev_less">收起</string>
+    <string name="dev_more">更多</string>
+    <string name="dev_helper_connected">这部手机的助手已连接</string>
+    <string name="dev_helper_stopped">这部手机的助手已停止</string>
+    <plurals name="dev_talking">
+        <item quantity="other">正在与 %1$d 台设备通信</item>
+    </plurals>
+    <string name="dev_round">第 %1$s 轮</string>
+    <string name="dev_sealed_today">今天已封存 %1$d 个</string>
+    <string name="dev_stop_helper">停止助手</string>
+    <string name="dev_start_helper">启动助手</string>
+    <string name="dev_node_details">节点详情</string>
+
+    <!-- Phone sensors (Sensors screen labels) -->
+    <string name="dev_sensor_accel">加速度计</string>
+    <string name="dev_sensor_gyro">陀螺仪</string>
+    <string name="dev_sensor_mag">磁力计</string>
+    <string name="dev_sensor_baro">气压计</string>
+    <string name="dev_sensor_light">光线</string>
+    <string name="dev_sensor_proximity">距离</string>
+    <string name="dev_sensor_steps">计步器</string>
+    <string name="dev_sensor_unit_steps">步</string>
+
+    <!-- Device history notification -->
+    <string name="dev_hist_channel">设备历史</string>
+    <string name="dev_hist_paused">HONE：%1$s 已暂停</string>
+    <string name="dev_hist_mismatch">此设备的历史与链上不一致，可能被恢复或复制过。提交已暂停。</string>
+    <string name="dev_hist_reanchor_hint">确认这是唯一的副本后，前往 设置 → 设备历史 → 重新锚定。</string>
+
+    <!-- App update notification and banner -->
+    <string name="dev_upd_channel">App 更新</string>
+    <string name="dev_upd_available_title">HONE 有可用更新</string>
+    <string name="dev_upd_available_text">打开 HONE 下载并安装。</string>
+    <string name="dev_upd_ready">HONE 更新已就绪</string>
+    <string name="dev_upd_tap">点按即可安装。</string>
+    <string name="dev_upd_available">有可用更新</string>
+    <string name="dev_upd_allow">允许安装来自 HONE 的应用，然后点按“安装”</string>
+    <string name="dev_upd_downloading">正在下载…</string>
+    <string name="dev_upd_downloading_pct">正在下载 %1$d%%</string>
+    <string name="dev_upd_installing">已验证，正在安装（HONE 将重启）</string>
+    <string name="dev_upd_opening">已验证，正在打开安装程序</string>
+    <string name="dev_upd_failed">更新失败：%1$s</string>
+    <string name="dev_upd_install">安装</string>
+</resources>

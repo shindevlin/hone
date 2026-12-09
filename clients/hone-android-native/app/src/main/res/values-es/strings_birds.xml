@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared (birds screens) -->
+    <string name="brd_cancel">Cancelar</string>
+    <string name="brd_loading">Cargando…</string>
+    <string name="brd_status_no_longer_heard">Ya no se escucha</string>
+    <string name="brd_last">última vez %1$s</string>
+    <string name="brd_map_credit">Mapa: OpenFreeMap · © colaboradores de OpenStreetMap</string>
+
+    <!-- Birds screen: Me tab -->
+    <string name="brd_mine_listening">Escuchando. Las especies aparecen aquí en cuanto se escuchan.</string>
+    <string name="brd_mine_off">Activa la escucha (Ajustes &gt; Detección de sonido) para empezar a oír aves.</string>
+    <string name="brd_row_heard">escuchada %1$d× · última vez %2$s</string>
+    <string name="brd_row_heard_caught">escuchada %1$d× · última vez %2$s · capturada %3$d×</string>
+
+    <!-- Birds screen: species detail -->
+    <string name="brd_detail_heard">Escuchada %1$d× · primera vez %2$s · última vez %3$s</string>
+    <string name="brd_detail_heard_caught">Escuchada %1$d× · primera vez %2$s · última vez %3$s · capturada %4$d×</string>
+    <string name="brd_photo_credit">Foto: %1$s · %2$s</string>
+    <string name="brd_photo_credit_commons">Foto: %1$s · %2$s · Wikimedia Commons</string>
+    <string name="brd_your_photos">Tus fotos</string>
+    <string name="brd_from_gallery">De la galería</string>
+    <string name="brd_take_photo">Tomar foto</string>
+    <string name="brd_photo_queued">Esperando para subir</string>
+    <string name="brd_photo_published">Publicada</string>
+    <string name="brd_photo_refused">No aceptada</string>
+    <string name="brd_history">Historial</string>
+    <string name="brd_history_note">Responde solo si estás seguro. ¿No estás seguro? Déjalo en blanco o reproduce su canto para comparar. Las respuestas entrenan el modelo local de HONE y sacan las incorrectas del mapa. Hasta ahora: %1$d sí · %2$d no.</string>
+    <string name="brd_yes_sure">Sí, seguro</string>
+    <string name="brd_no_sure">No, seguro</string>
+
+    <!-- Birds screen: photo licence dialog -->
+    <string name="brd_ufl_title">Comparte tu foto</string>
+    <string name="brd_ufl_body">Confirmas que tomaste esta foto de %1$s. Se publicará en HONE bajo la licencia de HONE (UFL). Los datos de ubicación y de la cámara se eliminan antes de que salga de tu teléfono.</string>
+    <string name="brd_ufl_read">Leer la UFL</string>
+    <string name="brd_ufl_tick">Acepto publicar esta foto bajo la licencia de HONE (UFL).</string>
+    <string name="brd_agree">Aceptar</string>
+
+    <!-- Birds screen: Everyone tab and public species page -->
+    <string name="brd_everyone_empty">Aún no hay avistamientos públicos. Los tuyos aparecen aquí después de cada intervalo de 15 minutos.</string>
+    <plurals name="brd_n_sightings">
+        <item quantity="one">%1$d avistamiento</item>
+        <item quantity="other">%1$d avistamientos</item>
+    </plurals>
+    <plurals name="brd_n_places">
+        <item quantity="one">%1$d lugar</item>
+        <item quantity="other">%1$d lugares</item>
+    </plurals>
+    <plurals name="brd_n_photos">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
+    <string name="brd_n_rare">%1$d raras</string>
+    <string name="brd_community_photos">Fotos de la comunidad (UFL)</string>
+    <string name="brd_anonymous">anónimo</string>
+    <string name="brd_sightings_count">Avistamientos: %1$d</string>
+    <string name="brd_hidden_name">nombre oculto</string>
+    <string name="brd_sighting_row">%1$s · %2$d%% · %3$s · res. de celda %4$d</string>
+    <string name="brd_rare_unconfirmed">rara, sin confirmar</string>
+    <string name="brd_rare_confirmed">rara, confirmada</string>
+
+    <!-- Birds screen: Map tab -->
+    <plurals name="brd_map_areas">
+        <item quantity="one">%1$d zona con avistamientos</item>
+        <item quantity="other">%1$d zonas con avistamientos</item>
+    </plurals>
+    <string name="brd_map_unavailable">datos del mapa no disponibles</string>
+    <string name="brd_scale_local">Local</string>
+    <string name="brd_scale_regional">Regional</string>
+    <string name="brd_scale_world">Mundo</string>
+
+    <!-- Birds screen: where I heard this bird -->
+    <plurals name="brd_heard_in_places">
+        <item quantity="one">Escuchada en %1$d lugar</item>
+        <item quantity="other">Escuchada en %1$d lugares</item>
+    </plurals>
+    <string name="brd_place_row">%1$d× · primera vez %2$s · última vez %3$s · %4$s</string>
+    <string name="brd_place_not_recorded">Lugar no registrado</string>
+    <string name="brd_heard_no_fix">%1$d× escuchada sin ubicación</string>
+    <string name="brd_places_note">Del registro propio de este teléfono. Nombres de lugares: GeoNames, sin conexión. Se queda en este teléfono.</string>
+    <!-- Place labels (birds/Places.kt) -->
+    <string name="brd_place_home">Casa</string>
+    <string name="brd_place_from_home">%1$s al %2$s de casa</string>
+    <string name="brd_place_from_here">%1$s al %2$s de aquí</string>
+    <string name="brd_place_near">cerca de %1$s</string>
+    <string-array name="brd_compass">
+        <item>N</item>
+        <item>NE</item>
+        <item>E</item>
+        <item>SE</item>
+        <item>S</item>
+        <item>SO</item>
+        <item>O</item>
+        <item>NO</item>
+    </string-array>
+
+    <!-- Reference call player -->
+    <string name="brd_call_title">Su canto</string>
+    <string name="brd_call_loading">cargando cantos de referencia…</string>
+    <string name="brd_call_play_error">no se pudo reproducir esta grabación</string>
+    <string name="brd_call_play">Reproducir canto</string>
+    <string name="brd_call_pause">Pausar canto</string>
+    <string name="brd_call_next">Siguiente grabación</string>
+    <string name="brd_call_index">%1$d de %2$d</string>
+    <string name="brd_call_quality">calidad %1$s</string>
+    <string name="brd_call_credit">Grabación: %1$s, XC%2$s, %3$s · sin modificar</string>
+    <string name="brd_call_license">Licencia</string>
+    <string name="brd_call_page">Página de la grabación (xeno-canto)</string>
+    <string name="brd_call_pauses">La Detección de sonido se pausa mientras suena un canto.</string>
+    <string name="brd_calls_not_yet">los cantos de referencia aún no están disponibles</string>
+    <string name="brd_calls_http">no se pudieron cargar los cantos (HTTP %1$d)</string>
+    <string name="brd_calls_none">no hay grabaciones de referencia para esta especie</string>
+    <string name="brd_calls_offline">no se pudieron cargar los cantos (¿sin conexión?)</string>
+
+    <!-- In-app bird camera -->
+    <string name="brd_cam_title">Foto en HONE</string>
+    <string name="brd_cam_hint">Apunta el teléfono al ave. Muévelo un poco mientras captura.</string>
+    <string name="brd_cam_permission">Se necesita permiso de la cámara.</string>
+    <string name="brd_cam_capturing">Capturando…</string>
+    <string name="brd_cam_failed">No se pudo capturar, inténtalo de nuevo.</string>
+    <string name="brd_cam_capture">Capturar</string>
+
+    <!-- Ornigo Today -->
+    <string name="brd_your_devices">Tus dispositivos</string>
+</resources>

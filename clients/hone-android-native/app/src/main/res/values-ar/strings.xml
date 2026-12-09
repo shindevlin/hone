@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HONE</string>
+    <string name="read_heard_label">عرض الطيور التي سمعها Hone واسم حسابك في Hone</string>
+    <string name="read_heard_desc">يتيح للعبة طيور مثل Birderlands عرض الطيور التي سمعها Hone (الطائر والوقت والمنطقة، دون أي صوت أو موقعك الدقيق) والربط باسم حسابك في Hone.</string>
+</resources>

@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things (FindThingsScreen + FindMyScreen) -->
+    <string name="sig_findmy_title">Meine Sachen finden</string>
+    <string name="sig_search_again">Erneut suchen</string>
+    <string name="sig_unlocated">ohne Standort</string>
+
+    <!-- Find my things, plain view (FindThingsScreen) -->
+    <string name="sig_things_loading">Durchsuche die letzten 7 Tage…</string>
+    <string name="sig_things_empty">Noch keine Sachen. Füge unter Schlüssel und Teilen einen Tag, einen Flipper oder ein altes Handy hinzu.</string>
+    <string name="sig_seen">Gesehen %1$s</string>
+    <string name="sig_seen_within">Gesehen %1$s · auf etwa %2$d m genau</string>
+    <string name="sig_not_seen">In den letzten 7 Tagen nicht gesehen</string>
+    <string name="sig_things_cell_line">Zelle %1$s · %2$d dBm · über %3$s</string>
+    <string name="sig_show_on_map">Auf einer Karte zeigen</string>
+    <string name="sig_keys_and_sharing">Schlüssel und Teilen</string>
+    <string name="sig_things_privacy">Andere HONE-Geräte entdecken deine Sachen, ohne zu wissen, was sie sind oder wem sie gehören. Nur du und die Leute, mit denen du teilst, können sehen, wo sie waren.</string>
+    <string name="sig_just_now">gerade eben</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="one">vor %1$d Min.</item>
+        <item quantity="other">vor %1$d Min.</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="one">vor %1$d Std.</item>
+        <item quantity="other">vor %1$d Std.</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="one">vor %1$d Tag</item>
+        <item quantity="other">vor %1$d Tagen</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing (FindMyScreen) -->
+    <string name="sig_findmy_intro">Letzte 7 Tage. Sichtungen: nur dieses Handy (Indexer später). Konto: %1$s</string>
+    <string name="sig_wallet_keys_title">Wallet-Schlüssel auf diesem Handy</string>
+    <string name="sig_role_has">%1$s ja</string>
+    <string name="sig_role_missing">%1$s nein</string>
+    <string name="sig_active_in_wallet">aktiv: Wallet</string>
+    <string name="sig_help_memo">Memo-Schlüssel: entschlüsselt Standortfreigaben, die an dein Konto gesendet wurden.</string>
+    <string name="sig_help_posting">Posting-Schlüssel: signiert Vogel-Uploads von diesem Handy.</string>
+    <string name="sig_key_bad_hex">Erwartet: 64 Hex-Zeichen (0-9, a-f); erhalten: %1$d</string>
+    <string name="sig_key_imported_unregistered">%1$s-Schlüssel importiert (nicht auf der Chain registriert)</string>
+    <string name="sig_key_imported_matches">%1$s-Schlüssel importiert (stimmt mit der Chain überein)</string>
+    <string name="sig_key_field">Privater %1$s-Schlüssel (64 Hex)</string>
+    <string name="sig_key_import">%1$s-Schlüssel importieren</string>
+    <string name="sig_my_devices">Meine Geräte</string>
+    <string name="sig_device_name">Gerätename</string>
+    <string name="sig_device_pub">Öffentlicher Geräteschlüssel (64 Hex)</string>
+    <string name="sig_add_device">Gerät hinzufügen</string>
+    <string name="sig_share_title">Standort eines Geräts teilen</string>
+    <string name="sig_share_with">Konto, mit dem geteilt wird</string>
+    <string name="sig_unknown_device">unbekanntes Gerät</string>
+    <string name="sig_error">Fehler</string>
+    <string name="sig_share_status">teilen %1$s -> %2$s: %3$s</string>
+    <string name="sig_revoke_status">widerrufen %1$s -> %2$s: %3$s</string>
+    <string name="sig_sign_share">Standort teilen</string>
+    <string name="sig_sign_revoke">Standortfreigabe widerrufen</string>
+    <string name="sig_sign_what">Speicher deines Kontos (Find-My-Freigabeeintrag)</string>
+    <string name="sig_share_btn">Teilen (dieser + nächster Monat)</string>
+    <string name="sig_revoke">Widerrufen</string>
+    <string name="sig_revoke_note">Widerrufen löscht die Freigabe; bereits erhaltene Monatsschlüssel bleiben bis zum Ende dieser Monate gültig.</string>
+    <string name="sig_shared_with_me">Mit mir geteilt</string>
+    <string name="sig_shared_with_me_count">mit mir geteilt: %1$d</string>
+    <string name="sig_import_memo_first">importiere deinen Memo-Schlüssel, um Freigaben zu empfangen</string>
+    <string name="sig_refresh">Aktualisieren</string>
+    <string name="sig_shared_from">von: %1$s</string>
+    <string name="sig_none">keine</string>
+    <string name="sig_months">Monate %1$s</string>
+    <string name="sig_sightings">Sichtungen</string>
+    <string name="sig_searching">Suche…</string>
+    <string name="sig_no_sightings">Noch keine Sichtungen.</string>
+    <string name="sig_accuracy_m"> · ±%1$d m</string>
+    <string name="sig_sighting_line">Zelle %1$s%2$s · %3$d dBm · Fenster %4$d · über %5$s</string>
+
+    <!-- Find my things, hardware grant card (FindMyScreen) -->
+    <string name="sig_hw_title">Hardware-Freigabe</string>
+    <string name="sig_hw_body">Dein Hide-Schlüssel bleibt auf deinem Wallet-Host. Er gibt den Hardware-Schlüssel dieses Handys frei; Geräte-Seeds werden in die sichere Hardware des Handys importiert und verlassen sie nie.</string>
+    <string name="sig_hw_key_none">Hardware-Schlüssel: noch nicht erstellt</string>
+    <string name="sig_hw_key">Hardware-Schlüssel %1$s… in %2$s</string>
+    <string name="sig_hw_no_grant">keine Freigabe importiert</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="one">Freigabe von \@%1$s: %2$d Gerät</item>
+        <item quantity="other">Freigabe von \@%1$s: %2$d Geräte</item>
+    </plurals>
+    <string name="sig_hw_test_grant">TEST-Freigabe</string>
+    <string name="sig_hw_export_failed">Export fehlgeschlagen: %1$s</string>
+    <string name="sig_hw_import_failed">Import fehlgeschlagen: %1$s</string>
+    <string name="sig_hw_selftest_failed">Selbsttest fehlgeschlagen: %1$s</string>
+    <string name="sig_hw_forget_failed">Vergessen fehlgeschlagen: %1$s</string>
+    <string name="sig_hw_exported">Hardware-Schlüssel exportiert: %1$s</string>
+    <string name="sig_hw_export">Hardware-Schlüssel exportieren</string>
+    <string name="sig_hw_import">Freigabe importieren</string>
+    <string name="sig_hw_selftest_ok">Selbsttest: LIDs %1$d/%2$d stimmen · Testsichtung entschlüsselt</string>
+    <string name="sig_hw_selftest_bad">Selbsttest: LIDs %1$d/%2$d stimmen · Testsichtung NICHT entschlüsselt</string>
+    <string name="sig_hw_selftest">Selbsttest</string>
+    <string name="sig_hw_removed">Freigabe von diesem Handy entfernt</string>
+    <string name="sig_hw_remove">Freigabe entfernen</string>
+
+    <!-- Find my things, messages from the sightings code (FindMy, HwKeys, RoleKeys) -->
+    <string name="sig_src_this_phone">dieses Handy</string>
+    <string name="sig_no_memo_key">%1$s hat keinen Memo-Schlüssel auf der Chain</string>
+    <string name="sig_not_in_grant">dieses Gerät ist nicht in der Hardware-Freigabe dieses Handys</string>
+    <string name="sig_no_node">kein Node erreichbar</string>
+    <string name="sig_not_signed">nicht signiert</string>
+    <string name="sig_key_expected_hex">64 Hex-Zeichen erwartet</string>
+    <string name="sig_key_chain_mismatch">stimmt nicht mit dem %1$s-Schlüssel des Kontos auf der Chain überein</string>
+    <string name="sig_hw_no_bundle">kein %1$s in %2$s</string>
+    <string name="sig_hw_wrong_phone">Paket ist für den Hardware-Schlüssel eines anderen Handys</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="one">%1$d Geräte-Seed in %2$s importiert</item>
+        <item quantity="other">%1$d Geräte-Seeds in %2$s importiert</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="one">%1$d Geräte-Seed in %2$s importiert (TEST-Freigabe)</item>
+        <item quantity="other">%1$d Geräte-Seeds in %2$s importiert (TEST-Freigabe)</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">keine Selbsttest-Vektoren in dieser Freigabe</string>
+    <string name="sig_hw_seed_missing">Seed nicht in der Hardware</string>
+
+    <!-- Coverage card issues (SightingsEngine, IdAdvertiser) -->
+    <string name="sig_issue_location_denied">Standort verweigert: Messwerte ohne Standort gespeichert, nichts in der Warteschlange</string>
+    <string name="sig_issue_location_foreground">Standort nur bei geöffneter App („Immer zulassen“ erlauben)</string>
+    <string name="sig_issue_h3">H3 nicht verfügbar</string>
+    <string name="sig_issue_no_grant">keine Hardware-Freigabe: vorläufige Identität (Meine Sachen finden > Hardware-Freigabe)</string>
+    <string name="sig_issue_adv_permission">Bluetooth-Advertise-Berechtigung fehlt</string>
+    <string name="sig_adv_no_permission">keine BLUETOOTH_ADVERTISE-Berechtigung</string>
+    <string name="sig_adv_no_advertiser">kein BLE-Advertiser (Bluetooth aus?)</string>
+    <string name="sig_adv_failed">Advertise fehlgeschlagen (%1$d)</string>
+    <string name="sig_adv_error">Advertise-Fehler</string>
+</resources>

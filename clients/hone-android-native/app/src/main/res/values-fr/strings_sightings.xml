@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Find my things (FindThingsScreen + FindMyScreen) -->
+    <string name="sig_findmy_title">Retrouver mes objets</string>
+    <string name="sig_search_again">Chercher à nouveau</string>
+    <string name="sig_unlocated">non localisé</string>
+
+    <!-- Find my things, plain view (FindThingsScreen) -->
+    <string name="sig_things_loading">Recherche sur les 7 derniers jours…</string>
+    <string name="sig_things_empty">Aucun objet pour l\'instant. Ajoutez une balise, un Flipper ou un ancien téléphone dans Clés et partage.</string>
+    <string name="sig_seen">Vu %1$s</string>
+    <string name="sig_seen_within">Vu %1$s · à environ %2$d m près</string>
+    <string name="sig_not_seen">Pas vu ces 7 derniers jours</string>
+    <string name="sig_things_cell_line">cellule %1$s · %2$d dBm · via %3$s</string>
+    <string name="sig_show_on_map">Afficher sur une carte</string>
+    <string name="sig_keys_and_sharing">Clés et partage</string>
+    <string name="sig_things_privacy">D\'autres appareils HONE repèrent vos objets sans savoir ce qu\'ils sont ni à qui ils appartiennent. Seuls vous, et les personnes avec qui vous partagez, pouvez voir où ils se trouvaient.</string>
+    <string name="sig_just_now">à l\'instant</string>
+    <plurals name="sig_minutes_ago">
+        <item quantity="one">il y a %1$d min</item>
+        <item quantity="other">il y a %1$d min</item>
+    </plurals>
+    <plurals name="sig_hours_ago">
+        <item quantity="one">il y a %1$d h</item>
+        <item quantity="other">il y a %1$d h</item>
+    </plurals>
+    <plurals name="sig_days_ago">
+        <item quantity="one">il y a %1$d jour</item>
+        <item quantity="other">il y a %1$d jours</item>
+    </plurals>
+
+    <!-- Find my things, keys and sharing (FindMyScreen) -->
+    <string name="sig_findmy_intro">7 derniers jours. Observations : ce téléphone uniquement (indexeur plus tard). Compte : %1$s</string>
+    <string name="sig_wallet_keys_title">Clés du portefeuille sur ce téléphone</string>
+    <string name="sig_role_has">%1$s oui</string>
+    <string name="sig_role_missing">%1$s non</string>
+    <string name="sig_active_in_wallet">active : Portefeuille</string>
+    <string name="sig_help_memo">clé memo : déchiffre les partages de position envoyés à votre compte.</string>
+    <string name="sig_help_posting">clé de publication : signe les envois d\'oiseaux depuis ce téléphone.</string>
+    <string name="sig_key_bad_hex">64 caractères hexadécimaux attendus (0-9, a-f) ; reçu %1$d</string>
+    <string name="sig_key_imported_unregistered">Clé %1$s importée (non enregistrée sur la chaîne)</string>
+    <string name="sig_key_imported_matches">Clé %1$s importée (correspond à la chaîne)</string>
+    <string name="sig_key_field">Clé privée %1$s (64 hex)</string>
+    <string name="sig_key_import">Importer la clé %1$s</string>
+    <string name="sig_my_devices">Mes appareils</string>
+    <string name="sig_device_name">Nom de l\'appareil</string>
+    <string name="sig_device_pub">Clé publique de l\'appareil (64 hex)</string>
+    <string name="sig_add_device">Ajouter un appareil</string>
+    <string name="sig_share_title">Partager la position d\'un appareil</string>
+    <string name="sig_share_with">Compte avec qui partager</string>
+    <string name="sig_unknown_device">appareil inconnu</string>
+    <string name="sig_error">erreur</string>
+    <string name="sig_share_status">partage %1$s -> %2$s : %3$s</string>
+    <string name="sig_revoke_status">révocation %1$s -> %2$s : %3$s</string>
+    <string name="sig_sign_share">Partager la position</string>
+    <string name="sig_sign_revoke">Révoquer le partage de position</string>
+    <string name="sig_sign_what">Mémoire de votre compte (entrée de partage Find My)</string>
+    <string name="sig_share_btn">Partager (ce mois-ci + le suivant)</string>
+    <string name="sig_revoke">Révoquer</string>
+    <string name="sig_revoke_note">La révocation supprime l\'autorisation ; les clés mensuelles déjà reçues restent valables jusqu\'à la fin de ces mois.</string>
+    <string name="sig_shared_with_me">Partagés avec moi</string>
+    <string name="sig_shared_with_me_count">partagés avec moi : %1$d</string>
+    <string name="sig_import_memo_first">importez votre clé memo pour recevoir des partages</string>
+    <string name="sig_refresh">Actualiser</string>
+    <string name="sig_shared_from">de : %1$s</string>
+    <string name="sig_none">aucun</string>
+    <string name="sig_months">mois %1$s</string>
+    <string name="sig_sightings">Observations</string>
+    <string name="sig_searching">Recherche…</string>
+    <string name="sig_no_sightings">Aucune observation pour l\'instant.</string>
+    <string name="sig_accuracy_m"> · ±%1$d m</string>
+    <string name="sig_sighting_line">cellule %1$s%2$s · %3$d dBm · période %4$d · via %5$s</string>
+
+    <!-- Find my things, hardware grant card (FindMyScreen) -->
+    <string name="sig_hw_title">Autorisation matérielle</string>
+    <string name="sig_hw_body">Votre clé de masquage reste sur l\'hôte de votre portefeuille. Elle autorise la clé matérielle de ce téléphone ; les graines des appareils sont importées dans le matériel sécurisé du téléphone et ne le quittent jamais.</string>
+    <string name="sig_hw_key_none">clé matérielle : pas encore créée</string>
+    <string name="sig_hw_key">clé matérielle %1$s… dans %2$s</string>
+    <string name="sig_hw_no_grant">aucune autorisation importée</string>
+    <plurals name="sig_hw_grant_from">
+        <item quantity="one">autorisation de \@%1$s : %2$d appareil</item>
+        <item quantity="other">autorisation de \@%1$s : %2$d appareils</item>
+    </plurals>
+    <string name="sig_hw_test_grant">Autorisation de TEST</string>
+    <string name="sig_hw_export_failed">échec de l\'export : %1$s</string>
+    <string name="sig_hw_import_failed">échec de l\'import : %1$s</string>
+    <string name="sig_hw_selftest_failed">échec de l\'autotest : %1$s</string>
+    <string name="sig_hw_forget_failed">échec de l\'oubli : %1$s</string>
+    <string name="sig_hw_exported">clé matérielle exportée : %1$s</string>
+    <string name="sig_hw_export">Exporter la clé matérielle</string>
+    <string name="sig_hw_import">Importer une autorisation</string>
+    <string name="sig_hw_selftest_ok">autotest : lids %1$d/%2$d correspondent · observation de test déchiffrée</string>
+    <string name="sig_hw_selftest_bad">autotest : lids %1$d/%2$d correspondent · observation de test NON déchiffrée</string>
+    <string name="sig_hw_selftest">Autotest</string>
+    <string name="sig_hw_removed">autorisation retirée de ce téléphone</string>
+    <string name="sig_hw_remove">Retirer l\'autorisation</string>
+
+    <!-- Find my things, messages from the sightings code (FindMy, HwKeys, RoleKeys) -->
+    <string name="sig_src_this_phone">ce téléphone</string>
+    <string name="sig_no_memo_key">%1$s n\'a pas de clé memo sur la chaîne</string>
+    <string name="sig_not_in_grant">cet appareil ne fait pas partie de l\'autorisation matérielle de ce téléphone</string>
+    <string name="sig_no_node">aucun nœud joignable</string>
+    <string name="sig_not_signed">non signé</string>
+    <string name="sig_key_expected_hex">64 caractères hexadécimaux attendus</string>
+    <string name="sig_key_chain_mismatch">ne correspond pas à la clé %1$s du compte sur la chaîne</string>
+    <string name="sig_hw_no_bundle">pas de %1$s dans %2$s</string>
+    <string name="sig_hw_wrong_phone">ce paquet est destiné à la clé matérielle d\'un autre téléphone</string>
+    <plurals name="sig_hw_imported">
+        <item quantity="one">%1$d graine d\'appareil importée dans %2$s</item>
+        <item quantity="other">%1$d graines d\'appareil importées dans %2$s</item>
+    </plurals>
+    <plurals name="sig_hw_imported_test">
+        <item quantity="one">%1$d graine d\'appareil importée dans %2$s (autorisation de TEST)</item>
+        <item quantity="other">%1$d graines d\'appareil importées dans %2$s (autorisation de TEST)</item>
+    </plurals>
+    <string name="sig_hw_no_selftest">aucun vecteur d\'autotest dans cette autorisation</string>
+    <string name="sig_hw_seed_missing">graine absente du matériel</string>
+
+    <!-- Coverage card issues (SightingsEngine, IdAdvertiser) -->
+    <string name="sig_issue_location_denied">localisation refusée : relevés gardés sans position, rien en attente</string>
+    <string name="sig_issue_location_foreground">localisation uniquement quand l\'app est ouverte (autorisez « toujours »)</string>
+    <string name="sig_issue_h3">H3 indisponible</string>
+    <string name="sig_issue_no_grant">pas d\'autorisation matérielle : identité provisoire (Retrouver mes objets > autorisation matérielle)</string>
+    <string name="sig_issue_adv_permission">Autorisation de diffusion Bluetooth manquante</string>
+    <string name="sig_adv_no_permission">pas d\'autorisation BLUETOOTH_ADVERTISE</string>
+    <string name="sig_adv_no_advertiser">pas de diffuseur BLE (Bluetooth désactivé ?)</string>
+    <string name="sig_adv_failed">échec de la diffusion (%1$d)</string>
+    <string name="sig_adv_error">erreur de diffusion</string>
+</resources>

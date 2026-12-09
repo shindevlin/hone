@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HONE-mode screens, nav, settings, sensors, node service. Crowd mode strings live in strings_crowd.xml. -->
+<resources>
+    <!-- Shared -->
+    <string name="hm_on">AN</string>
+    <string name="hm_off">AUS</string>
+    <string name="hm_on_lc">an</string>
+    <string name="hm_off_lc">aus</string>
+    <string name="hm_ok">OK</string>
+    <string name="hm_cancel">Abbrechen</string>
+
+    <!-- Bottom navigation tabs (HoneApp) -->
+    <string name="hm_tab_listen">Zuhören</string>
+    <string name="hm_tab_birds">Vögel</string>
+    <string name="hm_tab_node">Node</string>
+    <string name="hm_tab_wallet">Wallet</string>
+    <string name="hm_tab_sensors">Sensoren</string>
+    <string name="hm_tab_earnings">Einnahmen</string>
+    <string name="hm_tab_devices">Geräte</string>
+
+    <!-- Components: QR code and stat tile (accessibility) -->
+    <string name="hm_qr_desc">QR-Code für %1$s</string>
+    <string name="hm_stat_desc">%1$s: %2$s</string>
+
+    <!-- Settings: account -->
+    <string name="hm_set_account">Konto</string>
+    <string name="hm_set_tied">Hone-Konto @%1$s (dasselbe Konto und dieselben Daten wie das Chain-Konto)</string>
+    <string name="hm_set_not_tied">Diese E-Mail ist noch nicht mit @%1$s verknüpft. Verknüpfe sie, damit die Website und Birderlands dasselbe Konto und dieselben Daten sehen.</string>
+    <string name="hm_set_tie_btn">Diese E-Mail mit @%1$s verknüpfen</string>
+    <string name="hm_set_sign_out">Abmelden</string>
+    <string name="hm_set_add_email_to">Füge @%1$s eine E-Mail und ein Passwort hinzu, damit du dich bei honemesh.net und Birderlands mit demselben Konto anmelden kannst.</string>
+    <string name="hm_set_add_email_plain">Füge eine E-Mail und ein Passwort hinzu, damit du dich bei honemesh.net und Birderlands anmelden kannst.</string>
+    <string name="hm_set_add_email_btn">E-Mail hinzufügen</string>
+    <!-- Settings: updates -->
+    <string name="hm_set_updates">Updates</string>
+    <string name="hm_set_auto_update">Updates automatisch installieren</string>
+    <string name="hm_set_update_tap">Du bekommst eine Benachrichtigung und tippst auf Installieren.</string>
+    <string name="hm_set_update_silent">Im WLAN installiert HONE neue Versionen selbst, aber nur, wenn sie mit demselben Schlüssel signiert sind wie diese App.</string>
+    <string name="hm_set_update_old">Diese Android-Version braucht für jedes Update einen Tipp.</string>
+    <string name="hm_set_update_allow">Erlaube HONE einmal, Apps zu installieren, dann installieren sich Updates von selbst.</string>
+    <string name="hm_set_allow_installs">Installationen von HONE erlauben</string>
+    <string name="hm_set_last_update">Letztes Update: %1$s</string>
+    <string name="hm_set_your_devices">Deine Geräte</string>
+    <!-- Settings: account keys -->
+    <string name="hm_set_account_keys">Kontoschlüssel</string>
+    <string name="hm_set_keys_active">Sendeschlüssel auf diesem Handy, mit deinem Passwort gesichert.</string>
+    <string name="hm_set_keys_none">Sendeschlüssel, Agent-Schlüssel und was dein Agent hinterlegt hat.</string>
+    <!-- Settings: node and chain submission -->
+    <string name="hm_set_node_url">Node-URL</string>
+    <string name="hm_set_owner">Besitzerkonto</string>
+    <string name="hm_set_prefix">Sensor-ID-Präfix</string>
+    <string name="hm_set_submit">An die Chain senden</string>
+    <string name="hm_set_submit_note">Jeder ausgewählte Sensor schreibt alle 30 s signierte Messwerte in die Chain. Der Standort wird nie gesendet.</string>
+    <string name="hm_set_required">Node-URL, Besitzer und Präfix sind erforderlich.</string>
+    <string name="hm_set_saved_restarted">Gespeichert. Node neu gestartet.</string>
+    <string name="hm_set_save_failed">Speichern fehlgeschlagen: %1$s</string>
+    <string name="hm_set_save_restart">Speichern und Node neu starten</string>
+    <string name="hm_set_device_keys">Zu registrierende Geräteschlüssel: %1$d</string>
+    <string name="hm_ch_accel">Beschleunigungssensor</string>
+    <string name="hm_ch_gyro">Gyroskop</string>
+    <string name="hm_ch_mag">Magnetometer</string>
+    <string name="hm_ch_baro">Barometer</string>
+    <string name="hm_ch_light">Licht</string>
+    <string name="hm_ch_proximity">Annäherung</string>
+    <string name="hm_ch_steps">Schritte</string>
+    <string name="hm_ch_sound">Ton (Vogel- und Lärmberichte)</string>
+    <!-- Settings: birds privacy and home area -->
+    <string name="hm_set_birds_privacy">Vögel und Privatsphäre</string>
+    <string name="hm_set_posting_ok">Posting-Schlüssel importiert: Sichtungen und Fotos werden von deinem Konto signiert.</string>
+    <string name="hm_set_posting_missing">Importiere deinen Posting-Schlüssel (Sensoren &gt; Meine Sachen finden &gt; Schlüssel), um Sichtungen und Fotos zu veröffentlichen.</string>
+    <string name="hm_set_show_name">Meinen Namen bei öffentlichen Sichtungen zeigen</string>
+    <string name="hm_set_show_name_sub">Aus: Dein Name ist auf der öffentlichen Karte verborgen; HONE prüft trotzdem deinen Posting-Schlüssel.</string>
+    <string name="hm_set_hone_mode">HONE-Modus</string>
+    <string name="hm_set_hone_mode_sub">Zeigt Wallet, Node, Sensoren und Schlüssel. Aus: nur Ornigo (Karte, Zuhören, Vögel, Heute).</string>
+    <string name="hm_set_light">Helle HONE-Farben (Vorschau)</string>
+    <string name="hm_set_light_sub">Papier und Tinte für die HONE-Bildschirme. Aus: die Nachtfarben.</string>
+    <string name="hm_set_home_area">Zuhause-Bereich: Sichtungen darin werden auf etwa 5 km genau gezeigt. Anderswo höchstens auf einen Block (etwa 170 m). Ohne Zuhause-Bereich wird alles auf etwa 5 km genau gezeigt.</string>
+    <string name="hm_set_radius">Radius %1$d m</string>
+    <string name="hm_set_move_home">Zuhause hierher verlegen</string>
+    <string name="hm_set_set_home">Hier als Zuhause festlegen</string>
+    <string name="hm_set_not_home">Nicht zu Hause</string>
+    <string name="hm_set_no_home">Noch kein Zuhause. Es wird nach ein paar Nächten zu Hause automatisch festgelegt, oder du legst es hier fest (braucht einen Standort).</string>
+    <string name="hm_set_home_auto">Automatisch festgelegt, wo dieses Handy die Nächte verbringt. Bleibt privat, wird nie geteilt.</string>
+    <string name="hm_set_home_manual">Von dir festgelegt. Bleibt privat, wird nie geteilt.</string>
+    <string name="hm_set_home_wifi">Heim-WLAN als verschlüsselter Code auf diesem Handy gemerkt. Solange du verbunden bist, gilt das Handy als zu Hause.</string>
+    <string name="hm_set_forget">Vergessen</string>
+    <!-- Settings: voiceprint test export -->
+    <string name="hm_set_vp_export">Stimmabdruck-Testexport</string>
+    <string name="hm_set_saved">Gespeichert.</string>
+    <string name="hm_set_could_not_save">Konnte nicht speichern: %1$s</string>
+    <!-- Settings: device history -->
+    <string name="hm_set_device_history">Geräteverlauf</string>
+    <string name="hm_set_devices_match">Jedes Gerät, für das dieses Handy signiert, stimmt mit der Chain überein.</string>
+    <string name="hm_set_reanchored">%1$s neu am Kopf der Chain verankert.</string>
+    <string name="hm_set_no_node">Kein Node hat geantwortet; versuch es wieder, wenn du online bist.</string>
+    <string name="hm_set_reanchor">%1$s neu verankern</string>
+    <string name="hm_set_flipper_dev">Flipper %1$s</string>
+    <string name="hm_set_connecting_flipper">Verbinde mit dem Flipper…</string>
+    <string name="hm_set_reanchor_flipper">Flipper neu verankern</string>
+    <string name="hm_set_reanchor_note">Nur neu verankern, wenn dies die einzige Kopie des Geräts ist. Es macht nach dem letzten Commit der Chain mit einer neuen Sequenznummer weiter; nichts bereits Signiertes wird wiederverwendet.</string>
+    <!-- Settings: about -->
+    <string name="hm_set_about">Über</string>
+    <string name="hm_set_model">Artenmodell: %1$s</string>
+    <string name="hm_set_credits">Perch v2 © Google, Apache-2.0. Englische Namen: Wikidata (CC0). Artenfotos: Wikimedia Commons, Nachweis je Foto.</string>
+    <string name="hm_set_source">Quelle: %1$s</string>
+
+    <!-- Sensors screen -->
+    <string name="hm_sen_sub">Trag geprüfte Messwerte bei und verdiene daran.</string>
+    <string name="hm_sen_node">Sensor-Node</string>
+    <string name="hm_sen_running">läuft</string>
+    <string name="hm_sen_running_stats">läuft · %1$d Commits von der Chain angenommen, %2$d abgelehnt</string>
+    <plurals name="hm_sen_ready">
+        <item quantity="one">%1$d Sensor bereit</item>
+        <item quantity="other">%1$d Sensoren bereit</item>
+    </plurals>
+    <string name="hm_sen_nearby_title">HONE-Geräte in der Nähe</string>
+    <string name="hm_sen_allow_bt">Bluetooth erlauben, um Geräte zu hören</string>
+    <string name="hm_sen_none_heard">Hört zu… noch keins gehört</string>
+    <string name="hm_sen_this_phone">Dieses Handy</string>
+    <string name="hm_sen_not_on_device">nicht auf diesem Gerät</string>
+    <string name="hm_sen_flipper_owner">Flipper %1$s · @%2$s</string>
+    <string name="hm_sen_sig_bad">Signatur UNGÜLTIG — ignoriert</string>
+    <string name="hm_sen_owner_ok">signiert ✓ · Besitzer auf der Chain bestätigt</string>
+    <string name="hm_sen_owner_not">signiert ✓ · Besitzer NICHT auf der Chain registriert</string>
+    <string name="hm_sen_checking">signiert ✓ · prüfe Chain…</string>
+    <string name="hm_sen_paused">pausiert</string>
+    <string name="hm_sen_reading">Messwert #%1$d</string>
+    <string name="hm_sen_ago">vor %1$d s</string>
+    <string name="hm_sen_relayed">%1$d weitergeleitet</string>
+    <string name="hm_sen_relayed_queued">%1$d weitergeleitet (%2$d in Warteschlange)</string>
+
+    <!-- Node dashboard -->
+    <string name="hm_node_seat_sealed">%1$s · heute %2$d versiegelt</string>
+    <string name="hm_node_balance">GUTHABEN</string>
+    <string name="hm_node_epoch">EPOCHE</string>
+    <string name="hm_node_peers">PEERS</string>
+    <string name="hm_node_miner">MINER</string>
+    <string name="hm_node_clock">UHR</string>
+    <string name="hm_node_stop">Node stoppen</string>
+    <string name="hm_node_start">Mining starten</string>
+
+    <!-- Earnings screen -->
+    <string name="hm_earn_paid_head">BEZAHLT · ALS NÜTZLICH BELEGT</string>
+    <string name="hm_earn_wait_head">WARTET AUF PRÜFUNG</string>
+    <plurals name="hm_earn_finds_points">
+        <item quantity="one">Funde · %1$s Punkt</item>
+        <item quantity="other">Funde · %1$s Punkte</item>
+    </plurals>
+    <string name="hm_earn_finds">Funde</string>
+    <plurals name="hm_earn_finds_queued">
+        <item quantity="one">Funde · %1$s Punkt ausstehend</item>
+        <item quantity="other">Funde · %1$s Punkte ausstehend</item>
+    </plurals>
+    <string name="hm_earn_split">%1$d Funde bezahlt, %2$d warten auf Prüfung</string>
+    <string name="hm_earn_explain">HONE bezahlt für Informationen, die neu sind und vom Gerät eines anderen geprüft wurden. Funde warten bis zu etwa %1$d Std. auf die Prüfung. Wiederholungen bringen nichts.</string>
+    <plurals name="hm_earn_void">
+        <item quantity="one">%1$d Fund wurde nicht rechtzeitig bestätigt und bringt nichts.</item>
+        <item quantity="other">%1$d Funde wurden nicht rechtzeitig bestätigt und bringen nichts.</item>
+    </plurals>
+    <string name="hm_earn_no_account">Dieses Handy hat kein HONE-Konto, daher gibt es keine Einnahmen anzuzeigen.</string>
+    <string name="hm_earn_offline">Das Netzwerk ist gerade nicht erreichbar. Die Einnahmen erscheinen, sobald es antwortet.</string>
+    <string name="hm_earn_asking">Frage das Netzwerk…</string>
+    <string name="hm_earn_no_finds">Noch keine Funde. Deine Geräte melden sich alle 15 Minuten.</string>
+    <string name="hm_earn_latest">Neueste Funde</string>
+    <string name="hm_earn_paid">Bezahlt</string>
+    <string name="hm_earn_waiting">Wartet auf Prüfung</string>
+    <string name="hm_earn_not_paid">Nicht bezahlt</string>
+    <plurals name="hm_earn_pts">
+        <item quantity="one">%1$d Pkt.</item>
+        <item quantity="other">%1$d Pkt.</item>
+    </plurals>
+
+    <!-- Roles screen (help run the network) -->
+    <string name="hm_roles_title">Hilf mit, das Netzwerk zu betreiben</string>
+    <string name="hm_roles_intro">Leg HONE für eine Aufgabe zurück, und dein Gerät erledigt sie. Aufgaben bringen einen Anteil an den Belohnungen. Unehrliche Arbeit kann einen Teil dessen kosten, was du zurückgelegt hast.</string>
+    <string name="hm_roles_clock_what">Hält die Uhr des Netzwerks ehrlich, indem es sich mit anderen Zeitwächtern auf die Zeit einigt.</string>
+    <string name="hm_roles_clock_needs">ein Gerät, das eingesteckt und online bleibt, und zurückgelegtes HONE.</string>
+    <string name="hm_roles_decide_what">Stimmt darüber ab, ob ein Fund echt ist, bevor jemand dafür bezahlt wird.</string>
+    <string name="hm_roles_decide_needs">zurückgelegtes HONE für jedes Gerät, das abstimmt.</string>
+    <string name="hm_roles_sensor_what">Lässt deine Zuhörer und Sensoren zum vollen Satz verdienen.</string>
+    <string name="hm_roles_sensor_needs">zurückgelegtes HONE auf deinen Sensorgeräten; es kann aus deinen Einnahmen wachsen.</string>
+    <string name="hm_roles_needs">Braucht: %1$s</string>
+    <string name="hm_roles_set_aside">Zurückgelegt: %1$s</string>
+    <string name="hm_roles_amount_on">%1$s auf %2$s</string>
+    <string name="hm_roles_device">Gerät %1$s</string>
+    <string name="hm_roles_stop">Diese Aufgabe beenden</string>
+    <string name="hm_roles_take">Diese Aufgabe übernehmen</string>
+    <string name="hm_roles_experts">Details für Fachleute: Schlüssel, Freigaben, Node</string>
+
+    <!-- Bird cards screen -->
+    <string name="hm_cards_title">Vogelkarten</string>
+    <string name="hm_cards_cs_title">Karten beanspruchen, senden und behalten</string>
+    <string name="hm_cards_cs_body">Eine Karte entsteht für einen Vogel, der zuerst gefunden oder benannt wurde, mit Beweis (ein Stimmabdruck, ein zweiter Zuhörer oder ein Foto). Beanspruche sie für deine Wallet, schick sie jemandem, und jede Karte behält ihre Geschichte. „Gefunden von“ ändert sich nie.</string>
+    <string name="hm_cards_live_note">Beanspruchen und Senden vom Handy aus kommen mit einem der nächsten App-Updates.</string>
+    <string name="hm_cards_so_far">Deine Vögel bisher</string>
+    <string name="hm_cards_none">Noch keine Fänge auf diesem Handy. Fang Vögel unter Zuhören.</string>
+    <plurals name="hm_cards_kinds">
+        <item quantity="one">%1$d Art auf diesem Handy gefangen. Erstfunde und benannte Vögel können zu Karten werden.</item>
+        <item quantity="other">%1$d Arten auf diesem Handy gefangen. Erstfunde und benannte Vögel können zu Karten werden.</item>
+    </plurals>
+    <string name="hm_cards_earned">Karten werden verdient, nie verkauft.</string>
+
+    <!-- Home notice dialog -->
+    <string name="hm_home_title">Zuhause</string>
+    <string name="hm_home_think">Wir glauben, dass das dein Zuhause ist. Es bleibt privat und wird nie geteilt.</string>
+    <string name="hm_home_where_place">In der Nähe von %1$s.</string>
+    <plurals name="hm_home_where_nights">
+        <item quantity="one">Basierend auf %1$d Nacht hier.</item>
+        <item quantity="other">Basierend auf %1$d Nächten hier.</item>
+    </plurals>
+    <plurals name="hm_home_where_both">
+        <item quantity="one">In der Nähe von %2$s, basierend auf %1$d Nacht hier.</item>
+        <item quantity="other">In der Nähe von %2$s, basierend auf %1$d Nächten hier.</item>
+    </plurals>
+    <string name="hm_home_rough">In der Nähe deines Zuhauses zeigt das, was dieses Handy teilt, nur ein grobes Gebiet von etwa 5 km², nie das Haus.</string>
+    <string name="hm_home_change">Ändern</string>
+
+    <!-- Coming soon box (HoneKit) -->
+    <string name="hm_kit_coming_soon">DEMNÄCHST</string>
+    <string name="hm_kit_checking">WIRD GEPRÜFT</string>
+    <string name="hm_kit_off_note">Das Netzwerk hat das noch nicht eingeschaltet. Dieser Bildschirm schaltet sich dann von selbst ein.</string>
+    <string name="hm_kit_unknown_note">Frage das Netzwerk, ob das eingeschaltet ist…</string>
+    <string name="hm_kit_on_note">An.</string>
+
+    <!-- Listen screen -->
+    <string name="hm_listen_turn_on">Schalte die Tonerfassung in den Einstellungen ein, um zu starten.</string>
+
+    <!-- Sound sensing card -->
+    <string name="hm_sound_title">Tonerfassung</string>
+    <string name="hm_sound_status">%1$s · %2$d Clips · %3$d mit Stimmen verworfen</string>
+    <string name="hm_sound_off">Vogelprüfung + Umgebungslärm · aus</string>
+    <string name="hm_sound_noise">Lärm: %1$s dBFS (unkalibriert)</string>
+    <string name="hm_sound_window">Dieses Zeitfenster:</string>
+    <string name="hm_sound_window_none">Dieses Zeitfenster: noch keine Arten</string>
+    <plurals name="hm_sound_reports">
+        <item quantity="one">%1$d Fensterbericht gespeichert</item>
+        <item quantity="other">%1$d Fensterberichte gespeichert</item>
+    </plurals>
+    <string name="hm_sound_laws">Ich habe die Gesetze an meinem Ort geprüft und möchte die Tonerfassung einschalten.</string>
+    <string name="hm_sound_turn_on">Einschalten</string>
+
+    <!-- Coverage card (Sensors) -->
+    <string name="hm_cov_title">Abdeckung · dieses Zeitfenster</string>
+    <string name="hm_cov_left">noch %1$d Min.</string>
+    <string name="hm_cov_starts">Startet mit dem Sensor-Node.</string>
+    <string name="hm_cov_cell">Zelle %1$s (r%2$s)</string>
+    <string name="hm_cov_cell_unknown">Zelle unbekannt (kein Standort)</string>
+    <string name="hm_cov_age">%1$d s alt</string>
+    <string name="hm_cov_fp">%1$d FP-Zellen</string>
+    <string name="hm_cov_na">k. A.</string>
+    <string name="hm_cov_aps">WLAN-APs %1$d (%2$s)</string>
+    <string name="hm_cov_ble">BLE-Menge %1$d · HONE-Geräte %2$d</string>
+    <string name="hm_cov_mobile">mobile APs %1$d</string>
+    <string name="hm_cov_scans">WLAN-Scans %1$d ok / %2$d gedrosselt · Drosselung %3$s</string>
+    <string name="hm_cov_adv">Advertising-Schlüssel %1$s… %2$s · %3$s · Zusammenfassungen %4$d (%5$d in Warteschlange)</string>
+    <string name="hm_cov_adv_on">an (%1$s)</string>
+    <string name="hm_cov_from_hide">aus Hide-Schlüssel</string>
+    <string name="hm_cov_provisional">vorläufig</string>
+    <string name="hm_cov_router">Router-Check: Setz „%1$s“ für ein paar Minuten in den Netzwerknamen deines Routers.</string>
+    <string name="hm_cov_find_my">Meine Sachen finden</string>
+    <string name="hm_cov_add_router">Meinen Router hinzufügen</string>
+    <string name="hm_cov_allow_bg">Standort immer erlauben</string>
+
+    <!-- Sensor node foreground service notification -->
+    <string name="hm_svc_channel">HONE-Node</string>
+    <string name="hm_svc_channel_desc">Lässt deinen Sensor-Node im Hintergrund weiter senden.</string>
+    <string name="hm_svc_title">HONE-Sensor-Node</string>
+    <string name="hm_svc_starting">Sensor-Node startet…</string>
+    <plurals name="hm_svc_readonly">
+        <item quantity="one">%1$d Sensor · nur Erfassung</item>
+        <item quantity="other">%1$d Sensoren · nur Erfassung</item>
+    </plurals>
+    <plurals name="hm_svc_stats">
+        <item quantity="one">%1$d Sensor · %2$d angenommen · %3$d abgelehnt</item>
+        <item quantity="other">%1$d Sensoren · %2$d angenommen · %3$d abgelehnt</item>
+    </plurals>
+    <!-- Sound sensing status -->
+    <string name="hm_snd_starting">startet…</string>
+    <string name="hm_snd_off">aus</string>
+    <string name="hm_snd_listening">hört zu</string>
+    <string name="hm_snd_waiting">wartet</string>
+    <string name="hm_snd_checking">sucht nach Vögeln</string>
+    <string name="hm_snd_reference">pausiert: spielt einen Referenzruf ab</string>
+    <string name="hm_snd_permission">Mikrofonberechtigung nötig</string>
+    <string name="hm_snd_vehicle">pausiert: schnelle Bewegung (Fahrzeug)</string>
+    <string name="hm_snd_other_app">pausiert: Mikrofon wird von einer anderen App genutzt</string>
+    <string name="hm_snd_busy">Mikrofon belegt oder blockiert</string>
+    <string name="hm_snd_silenced">Mikrofon von Android stummgeschaltet: öffne HONE, um fortzufahren</string>
+    <string name="hm_snd_battery">pausiert: Akku schwach (%1$s%%)</string>
+    <string name="hm_snd_quiet">ruhig: nächste Prüfung in %1$s Min.</string>
+    <string name="hm_snd_model_missing">Vogelmodell fehlt</string>
+    <string name="hm_snd_error">Fehler: %1$s</string>
+    <!-- First run: sound sensing notice -->
+    <string name="hm_sound_notice">Prüf die Gesetze an deinem Ort, bevor du die Tonerfassung einschaltest.
+
+Die Tonerfassung (Vogelprüfung und Umgebungslärm) nutzt dein Mikrofon und hört regelmäßig im Hintergrund zu.
+
+Wir haben sie so gebaut, dass sie menschliche Sprache verwirft: Stimmen werden auf deinem Handy erkannt und gelöscht, und es wird kein Audio gespeichert oder gesendet. Nur Lärmpegel und Arten verlassen das Gerät.
+
+Du kannst das selbst überprüfen. Der Code ist Open Source:
+%1$s
+
+Manche Orte schränken Aufnahmen ein, auch wenn keine Stimme gespeichert wird. Du bist dafür verantwortlich, die Gesetze dort zu prüfen, wo du HONE nutzt.</string>
+</resources>

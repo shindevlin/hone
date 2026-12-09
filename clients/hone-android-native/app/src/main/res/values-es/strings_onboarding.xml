@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Registro / inicio de sesión -->
+    <string name="ob_welcome_title">Descubre quién canta donde vives</string>
+    <string name="ob_welcome_sub">HONE convierte tu teléfono, o la cámara de seguridad que ya tienes, en un oyente de la naturaleza.</string>
+    <string name="ob_name">Tu nombre</string>
+    <string name="ob_email">Correo electrónico</string>
+    <string name="ob_password">Contraseña (al menos 10 caracteres)</string>
+    <string name="ob_invite_code">Código de invitación (opcional)</string>
+    <string name="ob_consent_ref">Las recompensas de tus hallazgos van a la persona que te invitó (%1$s) hasta que te pases a HONE.</string>
+    <string name="ob_consent_pool">Las recompensas de tus hallazgos van al fondo de la comunidad hasta que te pases a HONE.</string>
+    <string name="ob_create">Crear mi cuenta</string>
+    <string name="ob_have_account">Ya tengo una cuenta</string>
+    <string name="ob_sign_in">Iniciar sesión</string>
+    <string name="ob_new_account">Mejor crear una cuenta</string>
+    <string name="ob_send_code">Envíame un código por correo</string>
+    <string name="ob_code_label">Código de 6 dígitos</string>
+    <string name="ob_code_hint">Te enviaremos por correo un código de 6 dígitos. Sirve durante 10 minutos. No necesitas contraseña.</string>
+    <string name="ob_use_password">Mejor usar una contraseña</string>
+    <string name="ob_use_code">Mejor enviarme un código por correo</string>
+    <string name="ob_skip">Ahora no</string>
+    <string name="ob_import_key">¿Ya usas HONE? Importa una clave existente</string>
+    <string name="ob_verify_title">Revisa tu correo</string>
+    <string name="ob_verify_body">Enviamos un código de 6 dígitos a %1$s.</string>
+    <string name="ob_verify_code">Código de 6 dígitos</string>
+    <string name="ob_verify_button">Verificar</string>
+    <string name="ob_verify_later">Más tarde</string>
+    <string name="ob_verify_resend">Enviar un código nuevo</string>
+    <string name="ob_verify_reminder">Recordatorio: confirma tu correo en Ajustes para iniciar sesión en otro teléfono.</string>
+    <string name="ob_verify_nudge">Verifica tu correo para poder iniciar sesión en otro teléfono.</string>
+    <string name="ob_verified">Correo verificado</string>
+
+    <!-- Primer uso -->
+    <string name="fr_welcome">Te damos la bienvenida, %1$s. Descubramos quién canta donde vives.</string>
+    <string name="fr_welcome_noname">Te damos la bienvenida. Descubramos quién canta donde vives.</string>
+    <string name="fr_scanning">Buscando cámaras en tu Wi-Fi…</string>
+    <string name="fr_found_one">Agrega una cámara: encontramos 1 cámara en tu Wi-Fi: %1$s.</string>
+    <string name="fr_found_many">Agrega una cámara: encontramos %1$d cámaras en tu Wi-Fi.</string>
+    <string name="fr_found_none">No encontramos ninguna cámara en tu Wi-Fi.</string>
+    <string name="fr_needs_wifi">Conecta este teléfono a la misma Wi-Fi que tu cámara y vuelve a intentarlo.</string>
+    <string name="fr_use_this">Usar esta</string>
+    <string name="fr_scan_again">Buscar de nuevo</string>
+    <string name="fr_use_mic">Mejor usar el micrófono de este teléfono</string>
+    <string name="fr_cam_login">Usuario y contraseña de la cámara</string>
+    <string name="fr_cam_login_hint">Los mismos que usas en la app de tu cámara. Se quedan en este teléfono, protegidos.</string>
+    <string name="fr_cam_user">Usuario de la cámara</string>
+    <string name="fr_cam_pass">Contraseña de la cámara</string>
+    <string name="fr_connect">Conectar</string>
+    <string name="fr_testing">Escuchando tu cámara unos segundos…</string>
+    <string name="fr_tier_a">Excelente. Tu cámara escucha de todo, desde pajaritos cantores hasta búhos.</string>
+    <string name="fr_tier_b">Bien. Tu cámara escucha bien la mayoría de las aves.</string>
+    <string name="fr_tier_c">Básica. Tu cámara escucha bien los sonidos graves, como búhos, palomas, ranas y chotacabras. Ideal para escuchar de noche.</string>
+    <string name="fr_no_audio">Esta cámara no envía sonido. Revisa que su micrófono esté activado en la app de tu cámara y vuelve a intentarlo.</string>
+    <string name="fr_bad_login">Ese usuario o contraseña no funcionó. Inténtalo de nuevo.</string>
+    <string name="fr_cant_reach">No pudimos conectarnos a esta cámara. Asegúrate de que esté encendida y en la misma Wi-Fi.</string>
+    <string name="fr_continue">Continuar</string>
+    <string name="fr_privacy">Solo usamos el sonido, nunca el video. Cualquier conversación se borra al instante.</string>
+    <string name="fr_rules_tick">Revisé las normas locales y quiero empezar.</string>
+    <string name="fr_start">Empezar a escuchar</string>
+    <string name="fr_listening">Escuchando… Te avisaremos cuando oigamos tu primera ave.</string>
+    <string name="fr_runs_when">Tu estación de cámara escucha mientras este teléfono se carga y está en Wi-Fi.</string>
+    <string name="fr_done">Listo</string>
+
+    <!-- Pantalla de estaciones -->
+    <string name="st_title">Escucha</string>
+    <string name="st_add">Agregar una cámara</string>
+    <string name="st_paused">En pausa: conecta el teléfono al cargador y a Wi-Fi para escuchar.</string>
+    <string name="st_running">Escuchando ahora</string>
+    <string name="st_unreachable">No se puede conectar con la cámara. Lo intentaremos de nuevo pronto.</string>
+    <string name="st_stats">%1$d aves escuchadas · %2$d voces borradas</string>
+    <string name="st_checked">%1$d sonidos revisados</string>
+    <string name="st_remove">Quitar</string>
+    <string name="st_mic">Micrófono de este teléfono</string>
+
+    <!-- Notificaciones -->
+    <string name="nt_channel">Aves</string>
+    <string name="nt_first_bird">¡Primera ave! %1$s cantaba a las %2$s.</string>
+    <string name="nt_digest">Anoche: %1$d especies, %2$d cantos. %3$d nuevas en tu lista.</string>
+    <string name="nt_milestone">¡%1$d especies donde vives!</string>
+    <string name="nt_first_area">Primera en tu zona: %1$s.</string>
+    <string name="nt_rarest">La más rara de este mes donde vives: %1$s.</string>
+    <string name="nt_station_service">Escuchando tu cámara</string>
+    <string name="set_digest">Resumen matutino de las aves de anoche</string>
+    <string name="set_advanced">Avanzado</string>
+    <string name="nt_alerts_channel">Alertas de escucha</string>
+    <string name="nt_mic_paused">Escucha en pausa: toca para reanudar</string>
+    <string name="nt_mic_paused_body">Android desactivó el micrófono de HONE en segundo plano. Toca para abrir HONE y seguir escuchando aves.</string>
+    <string name="nt_battery_title">Batería baja</string>
+    <string name="nt_battery_low">La batería está al %1$d%%. La escucha de aves está en pausa hasta que conectes el teléfono al cargador.</string>
+    <string name="nt_battery_weak">La batería está al %1$d%% aunque se está cargando. Prueba un cargador más potente para que HONE siga escuchando.</string>
+    <string name="set_publish_tiered">Publicar según el rango local</string>
+    <string name="set_publish_tiered_sub" formatted="false">Activado: 60% para aves locales, 70% si no se conoce la lista local, 85% para las raras. Desactivado: 70% para todas. Si se escucha dos veces en 15 minutos, siempre se publica.</string>
+    <string name="bd_tab_mine">Yo</string>
+    <string name="bd_tab_around">Por aquí</string>
+    <string name="bd_tab_everyone">Todos</string>
+    <string name="bd_tab_map">Mapa</string>
+    <string name="bd_around_intro">Aves de tu zona, de todos los teléfonos y cámaras que escuchan cerca.</string>
+    <string name="bd_around_loading">Buscando aves por aquí…</string>
+    <string name="bd_around_offline">No se pueden cargar las aves de aquí por ahora. Revisa tu conexión a internet o activa la ubicación.</string>
+    <string name="bd_around_empty">Aún no hay nada aquí. Sigue escuchando: las aves aparecen después de unos días.</string>
+    <string name="set_labels_share">Ayuda a mejorar la identificación de aves: comparte tus respuestas de sí/no.</string>
+    <string name="set_labels_share_sub">Desactivado salvo que lo actives. Solo se envían el ave, la puntuación y tu respuesta, nunca el sonido.</string>
+</resources>
