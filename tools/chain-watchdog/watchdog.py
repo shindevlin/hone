@@ -21,7 +21,7 @@ import urllib.request
 DEFAULTS = {
     "name": socket.gethostname(),
     "nodes": [],                     # [{"name","api","ssh_host"?,"ssh_port"?,"local"?}] use IPs, not names
-    "timeout_s": 4,                  # whole request, connect to last byte (a poll stays under ~30 s)
+    "timeout_s": 4,                  # whole request, connect to last byte (worst poll ~45 s, under the 55 s kill)
     "head_stuck_s": 150,             # newest block unchanged this long (5 epochs)
     "finality_lag_max": 10,          # epochs between newest block and settled height
     "node_head_off_max": 10,         # epochs a node's newest block may differ from the others
@@ -35,7 +35,7 @@ DEFAULTS = {
     "remind_hours": 4,
     "unchecked_s": 1800,             # a firing key its check cannot reach this long is dropped, with a note
     "max_messages": 4,               # more than this in one poll are folded into one summary
-    "send_budget_s": 20,
+    "send_budget_s": 15,
     "state_file": "chain-watchdog-state.json",
 }
 LEVEL = {"head": "urgent", "finality": "urgent", "fork": "urgent", "quorum": "urgent",
@@ -275,7 +275,7 @@ def judge(cfg, obs, extra, state, now):
         most = max((len(s) for s in sealed), default=0)
         r["quorum"] = (most < extra["quorum"], LEVEL["quorum"], f"only {most} of {len(vals)} validators sealed "
                        f"blocks up to {extra['common']}; quorum is {extra['quorum']}.")
-        down = set(state.get("down_accounts", [])) | {o.get("account") for o in all_obs if "head" not in o}
+        down = set(state.get("down_accounts", [])) | {o.get("account") for o in all_obs if not o["ok"]}
         missing = [v for v in vals if all(v not in s for s in sealed)]
         core = [v for v in missing if "#" not in v and v not in down]  # a down node is already alerted
         wit = [v for v in missing if "#" in v]
@@ -288,7 +288,7 @@ def judge(cfg, obs, extra, state, now):
     for o in all_obs:
         if o.get("account"):
             acc[o["name"]] = o["account"]
-    state["down_accounts"] = sorted(acc[o["name"]] for o in all_obs if "head" not in o and o["name"] in acc)
+    state["down_accounts"] = sorted(acc[o["name"]] for o in all_obs if not o["ok"] and o["name"] in acc)
     return r
 
 
@@ -320,7 +320,7 @@ def step(cfg, state, results, now, node_names=None):
         s["hist"] = hist[-max(k_of, cfg["clear_after"]):]
         flags = [b for _, b in s["hist"]]
         if s.get("recovered"):          # RECOVERED not delivered yet: keep trying
-            out.append((key, "UNCHECKED" if "unknown" in s["recovered"] else "RECOVERED", s["level"], s["recovered"]))
+            out.append((key, s.get("closing", "RECOVERED"), s["level"], s["recovered"]))
             continue
         if not s["firing"]:
             if sum(flags[-k_of:]) >= k_bad:
@@ -332,7 +332,7 @@ def step(cfg, state, results, now, node_names=None):
                 continue
         elif now - s.get("seen", now) > cfg["unchecked_s"]:
             # firing, but the check has not run for a long time: say so once and forget it
-            s["recovered"] = f"{key} can no longer be checked from {clean(cfg['name'])}; its state is unknown."
+            s["recovered"], s["closing"] = f"{key} can no longer be checked from {clean(cfg['name'])}; its state is unknown.", "UNCHECKED"
             out.append((key, "UNCHECKED", s["level"], s["recovered"]))
             continue
         elif len(flags) >= cfg["clear_after"] and not any(flags[-cfg["clear_after"]:]):
@@ -388,7 +388,7 @@ def send_ferry(cfg, key, kind, level, text, since, budget):
 def send_webhook(cfg, key, kind, level, text, since, budget):
     body = json.dumps({"source": "hone-watchdog", "watcher": clean(cfg["name"]), "key": key, "kind": kind,
                        "level": level, "since": int(since), "text": f"[HONE] {kind}: {text}"}).encode()
-    http(os.environ["WATCHDOG_WEBHOOK_URL"], budget, body)
+    bounded(http, budget, os.environ["WATCHDOG_WEBHOOK_URL"], budget, body)
 
 
 def channels():
@@ -406,7 +406,7 @@ def heartbeat(urgent):
     if not url:
         log("HEARTBEAT_URL not set: nothing outside will notice if this watcher stops")
         return
-    http(url.rstrip("/") + ("/fail" if urgent else ""), 10)
+    bounded(http, 5, url.rstrip("/") + ("/fail" if urgent else ""), 5)
 
 
 # ---------- state ----------

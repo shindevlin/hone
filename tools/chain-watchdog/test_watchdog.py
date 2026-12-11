@@ -247,6 +247,24 @@ class Confirm(Base):
         self.assertNotIn("fork", self.state["keys"])
 
 
+class Final(Base):
+    def test_recovered_label_not_guessed_from_text(self):
+        self.net = Net(("a", "b", "unknown1"))
+        self.cfg = cfg(("a", "b", "unknown1"))
+        self.net.n["unknown1"]["down"] = True
+        self.polls(4)
+        self.net.n["unknown1"]["down"] = False
+        self.state["keys"]["node:unknown1"]["recovered"] = "node:unknown1 recovered after 4 min."
+        self.assertIn(("node:unknown1", "RECOVERED"), self.poll())
+
+    def test_healer_down_node_not_also_in_voters(self):
+        self.net.n["c"]["healer"] = False
+        self.net.sealed = {"josh", "nat", "josh@phone"}
+        msgs = self.polls(5)
+        self.assertIn(("node:c", "ALERT"), msgs)
+        self.assertNotIn(("voters", "ALERT"), msgs)
+
+
 class Watcher(Base):
     def test_cannot_reach_anything(self):
         for v in self.net.n.values():
