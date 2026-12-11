@@ -1,0 +1,14 @@
+# Alternative to the n8n workflow. Install (as the user that runs it):
+#   cp hone-watchdog.service hone-watchdog.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now hone-watchdog.timer
+# Undo: systemctl --user disable --now hone-watchdog.timer && rm ~/.config/systemd/user/hone-watchdog.*
+[Unit]
+Description=HONE chain watchdog (one poll)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/hone-watchdog/env
+ExecStart=/usr/bin/python3 ${HONE_WATCHDOG_DIR}/watchdog.py --config /etc/hone-watchdog/config.json
+TimeoutStartSec=50
+Nice=5
+MemoryMax=64M

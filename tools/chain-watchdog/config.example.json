@@ -1,0 +1,9 @@
+{
+  "name": "grouchly",
+  "nodes": [
+    {"name": "grouchly", "api": "http://127.0.0.1:4242", "local": true},
+    {"name": "beastly", "api": "http://BEASTLY_TAILNET_IP:4242", "ssh_host": "BEASTLY_TAILNET_IP"},
+    {"name": "nebra", "api": "http://NEBRA_LAN_IP:4242", "ssh_host": "NEBRA_LAN_IP"}
+  ],
+  "state_file": "/var/lib/hone-watchdog/state.json"
+}

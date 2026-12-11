@@ -1,0 +1,25 @@
+{
+  "name": "HONE chain watchdog (every minute)",
+  "nodes": [
+    {
+      "parameters": {"rule": {"interval": [{"field": "minutes", "minutesInterval": 1}]}},
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "command": "set -a; . /etc/hone-watchdog/env; set +a; timeout 50 python3 \"$HONE_WATCHDOG_DIR/watchdog.py\" --config /etc/hone-watchdog/config.json"
+      },
+      "name": "Run watchdog",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [240, 0],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {"Every minute": {"main": [[{"node": "Run watchdog", "type": "main", "index": 0}]]}},
+  "settings": {"saveDataSuccessExecution": "none", "saveDataErrorExecution": "all", "executionTimeout": 55},
+  "active": false
+}
