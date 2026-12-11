@@ -174,6 +174,7 @@ pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
             let from = j["covered_from"].as_u64().filter(|_| intact);
             if from.is_none() { warn!("[setcert] vote journal gives no proof of absence (old format, foreign or bad signatures): the floor rule holds"); }
             e.set_journal_from(from);
+            let adopted: Vec<u64> = serde_json::from_value(j["adopted"].clone()).unwrap_or_default();
             if !props.is_empty() || !votes.is_empty() {
                 info!("[setcert] restored {} own prop(s) and {} vote(s) from before the restart", props.len(), votes.len());
             }
@@ -184,13 +185,16 @@ pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
             }
             // Re-send only what this node can still back with bodies (state swap 2026-11-15).
             let held_back = sa::restore_into(&mut e, chain, props, votes);
+            e.set_adopted(adopted);
             if held_back > 0 { warn!("[setcert] {held_back} own prop(s)/vote(s) from before the restart name bodies no longer held: kept as state, not re-sent"); }
             e.stamp_restored(now_ms());
         }
         // After the journal: a recorded floor above every journaled vote voids its proof there.
         if let Some(v) = std::fs::read_to_string(voted_path()).ok().and_then(|s| s.trim().parse::<u64>().ok()) { e.set_vote_floor(v); }
         e.set_vote_floor(crate::sign_guard::guard().lock().persisted_floor(crate::sign_guard::SET_VOTE));
-        e.set_recovery(load_recovery().map(|r| (r.from, r.to)));
+        let r = load_recovery();
+        *RECOVERY_SET_AT.lock() = r.as_ref().map(|r| r.set_at);
+        e.set_recovery(r.map(|r| (r.from, r.to)));
         Mutex::new(e)
     })
 }
@@ -214,21 +218,39 @@ fn persist_own(e: &Engine, me: &str, applied: u64) -> bool {
     let from = e.last_final().map(|x| x + 1).unwrap_or(e.activation).min(applied + 1).max(e.activation);
     let (props, votes) = e.own_since(me, from);
     let covered = e.journal_from().map(|j| j.max(from));
-    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "props": props, "votes": votes })).unwrap_or_default();
+    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes })).unwrap_or_default();
     match write_durable(&own_path(), &body) {
         Ok(()) => true,
         Err(err) => { tracing::error!("[setcert] vote journal write failed ({err}): sending nothing until it works"); false }
     }
 }
 /// Write `body` to `p` atomically and durably: temp file, fsync, rename, fsync the folder.
+/// The temp file is new and uniquely named (create_new never follows or reuses a planted
+/// file or link); rename replaces a link at `p` itself, never its target. Voters run on
+/// Linux (ext4): on Windows the folder sync is not available and durability is weaker.
 pub fn write_durable(p: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = p.with_extension("tmp");
-    { let mut f = std::fs::File::create(&tmp)?; f.write_all(body)?; f.sync_all()?; }
-    std::fs::rename(&tmp, p)?;
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!(".{}.{}.{}.{n}.tmp", p.file_name().and_then(|x| x.to_str()).unwrap_or("f"), std::process::id(), crate::utils::now_ms());
+    let tmp = p.with_file_name(name);
+    let res = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(body)?; f.sync_all()?;
+        std::fs::rename(&tmp, p)?;
+        sync_dir(p)
+    })();
+    if res.is_err() { let _ = std::fs::remove_file(&tmp); }
+    res
+}
+fn sync_dir(_p: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Some(d) = p.parent() { std::fs::File::open(if d.as_os_str().is_empty() { std::path::Path::new(".") } else { d })?.sync_all()?; }
+    if let Some(d) = _p.parent() { std::fs::File::open(if d.as_os_str().is_empty() { std::path::Path::new(".") } else { d })?.sync_all()?; }
     Ok(())
+}
+/// Remove `p` durably (a cancelled recovery must not come back after a power cut).
+fn remove_durable(p: &std::path::Path) {
+    if std::fs::remove_file(p).is_ok() { let _ = sync_dir(p); }
 }
 
 // ── Stall recovery: operator request (`hone-node recover`) ───────────────────────────
@@ -237,7 +259,11 @@ pub fn write_durable(p: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
 // logs every request. Dry run unless "execute"; an approved range is kept on disk (a restart
 // mid-recovery continues it) and ends by itself once the range is final or after
 // RECOVERY_TTL_EPOCHS.
-pub const RECOVERY_TTL_EPOCHS: u64 = 240;
+/// A backstop only (24 h): a recovery normally ends when its range is final or on cancel,
+/// so a second operator acting hours later still finds the first one's approval.
+pub const RECOVERY_TTL_EPOCHS: u64 = 2_880;
+/// When the active recovery was approved (memory: a failed file read never ends it).
+static RECOVERY_SET_AT: Mutex<Option<u64>> = parking_lot::const_mutex(None);
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Recovery { pub from: u64, pub to: u64, pub set_at: u64 }
 fn data_file(name: &str) -> std::path::PathBuf {
@@ -246,13 +272,25 @@ fn data_file(name: &str) -> std::path::PathBuf {
 pub fn request_path() -> std::path::PathBuf { data_file("setcert_recover_request.json") }
 pub fn status_path() -> std::path::PathBuf { data_file("setcert_recover_status.json") }
 fn recovery_path() -> std::path::PathBuf { data_file("setcert_recovery.json") }
-fn load_recovery() -> Option<Recovery> { std::fs::read(recovery_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()) }
+/// The approved range on disk, only if it is well-formed (a planted or damaged file with a
+/// reversed, oversized or future-dated range is ignored and logged).
+fn load_recovery() -> Option<Recovery> {
+    let r: Recovery = std::fs::read(recovery_path()).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
+    let ok = recovery_valid(&r);
+    if !ok { warn!("[setcert] ignoring malformed {}", recovery_path().display()); }
+    ok.then_some(r)
+}
+pub fn recovery_valid(r: &Recovery) -> bool {
+    r.from <= r.to && r.to - r.from < crate::setcert::RECOVERY_MAX_EPOCHS && r.set_at < u64::MAX / 2
+}
 fn log_recovery(line: &serde_json::Value) {
     use std::io::Write;
     warn!("[setcert] recovery: {line}");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_file("setcert_recovery.log")) {
-        let _ = writeln!(f, "{line}");
-    }
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; o.custom_flags(libc::O_NOFOLLOW); }
+    if let Ok(mut f) = o.open(data_file("setcert_recovery.log")) { let _ = writeln!(f, "{line}"); }
 }
 static LAST_RESULT: Mutex<Option<serde_json::Value>> = parking_lot::const_mutex(None);
 
@@ -267,7 +305,7 @@ pub fn handle_request(e: &Engine, me: &str, req: &serde_json::Value, applied: u6
         return (serde_json::json!({ "id": id, "ok": false, "refused": ["from and to are required"] }), None);
     };
     let execute = req["execute"].as_bool() == Some(true);
-    match e.recovery_check(me, from, to, applied) {
+    match e.recovery_check(me, from, to, applied, req["accept_lost_final"].as_bool() == Some(true)) {
         Err(why) => (serde_json::json!({ "id": id, "ok": false, "from": from, "to": to, "execute": execute, "refused": why }), None),
         Ok(lost) => {
             let keep = execute.then(|| Some(Recovery { from, to, set_at: cur }));
@@ -281,11 +319,15 @@ pub fn handle_request(e: &Engine, me: &str, req: &serde_json::Value, applied: u6
 /// Driver step: expire a finished recovery, take an operator request, write the status file.
 fn recovery_step(e: &mut Engine, me: &str, applied: u64, cur: u64, write_status: bool) {
     if let Some((_, to)) = e.recovery() {
-        let done = e.last_final().is_some_and(|lf| lf >= to);
-        let old = load_recovery().map_or(true, |r| cur > r.set_at + RECOVERY_TTL_EPOCHS);
+        // Ends once finality is well past the range (certs formed during recovery just after
+        // it are settled too), so the linked-first rule stops by itself.
+        let done = e.last_final().is_some_and(|lf| lf >= to.saturating_add(crate::setcert::LOST_VOTE_STALL_EPOCHS));
+        // Dated in the future (planted, or the clock went back): ends now, never lasts forever.
+        let old = RECOVERY_SET_AT.lock().map_or(true, |s| s > cur || cur > s.saturating_add(RECOVERY_TTL_EPOCHS));
         if done || old {
             e.set_recovery(None);
-            let _ = std::fs::remove_file(recovery_path());
+            *RECOVERY_SET_AT.lock() = None;
+            remove_durable(&recovery_path());
             log_recovery(&serde_json::json!({ "ended": to, "reason": if done { "range final" } else { "expired" }, "epoch": cur }));
         }
     }
@@ -297,9 +339,12 @@ fn recovery_step(e: &mut Engine, me: &str, applied: u64, cur: u64, write_status:
         if let Some(k) = keep {
             let saved = match &k {
                 Some(r) => write_durable(&recovery_path(), &serde_json::to_vec(r).unwrap_or_default()).is_ok(),
-                None => { let _ = std::fs::remove_file(recovery_path()); true }
+                None => { remove_durable(&recovery_path()); true }
             };
-            if saved { e.set_recovery(k.map(|r| (r.from, r.to))); }
+            if saved {
+                *RECOVERY_SET_AT.lock() = k.as_ref().map(|r| r.set_at);
+                e.set_recovery(k.map(|r| (r.from, r.to)));
+            }
         }
         log_recovery(&serde_json::json!({ "request": req, "result": res, "epoch": cur }));
         *LAST_RESULT.lock() = Some(res);
@@ -328,10 +373,13 @@ pub fn recovery_view(e: &Engine, me: &str, applied: u64, cur: u64) -> serde_json
         "recovery": e.recovery().map(|(a, b)| serde_json::json!({ "from": a, "to": b })),
         "last_request": LAST_RESULT.lock().clone() })
 }
+/// The public part (the HTTP API can sit behind a proxy): no voter detail, no request echo.
 pub fn recover_status(chain: &Chain) -> serde_json::Value {
     let Some(m) = try_engine() else { return serde_json::json!({ "starting": true }) };
     let me = crate::sign_guard::me().unwrap_or("");
-    recovery_view(&m.lock(), me, sa::applied_upto(chain), chain.current_epoch())
+    let v = recovery_view(&m.lock(), me, sa::applied_upto(chain), chain.current_epoch());
+    serde_json::json!({ "stalled": v["stalled"], "cause": v["cause"], "applied_upto": v["applied_upto"],
+        "last_final": v["last_final"], "recovery_active": !v["recovery"].is_null() })
 }
 
 /// `hone-node recover status | run --from A --to B [--execute] | cancel` [--data-dir D]:
@@ -340,7 +388,13 @@ pub fn recover_status(chain: &Chain) -> serde_json::Value {
 pub fn recover_cli(args: &[String]) -> i32 {
     let flag = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     if let Some(d) = flag("--data-dir") { std::env::set_var("HONE_DATA_DIR", d); }
-    let usage = "usage: hone-node recover status | run --from <epoch> --to <epoch> [--execute] | cancel  [--data-dir <dir>]";
+    let usage = "usage: hone-node recover status | run --from <epoch> --to <epoch> [--execute] [--accept-lost-final] | cancel  --data-dir <dir>";
+    // Never the "." default: under sudo HONE_DATA_DIR is gone and "." may be another node.
+    if std::env::var("HONE_DATA_DIR").map_or(true, |d| d.trim().is_empty()) { eprintln!("{usage}\n(--data-dir or HONE_DATA_DIR is required)"); return 2; }
+    // Run as the node's own user (sudo -u <user>): root writing into a folder that user owns
+    // could be steered onto system files.
+    #[cfg(unix)]
+    if unsafe { libc::geteuid() } == 0 { eprintln!("refusing to run as root: run as the node's user, e.g. sudo -u hone hone-node recover ..."); return 2; }
     let print = |v: &serde_json::Value| println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
     match args.first().map(String::as_str) {
         Some("status") => match std::fs::read(status_path()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
@@ -352,7 +406,8 @@ pub fn recover_cli(args: &[String]) -> i32 {
             let req = if c == "cancel" { serde_json::json!({ "id": id, "cancel": true }) } else {
                 let (Some(from), Some(to)) = (flag("--from").and_then(|x| x.parse::<u64>().ok()), flag("--to").and_then(|x| x.parse::<u64>().ok()))
                     else { eprintln!("{usage}"); return 2 };
-                serde_json::json!({ "id": id, "from": from, "to": to, "execute": args.iter().any(|a| a == "--execute") })
+                serde_json::json!({ "id": id, "from": from, "to": to, "execute": args.iter().any(|a| a == "--execute"),
+                    "accept_lost_final": args.iter().any(|a| a == "--accept-lost-final") })
             };
             if let Err(err) = write_durable(&request_path(), &serde_json::to_vec(&req).unwrap_or_default()) {
                 eprintln!("cannot write {}: {err}", request_path().display()); return 1;
@@ -365,14 +420,15 @@ pub fn recover_cli(args: &[String]) -> i32 {
                     return if st["last_request"]["ok"].as_bool() == Some(true) { 0 } else { 1 };
                 }
             }
-            let _ = std::fs::remove_file(request_path());
-            eprintln!("no answer in 30 s: is the node running, a voter, and synced? (request withdrawn)");
+            eprintln!("no answer in 30 s (check `hone-node recover status` before retrying: ; the request may still be taken): is the node running with this data folder?");
             1
         }
         _ => { eprintln!("{usage}"); 2 }
     }
 }
 
+/// Engine revision last written to the journal.
+static JOURNAL_REV: Mutex<u64> = parking_lot::const_mutex(u64::MAX);
 /// Messages a failed journal write kept back: sent once a write succeeds.
 static OUTBOX: Mutex<Vec<sa::Out>> = parking_lot::const_mutex(Vec::new());
 
@@ -390,10 +446,7 @@ fn out_msg(o: &sa::Out) -> serde_json::Value {
 fn record_voted(epoch: u64) {
     let p = voted_path();
     let cur = std::fs::read_to_string(&p).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-    if epoch > cur {
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, epoch.to_string()).is_ok() { let _ = std::fs::rename(&tmp, &p); }
-    }
+    if epoch > cur { let _ = write_durable(&p, epoch.to_string().as_bytes()); }
 }
 
 fn verifier(chain: &Chain) -> impl Fn(&str, &str, &str) -> bool + '_ {
@@ -545,8 +598,13 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 // the write fails, nothing is sent (kept in OUTBOX until a write works).
                 let mut ob = OUTBOX.lock();
                 ob.append(&mut new);
-                if !ob.is_empty() || rebroadcast {
-                    if persist_own(&e, &me, applied) { new = std::mem::take(&mut *ob); }
+                // ponytail: dropping the oldest unsent ones is safe (never sent; the engine
+                // re-sends what it holds once a write works).
+                let over = ob.len().saturating_sub(4_096);
+                ob.drain(..over);
+                let dirty = e.rev() != *JOURNAL_REV.lock();
+                if !ob.is_empty() || dirty {
+                    if persist_own(&e, &me, applied) { new = std::mem::take(&mut *ob); *JOURNAL_REV.lock() = e.rev(); }
                     else { rb.retain(|o| matches!(o, sa::Out::C(_))); }
                 }
             } else if rebroadcast {
@@ -697,7 +755,26 @@ mod tests {
         write_durable(&p, b"one").unwrap();
         write_durable(&p, b"two").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"two");
-        assert!(!p.with_extension("tmp").exists());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "no temp file left");
+        // A planted recovery file with a reversed, oversized or overflowing range is ignored.
+        assert!(recovery_valid(&Recovery { from: 1, to: 5, set_at: 10 }));
+        for bad in [Recovery { from: 5, to: 1, set_at: 10 }, Recovery { from: 0, to: u64::MAX, set_at: 10 },
+                    Recovery { from: 1, to: 5, set_at: u64::MAX - 100 }] { assert!(!recovery_valid(&bad), "{bad:?}"); }
+    }
+
+    /// A link planted where the node writes its files never redirects the write.
+    #[cfg(unix)]
+    #[test]
+    fn durable_writes_never_follow_a_planted_link() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("precious");
+        std::fs::write(&target, b"keep").unwrap();
+        let p = d.path().join("setcert_recover_request.json");
+        std::os::unix::fs::symlink(&target, &p).unwrap();
+        std::os::unix::fs::symlink(&target, p.with_extension("tmp")).unwrap();
+        write_durable(&p, b"{}").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep", "the link's target is untouched");
+        assert_eq!(std::fs::read(&p).unwrap(), b"{}");
     }
 
     #[test]

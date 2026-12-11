@@ -170,6 +170,12 @@ pub struct Engine {
     applied: Option<u64>,
     /// Epoch range the operator approved recovery for (rule 4).
     recovery: Option<(u64, u64)>,
+    /// Epochs whose own vote state came from a signature collected back from peers (rule 2)
+    /// or where a vote of ours showed up that this engine does not hold: their true latest
+    /// round is unknown, so they are re-sent only; a new signature only by rule 4.
+    adopted: BTreeSet<u64>,
+    /// Bumped on every change the journal must record (the driver writes when it moves).
+    rev: u64,
     /// This node's latest signed vote per epoch (re-broadcast and persisted).
     my_votes: BTreeMap<u64, Vote>,
     /// Current tip as the driver last saw it (only selects the PROP wait).
@@ -201,7 +207,7 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, adopted: BTreeSet::new(), rev: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
     /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
     pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
@@ -237,6 +243,7 @@ impl Engine {
             self.my_votes.insert(v.epoch, v.clone());
             let _ = self.on_vote(v, &accept_own);
         }
+        self.rev += 1;
     }
     /// Restored own PROP / vote of `epoch` that must not be re-sent (bodies not held).
     pub fn hold_back(&mut self, prop_epochs: impl IntoIterator<Item = u64>, vote_epochs: impl IntoIterator<Item = u64>) {
@@ -255,10 +262,18 @@ impl Engine {
         // journal does not know (chain certs, gossip, another record): no proof at or below it.
         if self.journal_from.is_some_and(|j| epoch >= j) && self.max_voted().map_or(true, |m| epoch > m) {
             self.journal_from = None; // the driver restarts it above the synced tip
+            self.rev += 1;
         }
     }
     pub fn vote_floor(&self) -> u64 { self.vote_floor }
-    pub fn set_journal_from(&mut self, from: Option<u64>) { self.journal_from = from; }
+    pub fn rev(&self) -> u64 { self.rev }
+    pub fn adopted_since(&self, from: u64) -> Vec<u64> { self.adopted.range(from..).copied().collect() }
+    pub fn set_adopted(&mut self, epochs: impl IntoIterator<Item = u64>) { self.adopted.extend(epochs); self.rev += 1; }
+    /// Linked-first cert choice applies from the range's first epoch on (a cert formed on a
+    /// passed-over branch just after the range would block the next epoch otherwise); new
+    /// signatures on lost epochs only inside the range (recovery_allows).
+    fn in_recovery(&self, epoch: u64) -> bool { self.recovery.is_some_and(|(a, _)| epoch >= a) }
+    pub fn set_journal_from(&mut self, from: Option<u64>) { if self.journal_from != from { self.journal_from = from; self.rev += 1; } }
     pub fn journal_from(&self) -> Option<u64> { self.journal_from }
     pub fn set_applied(&mut self, epoch: u64) { self.applied = Some(epoch); }
     pub fn set_recovery(&mut self, range: Option<(u64, u64)>) { self.recovery = range; }
@@ -350,9 +365,11 @@ impl Engine {
     /// (certs on a parent nobody holds, e.g. a lost cert, only when none chains).
     pub fn chosen(&self, epoch: u64) -> Option<&Cert> {
         if let Some(c) = self.final_.get(&epoch) { return Some(c); }
-        let m = self.certs.get(&epoch)?;
-        if self.recovery.is_none() { return m.values().min_by_key(|c| (c.round, c.digest(&self.chain))); }
+        // At or below finality only the final cert counts (a replayed old cert of the applied
+        // anchor epoch must never become the prev of the next epoch).
         if self.last_final().is_some_and(|lf| epoch <= lf) { return None; }
+        let m = self.certs.get(&epoch)?;
+        if !self.in_recovery(epoch) { return m.values().min_by_key(|c| (c.round, c.digest(&self.chain))); }
         let linked = self.linked_at(epoch);
         let pick = |keep: &dyn Fn(&String) -> bool| m.iter().filter(|(d, _)| keep(d))
             .min_by_key(|(d, c)| (c.round, (*d).clone())).map(|(_, c)| c);
@@ -388,19 +405,29 @@ impl Engine {
     }
     /// Rule 4: may an operator-approved recovery vote `epoch` now?
     fn recovery_allows(&self, epoch: u64) -> bool {
-        self.recovery.is_some_and(|(a, b)| (a..=b).contains(&epoch)) && self.tip >= epoch + LOST_VOTE_STALL_EPOCHS
+        self.recovery.is_some_and(|(a, b)| (a..=b).contains(&epoch)) && self.tip >= epoch.saturating_add(LOST_VOTE_STALL_EPOCHS)
             && epoch > self.activation && (self.last_final() == Some(epoch - 1) || !self.linked_at(epoch - 1).is_empty())
     }
     /// True when only an operator recovery (rule 4) could let this voter vote `epoch`: at or
     /// below its floor, no restored or adoptable own vote, no journal proof.
-    pub fn lost_here(&self, me: &str, epoch: u64) -> bool {
-        epoch <= self.vote_floor && !self.mine.contains_key(&epoch) && self.own_signed(me, epoch).is_none()
-            && !self.journal_from.is_some_and(|j| epoch >= j)
+    pub fn lost_here(&self, _me: &str, epoch: u64) -> bool {
+        epoch <= self.vote_floor && (self.adopted.contains(&epoch)
+            || (!self.mine.contains_key(&epoch) && !self.journal_from.is_some_and(|j| epoch >= j)))
+    }
+    /// An epoch in from..=to+1 holding a cert whose parent cert this node does not hold: that
+    /// parent was certified and then named by a later cert, i.e. it was FINAL somewhere.
+    pub fn lost_final_evidence(&self, from: u64, to: u64) -> Option<u64> {
+        (from..=to.saturating_add(1)).find(|t| self.certs.get(t).is_some_and(|m| m.values().any(|c| {
+            let held = self.final_digest(t - 1).is_some_and(|d| d == c.prev)
+                || self.certs.get(&(t - 1)).is_some_and(|p| p.contains_key(&c.prev))
+                || (*t == self.activation && c.prev == genesis_prev(self.activation));
+            !held
+        })))
     }
     /// Operator recovery request (`hone-node recover run`): the epochs of from..=to this voter
     /// lost (rule 4 is their only way), or every reason it refuses. Never a finalized or applied
     /// epoch; only a range starting right after the last final epoch; only after a stall.
-    pub fn recovery_check(&self, me: &str, from: u64, to: u64, applied: u64) -> Result<Vec<u64>, Vec<String>> {
+    pub fn recovery_check(&self, me: &str, from: u64, to: u64, applied: u64, accept_lost_final: bool) -> Result<Vec<u64>, Vec<String>> {
         let mut why = Vec::new();
         if !self.is_voter(me) { why.push(format!("{me} is not a set-certificate voter")); }
         if from > to || to - from >= RECOVERY_MAX_EPOCHS { why.push(format!("range must be from <= to and at most {RECOVERY_MAX_EPOCHS} epochs")); }
@@ -411,7 +438,15 @@ impl Engine {
         if let Some(t) = (from..=to.min(from.saturating_add(RECOVERY_MAX_EPOCHS))).find(|t| self.final_cert(*t).is_some()) {
             why.push(format!("epoch {t} has a final certificate here"));
         }
-        if self.tip < from + LOST_VOTE_STALL_EPOCHS { why.push(format!("not stalled: tip {} is less than {LOST_VOTE_STALL_EPOCHS} epochs past {from}", self.tip)); }
+        if to > self.vote_floor { why.push(format!("epoch {to} is above every epoch this voter signed ({}): normal voting covers it", self.vote_floor)); }
+        if !accept_lost_final {
+            if let Some(t) = self.lost_final_evidence(from, to) {
+                why.push(format!("a certificate of epoch {t} names a parent this node does not hold, so epoch {} was FINAL somewhere; \
+                    recovering re-decides it and any node that applied it forks. Only after checking every node (voters and full nodes) \
+                    holds nothing for it: add --accept-lost-final", t - 1));
+            }
+        }
+        if self.tip < from.saturating_add(LOST_VOTE_STALL_EPOCHS) { why.push(format!("not stalled: tip {} is less than {LOST_VOTE_STALL_EPOCHS} epochs past {from}", self.tip)); }
         let lost: Vec<u64> = (from..=to.min(from.saturating_add(RECOVERY_MAX_EPOCHS))).filter(|t| self.lost_here(me, *t)).collect();
         if why.is_empty() && lost.is_empty() { why.push("nothing in the range is lost here: normal voting and the vote journal cover it".into()); }
         if why.is_empty() { Ok(lost) } else { Err(why) }
@@ -433,6 +468,7 @@ impl Engine {
         p.sig = sign(&prop_message(&self.chain, &p));
         let _ = now_ms; // the PROP wait starts at the first PEER prop (on_prop), not our own
         self.props.entry(epoch).or_default().insert(me.into(), p.clone());
+        self.rev += 1;
         Some(p)
     }
 
@@ -447,6 +483,7 @@ impl Engine {
         let mut p = Prop { epoch, voter: me.into(), hashes: Vec::new(), d_report: D_MIN, sig: String::new() };
         p.sig = sign(&prop_message(&self.chain, &p));
         self.props.entry(epoch).or_default().insert(me.into(), p.clone());
+        self.rev += 1;
         Some(p)
     }
 
@@ -468,9 +505,16 @@ impl Engine {
         let mut lost = false;
         if epoch <= self.vote_floor && !self.mine.contains_key(&epoch) {
             // Rule 2: a vote of ours is out there: adopt it, the same bytes, and send it again.
+            // Its latest round is unknown (only what peers kept): re-send only (`adopted`).
             if let Some(v) = self.own_signed(me, epoch) {
+                if self.journal_from.is_some_and(|j| epoch >= j) {
+                    tracing::warn!("[setcert] own vote for {epoch} found that the journal does not hold: journal proof void");
+                    self.journal_from = None;
+                }
                 self.mine.insert(epoch, VoteState { round: v.round, prev: v.prev.clone(), content: v.content.clone(), at_ms: now_ms, prev_locked_at: now_ms });
                 self.my_votes.insert(epoch, v.clone());
+                self.adopted.insert(epoch);
+                self.rev += 1;
                 return Some(v);
             }
             // Rule 3: the journal proves no vote; else rule 4 (operator recovery) or refuse.
@@ -478,6 +522,23 @@ impl Engine {
                 if !self.recovery_allows(epoch) { return None; }
                 lost = true;
             }
+        }
+        // A vote of ours this engine does not hold, at or above its own round (another instance
+        // with this key, or state lost and partly restored): never sign that epoch normally again.
+        if !self.adopted.contains(&epoch) {
+            if let (Some(st), Some(v)) = (self.mine.get(&epoch), self.own_signed(me, epoch)) {
+                let ours = self.my_votes.get(&epoch).map(|x| x.digest(&self.chain));
+                if v.round >= st.round && ours != Some(v.digest(&self.chain)) {
+                    tracing::error!("[setcert] a vote of this key for {epoch} round {} that this node did not make: re-send only", v.round);
+                    self.adopted.insert(epoch);
+                    if self.journal_from.is_some_and(|j| epoch >= j) { self.journal_from = None; }
+                    self.rev += 1;
+                }
+            }
+        }
+        if self.adopted.contains(&epoch) {
+            if !self.recovery_allows(epoch) { return None; }
+            lost = true;
         }
         let props = self.props.get(&epoch)?;
         let all = self.voters.iter().all(|v| props.contains_key(v));
@@ -491,7 +552,8 @@ impl Engine {
         let hashes: Vec<String> = hs.into_iter().filter(|h| !decided.contains(h)).take(MAX_SET).collect();
         let reports: Vec<(String, u64)> = props.values().map(|p| (p.voter.clone(), p.d_report)).collect();
         let content = Content { hashes, reports };
-        let have_cert = if self.recovery.is_some() { !self.linked_at(epoch).is_empty() } else { self.certs_at(epoch) > 0 };
+        let have_cert = if self.in_recovery(epoch) { !self.linked_at(epoch).is_empty() } else { self.certs_at(epoch) > 0 };
+        let recovery_round = |r_seen: u32| (r_seen + 1).max(RECOVERY_ROUND.saturating_add((now_ms / RETRY_MS).min(1 << 30) as u32));
         // Highest round any voter has reached for this epoch. A voter behind it (late, or
         // restarted) joins that round at once with its union content; otherwise voters stuck
         // on different rounds with unchanged content would never meet on one digest.
@@ -499,7 +561,12 @@ impl Engine {
         let (round, prev) = match self.mine.get(&epoch) {
             // A lost vote is replaced only in a round above every round seen and above the
             // wall-time recovery round, so never in a round it may have used before.
-            None if lost => ((r_seen + 1).max(RECOVERY_ROUND.saturating_add((now_ms / RETRY_MS).min(1 << 30) as u32)), self.prev_for(epoch)?),
+            None if lost => (recovery_round(r_seen), self.prev_for(epoch)?),
+            // Adopted state under an approved recovery: above every round seen and its own.
+            Some(st) if lost => {
+                if have_cert || now_ms.saturating_sub(st.at_ms) < RETRY_MS { return None; }
+                (recovery_round(r_seen.max(st.round)), self.prev_for(epoch).unwrap_or_else(|| st.prev.clone()))
+            }
             None => (r_seen, self.prev_for(epoch)?),
             Some(st) if !have_cert && r_seen > st.round => (r_seen, st.prev.clone()),
             Some(st) => {
@@ -519,6 +586,8 @@ impl Engine {
         v.sig = sign(&v.digest(&self.chain));
         self.mine.insert(epoch, VoteState { round, prev, content, at_ms: now_ms, prev_locked_at: locked_at });
         self.my_votes.insert(epoch, v.clone());
+        self.adopted.remove(&epoch); // a recovery-round vote: its state is its own again
+        self.rev += 1;
         let _ = self.on_vote(v.clone(), &accept_own);
         Some(v)
     }
@@ -555,6 +624,7 @@ impl Engine {
     }
 
     fn add_cert(&mut self, c: Cert) -> bool {
+        if self.last_final().is_some_and(|lf| c.epoch <= lf) { return false; }
         let d = c.digest(&self.chain);
         let m = self.certs.entry(c.epoch).or_default();
         if m.contains_key(&d) { return false; }
@@ -571,9 +641,12 @@ impl Engine {
             let Some(next) = self.certs.get(&(e + 1)) else { break };
             let expected_prev = if e == self.activation { Some(genesis_prev(self.activation)) }
                 else { self.final_digest(e - 1) };
+            // Of the certs with a successor, the lowest (round, digest): the same choice on every
+            // node, and an original chain wins over a recovery one wherever both are held.
             let pick = here.iter()
                 .filter(|(_, c)| Some(&c.prev) == expected_prev.as_ref())
-                .find(|(d, _)| next.values().any(|n| &n.prev == *d))
+                .filter(|(d, _)| next.values().any(|n| &n.prev == *d))
+                .min_by_key(|(d, c)| (c.round, (*d).clone()))
                 .map(|(_, c)| c.clone());
             let Some(c) = pick else { break };
             self.final_.insert(e, c.clone());
@@ -589,13 +662,17 @@ impl Engine {
             // Own votes stay from the first unapplied epoch on (final in memory is not enough:
             // a restart loses memory, 2026-12-10), at most OWN_VOTES_KEEP_MAX epochs.
             let own_keep = self.applied.map_or(keep, |a| keep.min(a + 1));
+            let n = self.my_votes.len();
             self.mine.retain(|k, _| *k >= own_keep);
             self.my_votes.retain(|k, _| *k >= own_keep);
+            self.adopted.retain(|k| *k >= own_keep);
+            if self.my_votes.len() != n { self.rev += 1; }
             while self.my_votes.len() > OWN_VOTES_KEEP_MAX {
                 let k = *self.my_votes.keys().next().unwrap();
                 self.my_votes.remove(&k);
                 self.mine.retain(|e, _| *e > k);
                 if self.journal_from.is_some_and(|j| j <= k) { self.journal_from = Some(k + 1); }
+                self.rev += 1;
             }
             self.tallies.retain(|_, (v, _)| v.epoch >= keep);
             self.skip.retain(|k, _| *k >= keep);
@@ -781,6 +858,9 @@ mod tests {
 
     // ── Stall recovery (2026-12-11) ─────────────────────────────────────────────────
     const C: &str = "hone-test";
+    impl Engine {
+        fn recovery_check_t(&self, me: &str, from: u64, to: u64, applied: u64) -> Result<Vec<u64>, Vec<String>> { self.recovery_check(me, from, to, applied, false) }
+    }
     /// Every vote that ever left a node, per (voter, epoch, round): two different digests
     /// in one slot is a double vote (equivocation), the invariant these tests guard.
     #[derive(Default)]
@@ -795,10 +875,10 @@ mod tests {
     /// One node's disk: its vote journal (own PROPs and votes from the first unapplied epoch,
     /// plus the proof start) and its persisted vote floor.
     #[derive(Clone, Default)]
-    struct Disk { props: Vec<Prop>, votes: Vec<Vote>, journal_from: Option<u64>, floor: u64, recovery: Option<(u64, u64)> }
+    struct Disk { props: Vec<Prop>, votes: Vec<Vote>, journal_from: Option<u64>, floor: u64, recovery: Option<(u64, u64)>, adopted: Vec<u64> }
     fn journal(e: &Engine, me: &str, applied: u64, d: &mut Disk) {
         let (p, v) = e.own_since(me, applied + 1);
-        d.props = p; d.votes = v; d.journal_from = e.journal_from();
+        d.props = p; d.votes = v; d.journal_from = e.journal_from(); d.adopted = e.adopted_since(applied + 1);
     }
     /// A restart: a new engine from the applied anchor and the disk only.
     fn reboot(vs: &[String], applied: u64, anchor: &str, d: &Disk, now: u64, tip: u64) -> Engine {
@@ -806,6 +886,7 @@ mod tests {
         r.resume(applied, anchor.into());
         r.set_journal_from(d.journal_from);
         r.restore_own(d.props.clone(), d.votes.clone());
+        r.set_adopted(d.adopted.clone());
         r.stamp_restored(now);
         r.set_vote_floor(d.floor);
         r.set_applied(applied);
@@ -872,7 +953,7 @@ mod tests {
                     assert_eq!(r[0].final_cert(ep).map(|c| c.digest(C)), Some(before[k].clone()), "epoch {ep}: the same cert formed again");
                     assert_eq!(r[1].final_cert(ep).map(|c| c.digest(C)), Some(before[k].clone()));
                 }
-                assert!(r[0].recovery_check("a", 1_001, 1_009, 1_000).is_err(), "already final: no recovery possible");
+                assert!(r[0].recovery_check_t("a", 1_001, 1_009, 1_000).is_err(), "already final: no recovery possible");
             } else {
                 assert_eq!(r[0].last_final(), Some(1_000), "old journal: stuck, the floor blocks the lost epochs");
                 assert!(r[0].lost_here("a", 1_001), "and the status names them as lost");
@@ -983,20 +1064,20 @@ mod tests {
     fn operator_recovery_refuses_finalized_heights_and_misuse() {
         let (_, vs) = names3();
         let mut e = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_010, ..Default::default() }, 0, 1_060);
-        assert_eq!(e.recovery_check("a", 1_001, 1_010, 1_000), Ok((1_001..=1_010).collect()));
+        assert_eq!(e.recovery_check_t("a", 1_001, 1_010, 1_000), Ok((1_001..=1_010).collect()));
         let refused = |r: Result<Vec<u64>, Vec<String>>, needle: &str| { let w = r.unwrap_err(); assert!(w.iter().any(|x| x.contains(needle)), "{w:?}"); };
-        refused(e.recovery_check("a", 999, 1_010, 1_000), "already applied");
-        refused(e.recovery_check("a", 1_000, 1_010, 1_000), "already final");
-        refused(e.recovery_check("a", 1_002, 1_010, 1_000), "first open epoch 1001");
-        refused(e.recovery_check("a", 1_001, 1_001 + RECOVERY_MAX_EPOCHS, 1_000), "at most");
-        refused(e.recovery_check("a", 1_010, 1_001, 1_000), "from <= to");
-        refused(e.recovery_check("zed", 1_001, 1_010, 1_000), "not a set-certificate voter");
-        refused(e.recovery_check("a", 1_011, 1_020, 1_000), "first open epoch");
+        refused(e.recovery_check_t("a", 999, 1_010, 1_000), "already applied");
+        refused(e.recovery_check_t("a", 1_000, 1_010, 1_000), "already final");
+        refused(e.recovery_check_t("a", 1_002, 1_010, 1_000), "first open epoch 1001");
+        refused(e.recovery_check_t("a", 1_001, 1_001 + RECOVERY_MAX_EPOCHS, 1_000), "at most");
+        refused(e.recovery_check_t("a", 1_010, 1_001, 1_000), "from <= to");
+        refused(e.recovery_check_t("zed", 1_001, 1_010, 1_000), "not a set-certificate voter");
+        refused(e.recovery_check_t("a", 1_011, 1_020, 1_000), "first open epoch");
         let mut q = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_010, ..Default::default() }, 0, 1_015);
-        refused(q.recovery_check("a", 1_001, 1_010, 1_000), "not stalled");
+        refused(q.recovery_check_t("a", 1_001, 1_010, 1_000), "not stalled");
         q.set_journal_from(Some(1_001));
         q.set_tip(1_060);
-        refused(q.recovery_check("a", 1_001, 1_010, 1_000), "nothing in the range is lost");
+        refused(q.recovery_check_t("a", 1_001, 1_010, 1_000), "nothing in the range is lost");
         // A final cert inside the range (fetched for a lagging applier) refuses it too.
         let content = Content::default();
         let dg = digest(C, 1_001, 0, &content.hash(), "d1000");
@@ -1004,7 +1085,7 @@ mod tests {
         e.resume(1_005, "d1005".into());
         e.on_cert(c, &verify);
         e.advance_lag(1_000, "d1000");
-        refused(e.recovery_check("a", 1_001, 1_003, 1_000), "already final");
+        refused(e.recovery_check_t("a", 1_001, 1_003, 1_000), "already final");
         // Without an approved range, a lost epoch is never voted, however long the stall.
         let mut z = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_003, ..Default::default() }, 0, 9_000);
         feed_props(&mut z, &["a", "b", "c"], &vs, 1_001, 1_003, 0);
@@ -1108,6 +1189,99 @@ mod tests {
             for e in &eng[..2] { assert!(e.last_final() >= Some(1_003), "crash {crash_step} mode {mode} who {who}: final {:?}", e.last_final()); }
             for t in 1_001..=1_003 { assert_eq!(eng[0].final_cert(t).unwrap().digest(C), eng[1].final_cert(t).unwrap().digest(C)); }
         } } }
+    }
+
+    fn own(n: &str, t: u64, r: u32, prev: &str, h: &str) -> Vote {
+        let mut v = Vote { epoch: t, round: r, voter: n.into(), prev: prev.into(), content: Content { hashes: vec![h.into()], reports: vec![] }, sig: String::new() };
+        v.sig = signer(n)(&v.digest(C)); v
+    }
+
+    /// Adversary finding (all three reviewers): after adopting its round-0 vote, a voter whose
+    /// round-3 vote then shows up must not sign round 3 (or any round) by the normal rules;
+    /// it re-sends only, and with an approved recovery it signs only above every round seen.
+    /// The adopted mark survives a restart.
+    #[test]
+    fn an_adopted_vote_is_resent_only_never_a_used_round() {
+        let (_, vs) = names3();
+        let mut wire = Wire::default();
+        let mut e = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_005, ..Default::default() }, 0, 1_060);
+        feed_props(&mut e, &["a", "b", "c"], &vs, 1_001, 1_005, 0);
+        let (v0, v3) = (own("a", 1_001, 0, "d1000", "x"), own("a", 1_001, 3, "d1000", "y"));
+        wire.see(&v0); wire.see(&v3);
+        e.on_vote(v0.clone(), &verify);
+        assert_eq!(e.maybe_vote("a", 1_001, 10_000, &signer("a")), Some(v0.clone()), "adopted");
+        e.on_vote(v3.clone(), &verify);
+        let mut b3 = own("b", 1_001, 3, "d1000", "z"); b3.voter = "b".into(); b3.sig = signer("b")(&b3.digest(C));
+        e.on_vote(b3, &verify);
+        for k in 1..20 { assert!(e.maybe_vote("a", 1_001, 10_000 + k * RETRY_MS, &signer("a")).is_none(), "no new round without recovery"); }
+        assert!(e.lost_here("a", 1_001), "listed as lost for the operator");
+        let mut d = Disk { floor: 1_005, ..Default::default() };
+        journal(&e, "a", 1_000, &mut d);
+        let mut r = reboot(&vs, 1_000, "d1000", &d, 500_000, 1_060);
+        feed_props(&mut r, &["a", "b", "c"], &vs, 1_001, 1_005, 500_000);
+        r.on_vote(v3.clone(), &verify);
+        assert!(r.maybe_vote("a", 1_001, 900_000, &signer("a")).is_none(), "adopted survives the restart");
+        r.set_recovery(Some((1_001, 1_005)));
+        let v = r.maybe_vote("a", 1_001, 900_000, &signer("a")).unwrap();
+        wire.see(&v);
+        assert!(v.round > 3 && v.round >= RECOVERY_ROUND);
+    }
+
+    /// Another instance with this key (or partly restored state): a vote of ours at or above our
+    /// own round that this engine did not make stops normal signing for that epoch.
+    #[test]
+    fn a_foreign_vote_of_our_own_key_stops_normal_signing() {
+        let (_, vs) = names3();
+        let mut e = Engine::new(C, 1_000, vs.clone());
+        e.resume(1_000, "d1000".into()); e.set_journal_from(Some(1_001)); e.set_tip(1_010);
+        feed_props(&mut e, &["a", "b", "c"], &vs, 1_001, 1_001, 0);
+        let mine = e.maybe_vote("a", 1_001, 0, &signer("a")).unwrap();
+        e.on_vote(own("a", 1_001, mine.round + 1, "d1000", "twin"), &verify);
+        for k in 1..10 { assert!(e.maybe_vote("a", 1_001, k * 40_000, &signer("a")).is_none()); }
+        assert_eq!(e.journal_from(), None, "journal proof void");
+    }
+
+    /// Adversary finding: a cert naming a parent this node does not hold proves that parent was
+    /// final somewhere; recovery is refused unless the operator states it checked every node.
+    #[test]
+    fn recovery_over_a_proven_final_needs_explicit_acceptance() {
+        let (_, vs) = names3();
+        let mut e = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_003, ..Default::default() }, 0, 1_060);
+        let mk = |t: u64, prev: &str| { let content = Content::default(); let dg = digest(C, t, 0, &content.hash(), prev);
+            Cert { epoch: t, round: 0, prev: prev.into(), content, votes: ["a", "b"].iter().map(|v| (v.to_string(), format!("{v}|{}", sha(dg.as_bytes())))).collect() } };
+        e.on_cert(mk(1_003, "lost-1002"), &verify);
+        let w = e.recovery_check("a", 1_001, 1_003, 1_000, false).unwrap_err();
+        assert!(w.iter().any(|x| x.contains("FINAL somewhere")), "{w:?}");
+        assert!(e.recovery_check("a", 1_001, 1_003, 1_000, true).is_ok());
+        assert!(e.recovery_check("a", 1_001, 1_004, 1_000, true).unwrap_err().iter().any(|x| x.contains("above every epoch")));
+    }
+
+    /// Adversary findings: recovery changes cert choice only inside its range; a replayed old
+    /// cert of the applied anchor epoch never becomes the next epoch's prev; a node holding two
+    /// chains finalizes the lowest round one, the same everywhere.
+    #[test]
+    fn recovery_is_scoped_replayed_anchor_certs_are_ignored_and_finality_is_deterministic() {
+        let (_, vs) = names3();
+        let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![] };
+            let dg = digest(C, t, r, &content.hash(), prev);
+            Cert { epoch: t, round: r, prev: prev.into(), content, votes: ["a", "b"].iter().map(|v| (v.to_string(), format!("{v}|{}", sha(dg.as_bytes())))).collect() } };
+        let mut e = reboot(&vs, 1_000, "d1000", &Disk::default(), 0, 1_060);
+        e.on_cert(mk(1_000, 0, "d999", "old"), &verify);
+        assert!(e.chosen(1_000).is_none(), "the anchor's own final digest only");
+        assert_eq!(e.prev_for(1_001), Some("d1000".into()));
+        // In range: linked first; outside: lowest round as before.
+        let link = mk(1_001, 9, "d1000", "l"); let orphan = mk(1_001, 0, "gone", "o");
+        e.on_cert(link.clone(), &verify); e.on_cert(orphan.clone(), &verify);
+        e.set_recovery(Some((1_001, 1_001)));
+        assert_eq!(e.chosen(1_001).unwrap().digest(C), link.digest(C));
+        e.set_recovery(Some((1_002, 1_003)));
+        assert_eq!(e.chosen(1_001).unwrap().digest(C), orphan.digest(C), "before the range: unchanged rule");
+        // Two chains with successors on one node: the lower round one is final.
+        let mut f = reboot(&vs, 1_000, "d1000", &Disk::default(), 0, 1_060);
+        let (lo, hi) = (mk(1_001, 0, "d1000", "o"), mk(1_001, RECOVERY_ROUND, "d1000", "r"));
+        for c in [hi.clone(), mk(1_002, RECOVERY_ROUND, &hi.digest(C), "r"), lo.clone(), mk(1_002, 0, &lo.digest(C), "o")] { f.on_cert(c, &verify); }
+        f.finalize();
+        assert_eq!(f.final_cert(1_001).unwrap().digest(C), lo.digest(C));
     }
 
     /// Own votes are kept from the first unapplied epoch on, not only from the last final one.
