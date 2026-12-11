@@ -134,6 +134,12 @@ pub struct Engine {
     /// restart, kept outside the engine), so a restart can never make it vote twice, unless
     /// its own vote state for that epoch was restored (then it continues that state).
     vote_floor: u64,
+    /// Epochs above the resume anchor, at or below this node's highest restored own vote,
+    /// that its own record (written before every send, kept from the last final epoch on)
+    /// shows it never voted for: the floor does not silence those (a first vote there is not
+    /// a second vote). Without it a voter that skipped epochs and voted later ones before a
+    /// restart could never vote the skipped ones, and the chain stalls (457137, 2026-12-10).
+    unvoted_gap: BTreeSet<u64>,
     /// Never PROPose for an epoch at or below this (sync before submit, sign_guard.rs).
     prop_floor: u64,
     /// This node's latest signed vote per epoch (re-broadcast and persisted).
@@ -167,7 +173,7 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+            anchor: None, vote_floor: 0, unvoted_gap: BTreeSet::new(), prop_floor: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
     /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
     pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
@@ -196,6 +202,13 @@ impl Engine {
         for p in props {
             if p.epoch < self.activation { continue; }
             self.props.entry(p.epoch).or_default().entry(p.voter.clone()).or_insert(p);
+        }
+        if let (Some((a, _)), Some(top)) = (self.anchor.as_ref().map(|x| x.clone()), votes.iter().map(|v| v.epoch).max()) {
+            let voted: BTreeSet<u64> = votes.iter().map(|v| v.epoch).collect();
+            // ponytail: capped at SET_KEEP-sized window; a longer gap stays floored (safe side).
+            if top.saturating_sub(a) <= 2_880 {
+                self.unvoted_gap = (a + 1..top).filter(|t| !voted.contains(t) && *t >= self.activation).collect();
+            }
         }
         for v in votes {
             if v.epoch < self.activation || self.final_.contains_key(&v.epoch) { continue; }
@@ -345,7 +358,7 @@ impl Engine {
     /// Vote (or re-vote a later round) for `epoch` when the rules allow it.
     pub fn maybe_vote(&mut self, me: &str, epoch: u64, now_ms: u64, sign: Sign) -> Option<Vote> {
         if !self.is_voter(me) || epoch < self.activation || self.final_.contains_key(&epoch) { return None; }
-        if epoch <= self.vote_floor && !self.mine.contains_key(&epoch) { return None; }
+        if epoch <= self.vote_floor && !self.mine.contains_key(&epoch) && !self.unvoted_gap.contains(&epoch) { return None; }
         let props = self.props.get(&epoch)?;
         let all = self.voters.iter().all(|v| props.contains_key(v));
         let wait = if epoch + 3 <= self.tip { CATCHUP_PROP_WAIT_MS } else { PROP_WAIT_MS };
@@ -632,6 +645,35 @@ mod tests {
         let mut silent = Engine::new("hone-test", 1_000, vs.clone());
         silent.set_vote_floor(1_000);
         assert!(silent.maybe_vote("a", 1_000, 99_000, &sa).is_none());
+    }
+
+    #[test]
+    fn a_skipped_epoch_below_the_floor_can_still_get_its_first_vote_after_restart() {
+        let vs = vec!["a".to_string(), "b".to_string()];
+        let (sa, sb) = (signer("a"), signer("b"));
+        // Before the restart "a" voted 1_003 but skipped 1_001..1_002; anchor is final 1_000.
+        let v3 = Vote { epoch: 1_003, round: 0, voter: "a".into(), prev: "x".into(), content: Content::default(), sig: sa("v3") };
+        let mut r = Engine::new("hone-test", 1_000, vs.clone());
+        r.resume(1_000, "d1000".into());
+        r.set_vote_floor(1_003);
+        r.restore_own(vec![], vec![v3]);
+        for v in ["a", "b"] {
+            let s = if v == "a" { &sa } else { &sb };
+            let mut q = Engine::new("hone-test", 1_000, vs.clone());
+            r.on_prop(q.propose(v, 1_001, vec![], 2, 0, s).unwrap(), 0, &verify);
+        }
+        assert!(r.maybe_vote("a", 1_001, 0, &sa).is_some(), "never voted 1_001: first vote allowed");
+        assert!(r.maybe_vote("a", 1_001, 1, &sa).is_none(), "and only once");
+        // No own record (or a gap epoch it did vote): the floor still holds.
+        let mut bare = Engine::new("hone-test", 1_000, vs.clone());
+        bare.resume(1_000, "d1000".into());
+        bare.set_vote_floor(1_003);
+        for v in ["a", "b"] {
+            let s = if v == "a" { &sa } else { &sb };
+            let mut q = Engine::new("hone-test", 1_000, vs.clone());
+            bare.on_prop(q.propose(v, 1_001, vec![], 2, 0, s).unwrap(), 0, &verify);
+        }
+        assert!(bare.maybe_vote("a", 1_001, 0, &sa).is_none());
     }
 
     #[test]
