@@ -375,7 +375,33 @@ pub fn model_weight_at(model: &str, epoch: u64) -> u64 {
     if epoch < crate::MODEL_WEIGHT_V2_EPOCH { return model_weight(model); }
     let m = strip_active_params(&model.to_ascii_lowercase());
     if m.replace([':', '_', ' ', '/'], "-").contains("qwen4-35b") { return QWEN4_35B_A3B_WEIGHT; }
-    model_weight(&m)
+    // Read the size from a standalone token ("14b", not the "4b" inside it); names
+    // without one of model_weight's listed sizes score exactly as model_weight does.
+    let w = size_token(&m).and_then(size_class).unwrap_or_else(|| model_weight(&m));
+    // Quality over size (Josh, q305): DeepSeek models score one size class lower.
+    if m.contains("deepseek") { return one_class_down(w); }
+    w
+}
+
+/// First standalone size token ("0.5b", "14b") between separators, if any.
+fn size_token(m: &str) -> Option<&str> {
+    m.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
+        .find(|t| t.len() > 1 && t.ends_with('b') && t[..t.len() - 1].starts_with(|c: char| c.is_ascii_digit())
+            && t[..t.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// model_weight's classes, for an exact size token.
+fn size_class(tok: &str) -> Option<u64> {
+    Some(match tok {
+        "0.5b" => 1, "1b" | "1.5b" => 2, "3b" | "3.8b" | "4b" => 3, "7b" | "8b" => 6,
+        "13b" | "14b" => 10, "30b" | "32b" | "33b" => 20, "70b" | "72b" => 40,
+        _ => return None,
+    })
+}
+
+/// The next lower model_weight class (40→20→10→6→3→2→1; 1 stays 1).
+fn one_class_down(w: u64) -> u64 {
+    match w { 40 => 20, 20 => 10, 10 => 6, 6 => 3, 3 => 2, _ => 1 }
 }
 
 /// Compute inference contribution score for a single miner's Mine entry.
@@ -1063,7 +1089,10 @@ mod tests {
     #[test]
     fn model_weight_v2_keeps_every_listed_model() {
         let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
-        for m in LISTED_MODELS {
+        // The old rule read "4b" inside "14b" and "3b" inside "13b": these move to 10.
+        let fixed = ["phi4:14b", "mythomax-l2:13b", "qwen3:14b"];
+        for m in fixed { assert_eq!((model_weight(m), model_weight_at(m, v2)), (3, 10), "{m}"); }
+        for m in LISTED_MODELS.iter().filter(|m| !m.contains("deepseek") && !fixed.contains(m)) {
             assert_eq!(model_weight_at(m, v2), model_weight(m), "{m} changed weight");
             assert_eq!(model_weight_at(m, v2.saturating_sub(1)), model_weight(m), "{m} pre-epoch");
         }
@@ -1088,6 +1117,17 @@ mod tests {
         assert_eq!(strip_active_params("llama3.2:3b"), "llama3.2:3b");
         assert_eq!(strip_active_params("mixtral-a3bc"), "mixtral-a3bc");
         assert_eq!(strip_active_params("qwen-ä-a3b"), "qwen-ä-");
+    }
+
+    #[test]
+    fn deepseek_drops_one_class_from_v2() {
+        let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
+        for (m, old, new) in [("deepseek-r1:7b", 6, 3), ("deepseek-r1:14b", 3, 6),
+                              ("deepseek-r1:32b", 20, 10), ("deepseek-r1:70b", 40, 20),
+                              ("DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf", 20, 10)] {
+            assert_eq!(model_weight_at(m, v2 - 1), old, "{m} pre-epoch");
+            assert_eq!(model_weight_at(m, v2), new, "{m}");
+        }
     }
 
     #[test]
