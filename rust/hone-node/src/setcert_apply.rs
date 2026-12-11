@@ -181,6 +181,9 @@ pub fn voter_step(e: &mut setcert::Engine, chain: &Chain, me: &str, cur: u64, no
             }
         }
         if let Some(v) = e.maybe_vote(me, t, now_ms, sign) {
+            // A vote adopted back from peers (stall recovery rule 2) skipped the DA check: one
+            // naming a body not held here is kept as state, never sent (rule 1 above).
+            if v.content.hashes.iter().any(|h| !held(chain, h)) { e.hold_back(std::iter::empty::<u64>(), Some(t)); continue; }
             e.release_vote(t);
             for h in &v.content.hashes { keep_voted_body(chain, h); }
             new.push(Out::V(v));

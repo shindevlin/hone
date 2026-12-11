@@ -177,6 +177,11 @@ fn main() -> Result<()> {
         let accts: Vec<String> = std::env::args().nth(3).map(|s| s.split(',').map(str::to_owned).collect()).unwrap_or_default();
         return state_audit::run(&dir, &accts);
     }
+    // `hone-node recover status|run|cancel`: stall recovery on this node's machine.
+    if std::env::args().nth(1).as_deref() == Some("recover") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(setcert_node::recover_cli(&args));
+    }
     // `hone-node inference-serve`: the separate inference process (inference_sidecar.rs).
     if std::env::args().nth(1).as_deref() == Some("inference-serve") {
         let _ = tracing_subscriber::fmt().with_env_filter(
