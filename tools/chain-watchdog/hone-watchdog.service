@@ -1,7 +1,8 @@
 # System unit (survives logout; no linger needed). Install as root on grouchly:
-#   useradd --system --no-create-home hone-watchdog   (or set User= to an existing service user)
-#   install -d -o hone-watchdog -m 700 /var/lib/hone-watchdog
-#   install -d -m 755 /etc/hone-watchdog   # config.json (644) and env (640, group hone-watchdog)
+#   Set User= to the account that already runs `ferry` on this machine (ferry needs its home and identity);
+#   a new bare system user cannot send through Ferryman.
+#   install -d -o <that user> -m 700 /var/lib/hone-watchdog
+#   install -d -m 755 /etc/hone-watchdog   # config.json (644) and env (600, owned by that user)
 #   cp hone-watchdog.service hone-watchdog.timer /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now hone-watchdog.timer
 # Undo: systemctl disable --now hone-watchdog.timer && rm /etc/systemd/system/hone-watchdog.*
@@ -11,7 +12,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-User=hone-watchdog
+User=CHANGE-ME-ferry-user
 EnvironmentFile=/etc/hone-watchdog/env
 ExecStart=/usr/bin/python3 ${HONE_WATCHDOG_DIR}/watchdog.py --config /etc/hone-watchdog/config.json
 TimeoutStartSec=55

@@ -15,13 +15,13 @@ Chain keys alert when bad on 2 of the last 3 polls, node and watcher keys on 4 o
 A key recovers after 3 good polls; one key alerts at most once an hour (flapping is held).
 Alerts only on change, plus a reminder every remind_hours. Stdlib only; secrets only from env.
 """
-import argparse, concurrent.futures as cf, json, math, os, re, socket, subprocess, sys, time
+import argparse, concurrent.futures as cf, json, math, os, re, socket, subprocess, sys, threading, time
 import urllib.request
 
 DEFAULTS = {
     "name": socket.gethostname(),
     "nodes": [],                     # [{"name","api","ssh_host"?,"ssh_port"?,"local"?}] use IPs, not names
-    "timeout_s": 5,                  # whole request, connect to last byte
+    "timeout_s": 4,                  # whole request, connect to last byte (a poll stays under ~30 s)
     "head_stuck_s": 150,             # newest block unchanged this long (5 epochs)
     "finality_lag_max": 10,          # epochs between newest block and settled height
     "node_head_off_max": 10,         # epochs a node's newest block may differ from the others
@@ -33,6 +33,7 @@ DEFAULTS = {
     "hist_max_age_s": 330,           # history older than this is forgotten (watcher was down)
     "realert_s": 3600,               # one ALERT per key per hour; flapping in between stays quiet
     "remind_hours": 4,
+    "unchecked_s": 1800,             # a firing key its check cannot reach this long is dropped, with a note
     "max_messages": 4,               # more than this in one poll are folded into one summary
     "send_budget_s": 20,
     "state_file": "chain-watchdog-state.json",
@@ -87,8 +88,27 @@ def http(url, timeout, data=None):
                 raise ValueError("reply too large")
 
 
+def bounded(fn, timeout, *args):
+    """Run fn in a daemon thread; give up after timeout (slow headers too). A stuck thread dies with the run."""
+    box = {}
+
+    def run():
+        try:
+            box["v"] = fn(*args)
+        except BaseException as e:
+            box["e"] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError("deadline")
+    if "e" in box:
+        raise box["e"]
+    return box["v"]
+
+
 def http_get(url, timeout):
-    return json.loads(http(url, timeout))
+    return json.loads(bounded(http, timeout + 0.5, url, timeout))
 
 
 def tcp_open(host, port, timeout):
@@ -181,15 +201,25 @@ def judge(cfg, obs, extra, state, now):
     """Return {key: (bad, level, text)} for each check that could be evaluated this poll."""
     r = {}
     me = clean(cfg["name"])
+    all_obs = obs
     ok = [o for o in obs if o["ok"]]
+    answered = [o for o in obs if "head" in o]  # healer may be down, but the node answers
     remote = [o for o in obs if not o["local"]]
     seen = f"{len(ok)}/{len(obs)} nodes seen by {me}"
 
-    if not ok:
+    if not ok and answered:
+        r["watcher"] = (False, "act", "")
+        r["finality"] = (True, LEVEL["finality"], f"no node reports a settled height: the healer is down on "
+                         f"{'+'.join(o['name'] for o in answered)} ({len(answered)}/{len(obs)} nodes answer {me}).")
+        ok = [dict(o, applied=o["head"]) for o in answered]  # judge the newest block only
+        healer_only = True
+    else:
+        healer_only = False
+    if not answered:
         r["watcher"] = (True, "act", f"watcher {me} cannot read any node ({seen}). Its own network may be down, "
                                      f"or every node is; check from another machine.")
         return r
-    if remote and not any(o["ok"] for o in remote):
+    if remote and not any("head" in o for o in remote):
         r["watcher"] = (True, "urgent", f"watcher {me} sees only its own node: its network is down, or every "
                                         f"other node is. Chain judged from one node only.")
         obs = [o for o in obs if o["local"]]  # do not blame the others for our own network
@@ -216,12 +246,15 @@ def judge(cfg, obs, extra, state, now):
                  f"no new block: newest block {head} unchanged for {int(stuck // 60)} min ({seen}).")
 
     lag = mid([o["head"] - o["applied"] for o in ok], low=True)
-    r["finality"] = (lag > cfg["finality_lag_max"], LEVEL["finality"],
-                     f"blocks are made but not settled: settled height {head - lag} is {lag} blocks (~{lag // 2} min) "
-                     f"behind the newest block {head}; transactions wait until it catches up ({seen}).")
+    if not healer_only:
+        r["finality"] = (lag > cfg["finality_lag_max"], LEVEL["finality"],
+                         f"blocks are made but not settled: settled height {head - lag} is {lag} blocks "
+                         f"(~{lag // 2} min) behind the newest block {head}; transactions wait until it catches up "
+                         f"({seen}).")
 
-    if len(ok) >= 2:
-        hm, am = mid([o["head"] for o in ok]), mid([o["applied"] for o in ok])
+    if len(ok) >= 2 and not healer_only:
+        # of 2 nodes the higher is taken as right, so the stuck one is the one called behind
+        hm, am = mid([o["head"] for o in ok], low=False), mid([o["applied"] for o in ok], low=False)
         word = lambda d: f"{abs(d)} {'ahead of' if d > 0 else 'behind'} the others"
         for o in ok:
             hd, sd = o["head"] - hm, o["applied"] - am
@@ -242,7 +275,7 @@ def judge(cfg, obs, extra, state, now):
         most = max((len(s) for s in sealed), default=0)
         r["quorum"] = (most < extra["quorum"], LEVEL["quorum"], f"only {most} of {len(vals)} validators sealed "
                        f"blocks up to {extra['common']}; quorum is {extra['quorum']}.")
-        down = set(state.get("down_accounts", [])) | {o.get("account") for o in obs if not o["ok"]}
+        down = set(state.get("down_accounts", [])) | {o.get("account") for o in all_obs if "head" not in o}
         missing = [v for v in vals if all(v not in s for s in sealed)]
         core = [v for v in missing if "#" not in v and v not in down]  # a down node is already alerted
         wit = [v for v in missing if "#" in v]
@@ -252,10 +285,10 @@ def judge(cfg, obs, extra, state, now):
         r["witnesses"] = (bool(wit), LEVEL["witnesses"], f"phone witness keys offline: {tail(wit)}.")
     # remember accounts of nodes we see, to recognise their voter name while they are down
     acc = state.setdefault("accounts", {})
-    for o in obs:
+    for o in all_obs:
         if o.get("account"):
             acc[o["name"]] = o["account"]
-    state["down_accounts"] = sorted(acc[o["name"]] for o in obs if not o["ok"] and o["name"] in acc)
+    state["down_accounts"] = sorted(acc[o["name"]] for o in all_obs if "head" not in o and o["name"] in acc)
     return r
 
 
@@ -281,12 +314,13 @@ def step(cfg, state, results, now, node_names=None):
         if key in results:
             bad, level, text = results[key]
             hist.append([now, bad])
+            s["seen"] = now
             if bad:
                 s["text"], s["level"] = text, level
         s["hist"] = hist[-max(k_of, cfg["clear_after"]):]
         flags = [b for _, b in s["hist"]]
         if s.get("recovered"):          # RECOVERED not delivered yet: keep trying
-            out.append((key, "RECOVERED", s["level"], s["recovered"]))
+            out.append((key, "UNCHECKED" if "unknown" in s["recovered"] else "RECOVERED", s["level"], s["recovered"]))
             continue
         if not s["firing"]:
             if sum(flags[-k_of:]) >= k_bad:
@@ -296,6 +330,11 @@ def step(cfg, state, results, now, node_names=None):
                 if not any(flags):
                     keys.pop(key)
                 continue
+        elif now - s.get("seen", now) > cfg["unchecked_s"]:
+            # firing, but the check has not run for a long time: say so once and forget it
+            s["recovered"] = f"{key} can no longer be checked from {clean(cfg['name'])}; its state is unknown."
+            out.append((key, "UNCHECKED", s["level"], s["recovered"]))
+            continue
         elif len(flags) >= cfg["clear_after"] and not any(flags[-cfg["clear_after"]:]):
             if s["notified"] and not s.get("quiet"):
                 mins = max(0, int((now - s["since"]) // 60))
@@ -308,6 +347,8 @@ def step(cfg, state, results, now, node_names=None):
             continue
         if now < s.get("sent", now):
             s["sent"] = now  # clock went back
+        if s.get("quiet") and now - last_alert.get(key, 0) >= cfg["realert_s"]:
+            s.update(quiet=False, notified=False)  # the hour of holding a flapping key is over
         if not s["notified"]:
             out.append((key, "ALERT", s["level"], s["text"]))
         elif now - s["sent"] >= cfg["remind_hours"] * 3600:
@@ -321,10 +362,10 @@ def mark_sent(state, key, kind, now):
     s = state["keys"].get(key)
     if not s:
         return
-    if kind == "RECOVERED":
+    if kind in ("RECOVERED", "UNCHECKED"):
         state["keys"].pop(key)
         return
-    s["notified"], s["sent"] = True, now
+    s["notified"], s["sent"], s["quiet"] = True, now, False
     if kind == "ALERT":
         state.setdefault("last_alert", {})[key] = now
 
@@ -336,7 +377,7 @@ def send_ferry(cfg, key, kind, level, text, since, budget):
     # One Ferryman subject per episode: a new outage is a new message, not an edit of an old one.
     subject = f"hone {key} {time.strftime('%m%d-%H%M', time.gmtime(since))}"
     st = {"ALERT": "bad", "STILL BAD": f"bad {int(time.time() // 3600)}", "RECOVERED": "recovered",
-          "ALSO": "bad"}[kind]
+          "UNCHECKED": "unknown", "ALSO": "bad"}[kind]
     p = subprocess.run([exe, "notify", "send", "--source", "hone-watchdog", "--subject", subject, "--state", st,
                         "--level", level, "--text", f"[HONE] {kind}: {text}"],
                        timeout=budget, capture_output=True, cwd=os.path.dirname(os.path.abspath(__file__)))
@@ -428,18 +469,18 @@ def evaluate(cfg, state, now, get, probe):
 
 def run_once(cfg, state, now, dry, get, probe, save=lambda: None):
     results, msgs = evaluate(cfg, state, now, get, probe)
-    if len(msgs) > cfg["max_messages"]:  # fold the tail into one summary
-        keep, rest = msgs[:cfg["max_messages"] - 1], msgs[cfg["max_messages"] - 1:]
-        for key, kind, _, _ in rest:
-            mark_sent(state, key, kind, now)
-        msgs = keep + [("summary", "ALSO", rest[0][2], "; ".join(f"{k} {kind.lower()}" for k, kind, _, _ in rest))]
+    folded = []
+    if len(msgs) > cfg["max_messages"]:  # fold the tail into one summary, marked sent only if it goes out
+        msgs, folded = msgs[:cfg["max_messages"] - 1], msgs[cfg["max_messages"] - 1:]
+        msgs.append(("summary", "ALSO", folded[0][2], "; ".join(f"{k} {kind.lower()}" for k, kind, _, _ in folded)))
     end = time.monotonic() + cfg["send_budget_s"]
     for key, kind, level, text in msgs:
         line = f"{kind} [{level}] {key}: {text}"
         since = state.get("keys", {}).get(key, {}).get("since", now)
         if dry:
             log("WOULD SEND " + line)
-            mark_sent(state, key, kind, now)
+            for k, kd in ([(f[0], f[1]) for f in folded] if key == "summary" else [(key, kind)]):
+                mark_sent(state, k, kd, now)
             continue
         sent = False
         for name, fn in channels():
@@ -453,7 +494,8 @@ def run_once(cfg, state, now, dry, get, probe, save=lambda: None):
                 log(f"channel {name} failed: {type(e).__name__}")
         log(("SENT " if sent else "UNSENT (retry next poll) ") + line)
         if sent:
-            mark_sent(state, key, kind, now)
+            for k, kd in ([(f[0], f[1]) for f in folded] if key == "summary" else [(key, kind)]):
+                mark_sent(state, k, kd, now)
             save()  # a poll killed after this still remembers what went out
     firing = {k: s.get("level") for k, s in state.get("keys", {}).items() if s.get("firing")}
     log("firing: " + (", ".join(sorted(firing)) or "none"))
@@ -480,8 +522,9 @@ def main(argv=None):
             sys.exit("--snooze takes 0 to 1440 minutes")
         until = time.time() + a.snooze * 60
         if not a.dry_run:
-            with open(snooze_file, "w", encoding="utf-8") as f:
+            with open(snooze_file + ".tmp", "w", encoding="utf-8") as f:
                 f.write(str(until))
+            os.replace(snooze_file + ".tmp", snooze_file)
         log(f"alerts on this watcher held until {time.strftime('%H:%M UTC', time.gmtime(until))}; "
             f"snooze the other watcher too")
         return 0
@@ -510,10 +553,13 @@ def main(argv=None):
         if not saved[0]:
             # Without state nothing can build up to an alert: say so, and skip the heartbeat.
             rc = 2
+            if int(time.time() // 60) % 5:
+                continue  # no state to remember it in: tell every 5 minutes, one Ferryman subject per day
             for name, fn in channels():
                 try:
                     fn(cfg, "watcher-state", "ALERT", "urgent", f"watcher {clean(cfg['name'])} cannot save its "
-                       f"state file, so it cannot alert on anything. Disk full or permissions.", 0, 15)
+                       f"state file, so it cannot alert on anything. Disk full or permissions.",
+                       time.time() // 86400 * 86400, 8)
                 except Exception as e:
                     log(f"channel {name} failed: {type(e).__name__}")
             continue

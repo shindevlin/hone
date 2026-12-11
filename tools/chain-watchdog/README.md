@@ -33,3 +33,13 @@ Use IP addresses in the config (no DNS on the alert path).
 
 Not seen: set-certificate (finality) voters are not exposed by the node API, so who stopped
 voting in the 10 Dec stall shows up only as `finality`, not by name.
+
+## Install
+
+- grouchly: `hone-watchdog.service` + `.timer` as a system unit (preferred; see the unit's header),
+  or import `n8n-workflow.json` and activate it (needs n8n's Execute Command node enabled and the
+  n8n user able to read `/etc/hone-watchdog/env`).
+- beastly: Task Scheduler, every minute, "stop the task if it runs longer than 1 minute", as the
+  user that runs `ferry`: `python X:\...\watchdog.py --config <config.json>` with the env vars
+  set for that task (or WSL with systemd and the same unit).
+- Set `HEARTBEAT_URL` on both: one outside check per machine, grace about 5 minutes.

@@ -212,6 +212,41 @@ class Nodes(Base):
         self.assertNotIn("node:c", self.state["keys"])
 
 
+class Confirm(Base):
+    def test_quick_refire_is_not_silent_for_hours(self):
+        self.poll()
+        self.polls(5, tick=False)
+        self.polls(4)                                  # ALERT, then RECOVERED
+        msgs = self.polls(70, tick=False)              # a real stall right after
+        self.assertIn(("head", "ALERT"), msgs)
+
+    def test_healer_down_everywhere_is_urgent_finality(self):
+        for v in self.net.n.values():
+            v["healer"] = False
+        msgs = self.polls(2)
+        self.assertIn(("finality", "ALERT"), msgs)
+        self.assertNotIn(("watcher", "ALERT"), msgs)
+
+    def test_two_nodes_blame_the_stuck_one(self):
+        self.net.n["c"]["down"] = True
+        msgs = []
+        for _ in range(12):  # b stops while a goes on
+            self.net.tick()
+            self.net.n["b"]["head"] -= 2
+            self.net.n["b"]["applied"] -= 2
+            msgs += self.poll(tick=False)
+        self.assertIn(("node:b", "ALERT"), msgs)
+        self.assertNotIn(("node:a", "ALERT"), msgs)
+
+    def test_unchecked_firing_key_is_dropped_with_a_note(self):
+        self.net.n["c"]["seal"] = H("b")
+        self.polls(2)
+        self.net.n["b"]["down"] = self.net.n["c"]["down"] = True  # fork can no longer be judged
+        msgs = self.polls(35)
+        self.assertIn(("fork", "UNCHECKED"), msgs)
+        self.assertNotIn("fork", self.state["keys"])
+
+
 class Watcher(Base):
     def test_cannot_reach_anything(self):
         for v in self.net.n.values():
@@ -355,14 +390,16 @@ class Channels(Base):
         kind, level = ok.call_args[0][2], ok.call_args[0][3]
         self.assertEqual((kind, level), ("RECOVERED", "act"))
 
-    def test_flood_folded(self):
-        for k in "abc":
-            self.state.setdefault("keys", {})
+    def test_flood_folded_and_kept_if_summary_fails(self):
+        self.state["keys"] = {f"k{i}": {"hist": [], "firing": True, "notified": False} for i in range(9)}
         msgs = [(f"k{i}", "ALERT", "act", "t") for i in range(9)]
+        ok = mock.Mock(side_effect=lambda *a: (_ for _ in ()).throw(OSError()) if a[1] == "summary" else None)
         with mock.patch.object(w, "evaluate", return_value=({}, msgs)), \
-                mock.patch.object(w, "channels", return_value=[("y", mock.Mock())]) as ch:
+                mock.patch.object(w, "channels", return_value=[("y", ok)]):
             w.run_once(self.cfg, self.state, self.t, False, None, None)
-            self.assertEqual(ch.return_value[0][1].call_count, 4)
+        self.assertEqual(ok.call_count, 4)
+        self.assertTrue(self.state["keys"]["k0"]["notified"])
+        self.assertFalse(self.state["keys"]["k8"]["notified"])  # summary failed: still owed
 
 
 class Slow(unittest.TestCase):
@@ -390,6 +427,30 @@ class Slow(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             w.http_get(f"http://127.0.0.1:{srv.server_address[1]}/", 1)
         self.assertLess(time.monotonic() - t0, 2)
+
+    def test_trickling_headers_hit_deadline(self):
+        class SlowHead(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+                    for i in range(30):
+                        self.wfile.write(f"X-{i}: y\r\n".encode())
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+        srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), SlowHead)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        t0 = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            w.http_get(f"http://127.0.0.1:{srv.server_address[1]}/", 1)
+        self.assertLess(time.monotonic() - t0, 2.5)
 
     def test_redirect_refused(self):
         class Redirect(http.server.BaseHTTPRequestHandler):
