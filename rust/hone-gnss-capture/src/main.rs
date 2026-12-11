@@ -178,6 +178,10 @@ async fn handle_connection(
         match socket.read(&mut raw).await {
             Ok(0) => { info!("NTRIP client disconnected"); recorder.flush().await; break; }
             Ok(n) => {
+                // Raw tee: every byte the HyFix sends after the NTRIP header, untouched.
+                if ntrip_acked && tee.receiver_count() > 0 {
+                    let _ = tee.send(raw[..n].to_vec());
+                }
                 buf.extend_from_slice(&raw[..n]);
 
                 if !ntrip_acked {
@@ -223,6 +227,9 @@ async fn handle_connection(
                         ntrip_acked = true;
                         info!("NTRIP handshake complete — streaming RTCM3");
                         buf.drain(..pos + 4);
+                        if !buf.is_empty() && tee.receiver_count() > 0 {
+                            let _ = tee.send(buf.clone()); // stream bytes that rode in with the header
+                        }
                     }
                     continue;
                 }
@@ -230,11 +237,6 @@ async fn handle_connection(
                 for frame in rtcm3::parse_frames(&mut buf) {
                     frame_count += 1;
                     total_bytes += frame.payload_bytes as u64;
-
-                    // Tee every frame as the HyFix sent it, before the drift filter below.
-                    if tee.receiver_count() > 0 {
-                        let _ = tee.send(frame.raw.clone());
-                    }
 
                     // Position lock: extract from type 1005 and validate it hasn't moved.
                     if let Some(pos) = rtcm3::extract_1005_position(&frame) {
