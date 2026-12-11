@@ -12,17 +12,24 @@ What it watches, per poll, over every node in the config:
 
 | key | bad when | level |
 |---|---|---|
-| head | lower-median head unchanged for > 150 s | urgent |
-| finality | head minus settled height (`/api/chain/healer` applied_upto) > 10 epochs | urgent |
-| fork | nodes report different `seal_hash` for the same epoch | urgent |
-| quorum | fewer seal signers than the validator quorum in all of the last 3 epochs | urgent |
-| voter:X | validator X sealed none of the last 3 epochs (`@` witness keys: info) | act |
-| node:X | RPC down or garbage; head > 10 or settled > 120 epochs behind the others | act |
-| watcher | this watcher sees no node, or no node but its own: its network, not the chain | act |
+| head | newest stored block (`/api/latest`; `/api/node/info` epoch is the wall clock) unchanged > 150 s | urgent |
+| finality | newest block minus settled height (`/api/chain/healer` applied_upto) > 10 epochs | urgent |
+| fork | nodes report different `seal_hash` for a block 3 under the middle node's newest | urgent |
+| quorum | fewer seal signers than the validator quorum in all of the last 3 blocks | urgent |
+| voters | core validators that sealed none of the last 3 blocks (one message for all) | act |
+| witnesses | phone witness keys (`name@...`) offline | info |
+| node:X | RPC down, garbage, healer down, or newest/settled height far from the others | act |
+| watcher | sees no node (act) or only its own (urgent); cannot save its state (urgent) | act/urgent |
 
-A key alerts after bad on 2 of the last 3 polls, recovers after 2 good polls in a row,
-and reminds every 4 h while bad. Chain-level keys need 2 or more visible nodes.
+Chain keys alert after 2 bad of the last 3 polls, node/watcher keys after 4 of 5 (rides out a
+restart). A key recovers after 3 good polls, alerts at most once an hour (flapping stays quiet),
+and reminds every 4 h while bad. With more than 4 messages in one poll the rest fold into one.
+Medians over 3+ nodes keep one lying node from hiding or faking a stall.
 
 Channels (env, see `env.example`): `ferry notify send` (Ferryman, the fleet's one sender to
-Josh), an optional JSON webhook, and `HEARTBEAT_URL`, pinged only on a fully healthy poll,
-for an outside dead-man's switch. Run it on at least two machines.
+Josh), an optional JSON webhook, and `HEARTBEAT_URL`, an outside dead-man's switch pinged every
+saved poll (`/fail` while urgent). Run it on at least two machines; snooze both for maintenance.
+Use IP addresses in the config (no DNS on the alert path).
+
+Not seen: set-certificate (finality) voters are not exposed by the node API, so who stopped
+voting in the 10 Dec stall shows up only as `finality`, not by name.

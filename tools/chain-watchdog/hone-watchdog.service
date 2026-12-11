@@ -1,14 +1,19 @@
-# Alternative to the n8n workflow. Install (as the user that runs it):
-#   cp hone-watchdog.service hone-watchdog.timer ~/.config/systemd/user/
-#   systemctl --user daemon-reload && systemctl --user enable --now hone-watchdog.timer
-# Undo: systemctl --user disable --now hone-watchdog.timer && rm ~/.config/systemd/user/hone-watchdog.*
+# System unit (survives logout; no linger needed). Install as root on grouchly:
+#   useradd --system --no-create-home hone-watchdog   (or set User= to an existing service user)
+#   install -d -o hone-watchdog -m 700 /var/lib/hone-watchdog
+#   install -d -m 755 /etc/hone-watchdog   # config.json (644) and env (640, group hone-watchdog)
+#   cp hone-watchdog.service hone-watchdog.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now hone-watchdog.timer
+# Undo: systemctl disable --now hone-watchdog.timer && rm /etc/systemd/system/hone-watchdog.*
 [Unit]
 Description=HONE chain watchdog (one poll)
+After=network-online.target
 
 [Service]
 Type=oneshot
+User=hone-watchdog
 EnvironmentFile=/etc/hone-watchdog/env
 ExecStart=/usr/bin/python3 ${HONE_WATCHDOG_DIR}/watchdog.py --config /etc/hone-watchdog/config.json
-TimeoutStartSec=50
+TimeoutStartSec=55
 Nice=5
-MemoryMax=64M
+MemoryMax=128M

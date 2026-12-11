@@ -10,16 +10,15 @@
     },
     {
       "parameters": {
-        "command": "set -a; . /etc/hone-watchdog/env; set +a; timeout 50 python3 \"$HONE_WATCHDOG_DIR/watchdog.py\" --config /etc/hone-watchdog/config.json"
+        "command": "set -a; . /etc/hone-watchdog/env || exit 3; set +a; timeout 55 python3 \"$HONE_WATCHDOG_DIR/watchdog.py\" --config /etc/hone-watchdog/config.json"
       },
       "name": "Run watchdog",
       "type": "n8n-nodes-base.executeCommand",
       "typeVersion": 1,
-      "position": [240, 0],
-      "continueOnFail": true
+      "position": [240, 0]
     }
   ],
   "connections": {"Every minute": {"main": [[{"node": "Run watchdog", "type": "main", "index": 0}]]}},
-  "settings": {"saveDataSuccessExecution": "none", "saveDataErrorExecution": "all", "executionTimeout": 55},
+  "settings": {"saveDataSuccessExecution": "none", "saveDataErrorExecution": "all", "executionTimeout": 58},
   "active": false
 }
