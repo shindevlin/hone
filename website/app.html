@@ -905,6 +905,7 @@
           { id: 'qwen3:30b-a3b',    name: 'Qwen3 30B-A3B',     size: '18GB',   ram: 16, tier: 'gpu16',  desc: 'MoE: 30B total, 3B active — fits 16GB VRAM, paid on 30B params', earning: '10x' },
           { id: 'qwen3:32b',        name: 'Qwen3 32B',         size: '20GB',   ram: 24, tier: 'gpu24',  desc: 'Alibaba — flagship dense model',                earning: '10x' },
           { id: 'qwen3.5:35b',      name: 'Qwen3.5 35B',       size: '22GB',   ram: 24, tier: 'gpu24',  desc: 'Alibaba latest large — high demand',            earning: '11x' },
+          { id: 'qwen4-35b-a3b',    name: 'Qwen4 35B-A3B',     size: '21GB',   ram: 24, tier: 'gpu24',  desc: 'MoE: 35B total, 3B active, 4-bit (Unsloth UD-IQ4_XS); needs a 24GB GPU and llama.cpp b13171+ at INFERENCE_URL, not Ollama', earning: '10x', external: true },
           // ── 24GB+ (GPU 24–80GB VRAM) ───────────────────────────────────────
           { id: 'llama3.3:70b',     name: 'Llama 3.3 70B',     size: '43GB',   ram: 48, tier: 'gpu48',  desc: 'Meta — state of the art dense 70B',             earning: '17x' },
           { id: 'deepseek-r1:70b',  name: 'DeepSeek-R1 70B',   size: '43GB',   ram: 48, tier: 'gpu48',  desc: 'Reasoning at 70B — near GPT-4 on benchmarks',  earning: '17x' },
@@ -1002,9 +1003,10 @@
         var tierLabels = { any: 'Any Machine', laptop: 'Laptop / 4GB+ RAM', gpu8: 'Desktop GPU 8GB', gpu16: 'Desktop GPU 12-16GB', gpu24: 'Desktop GPU 24GB (3090/4090)', gpu48: 'Data Center 48GB+', gpu80: 'Data Center 80GB+', phone: 'Phone / Low-end', tablet: 'Tablet + Laptop' };
 
         activeModels.forEach(function(m) {
-          var canRun = desktopMode
+          // external: served by the operator's own llama.cpp server (INFERENCE_URL), not pulled here.
+          var canRun = !m.external && (desktopMode
             ? (m.ram <= deviceRAM)           // Ollama: just needs enough RAM
-            : (m.ram <= deviceRAM && hasWebGPU); // WebLLM: needs WebGPU too
+            : (m.ram <= deviceRAM && hasWebGPU)); // WebLLM: needs WebGPU too
 
           if (m.tier !== lastTier) {
             lastTier = m.tier;
@@ -1031,7 +1033,7 @@
                 '<span style="font-size:10px;white-space:nowrap;margin-left:8px;text-align:right;">' +
                   (canRun
                     ? '<span style="color:#22c55e;">' + m.earning + ' earn</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f08a3c;">~' + costLabel + '</span>' : '')
-                    : '<span style="color:#64748b;">needs ' + m.ram + 'GB</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f08a3c;opacity:0.6;">~' + costLabel + '</span>' : '')) +
+                    : '<span style="color:#64748b;">' + (m.external ? 'llama.cpp server' : 'needs ' + m.ram + 'GB') + '</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f08a3c;opacity:0.6;">~' + costLabel + '</span>' : '')) +
                 '</span>' +
               '</div>' +
               '<div style="font-size:10px;color:var(--muted);">' + m.desc + '</div>' +
