@@ -146,6 +146,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sync/blocks", get(get_sync_blocks))
         .route("/api/chain/healer", get(get_healer_status))
         .route("/api/setcert/halt", get(get_setcert_halt))
+        .route("/api/setcert/signers", get(get_setcert_signers))
         .route("/api/setcert/recover", get(get_setcert_recover))
         .route("/api/setcert/unavailable", post(post_setcert_unavailable))
         .route("/api/sync/checkpoint/:epoch/:cursor", get(get_sync_checkpoint))
@@ -2324,6 +2325,31 @@ async fn get_setcert_halt(State(s): State<AppState>) -> Json<serde_json::Value> 
 /// only; recovery itself is approved on the node's machine with `hone-node recover`).
 async fn get_setcert_recover(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(crate::setcert_node::recover_status(&s.chain))
+}
+
+/// GET /api/setcert/signers?from=A&to=B: who signed each final certificate (names only),
+/// newest 64 epochs of the range at most; default the last 20 final epochs. Read-only: never
+/// starts the engine, holds its lock only to copy names out.
+async fn get_setcert_signers(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let num = |k: &str| q.get(k).map(|v| v.parse::<u64>());
+    let (to, from) = match (num("to"), num("from")) {
+        (Some(Err(_)), _) | (_, Some(Err(_))) =>
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "from and to are epoch numbers" }))),
+        (t, f) => (t.map(|x| x.unwrap()), f.map(|x| x.unwrap())),
+    };
+    let Some(eng) = crate::setcert_node::try_engine() else {
+        return (StatusCode::OK, Json(serde_json::json!({ "starting": true })));
+    };
+    let e = eng.lock();
+    let to = to.unwrap_or_else(|| e.last_final().unwrap_or(0));
+    let from = from.unwrap_or_else(|| to.saturating_sub(19));
+    let mut v = e.signers_view(from, to);
+    drop(e);
+    v["applied_upto"] = serde_json::json!(crate::setcert_apply::applied_upto(&s.chain));
+    (StatusCode::OK, Json(v))
 }
 
 /// POST /api/setcert/unavailable {epoch} — localhost only: ask this voter to sign the

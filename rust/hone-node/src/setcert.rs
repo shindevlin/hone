@@ -69,6 +69,8 @@ pub const RECOVERY_MAX_EPOCHS: u64 = 256;
 /// journal's proof below them (an apply halt that long falls back to the floor rule).
 pub const OWN_VOTES_KEEP_MAX: usize = 4_096;
 pub const MAX_SET: usize = 2_000;
+/// Most epochs one GET /api/setcert/signers may name.
+pub const SIGNERS_MAX_RANGE: u64 = 64;
 pub const D_MIN: u64 = 2;
 /// Never above tx::STALE_WINDOW - 1: an entry is certified at its epoch + d and rejected as
 /// stale beyond epoch + STALE_WINDOW (5), so d >= 6 rejects EVERY user entry. It was 10 and
@@ -308,6 +310,34 @@ impl Engine {
     fn is_voter(&self, v: &str) -> bool { self.voters.iter().any(|x| x == v) }
     /// A voter quorum (with the operator spread) among these signers.
     pub fn quorum_signers(&self, signers: &BTreeMap<String, String>) -> bool { self.quorum_ok(signers) }
+    /// Read-only: who signed the final certificate of each epoch in from..=to (at most
+    /// SIGNERS_MAX_RANGE epochs, newest kept). Names only, never signatures or entry hashes.
+    /// `in_cert` is the quorum the cert froze (first to arrive); `voted` adds every vote for the
+    /// same digest this node tallied (recent epochs only; null once pruned), so a slow voter is
+    /// not mistaken for one that stopped. Both are against the CURRENT voter set. Epochs with no
+    /// final cert held here come back with "cert": null. Cost: no hashing except the newest row
+    /// (a cert's digest is the next final's prev).
+    pub fn signers_view(&self, from: u64, to: u64) -> serde_json::Value {
+        let Some(lf) = self.last_final() else {
+            return serde_json::json!({ "last_final": null, "voters": self.voters, "set_size": self.voters.len(),
+                "quorum": self.quorum(), "certs": [] });
+        };
+        let to = to.min(lf);
+        let from = from.max(to.saturating_sub(SIGNERS_MAX_RANGE - 1));
+        let rows: Vec<serde_json::Value> = (from..=to).map(|t| match self.final_.get(&t) {
+            Some(c) => {
+                let d = self.final_.get(&(t + 1)).map(|n| n.prev.clone()).unwrap_or_else(|| c.digest(&self.chain));
+                let in_cert: Vec<&String> = self.voters.iter().filter(|v| c.votes.contains_key(*v)).collect();
+                let voted: Option<Vec<&String>> = self.tallies.get(&d)
+                    .map(|(_, sigs)| self.voters.iter().filter(|v| c.votes.contains_key(*v) || sigs.contains_key(*v)).collect());
+                serde_json::json!({ "height": t, "cert": d, "round": c.round, "entries": c.content.hashes.len(),
+                    "in_cert": in_cert, "voted": voted })
+            }
+            None => serde_json::json!({ "height": t, "cert": null }),
+        }).collect();
+        serde_json::json!({ "last_final": lf, "voters": self.voters, "set_size": self.voters.len(),
+            "quorum": self.quorum(), "from": from, "to": to, "certs": rows })
+    }
     /// The hashes this voter's vote for `epoch` would carry now (PROP union plus other votes,
     /// minus decided): checked for data availability before it votes.
     pub fn vote_hashes(&self, epoch: u64) -> Option<Vec<String>> {
@@ -799,6 +829,49 @@ mod tests {
         }
         let _ = t;
         eng.iter().map(|e| e.final_.iter().map(|(k, c)| (*k, c.digest("hone-test"))).collect()).collect()
+    }
+
+    /// GET /api/setcert/signers: names who is in each final cert, caps the range at the newest
+    /// SIGNERS_MAX_RANGE, returns nothing before any final, and is safe on missing certs.
+    #[test]
+    fn signers_view_names_signers_caps_range_and_tolerates_gaps() {
+        let vs: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| s.to_string()).collect();
+        let mut e = Engine::new("hone-test", 1_000, vs.clone());
+        let empty = e.signers_view(0, u64::MAX);
+        assert_eq!(empty["certs"].as_array().unwrap().len(), 0, "no finals yet: nothing, no panic");
+        assert!(empty["last_final"].is_null());
+        let mut prev = genesis_prev(1_000);
+        for t in 1_000..=1_300u64 {
+            let content = Content { hashes: vec![format!("h{t}")], reports: vec![] };
+            let d = digest("hone-test", t, 0, &content.hash(), &prev);
+            let who: &[&str] = if t >= 1_250 { &["a", "b", "c"] } else { &["a", "b", "c", "d"] };
+            let votes = who.iter().map(|v| (v.to_string(), format!("{v}|{}", sha(d.as_bytes())))).collect();
+            let c = Cert { epoch: t, round: 0, prev: prev.clone(), content, votes };
+            prev = c.digest("hone-test");
+            assert!(e.restore_final(c, &vs, &verify), "restore {t}");
+        }
+        // normal case
+        let v = e.signers_view(1_260, 1_261);
+        let rows = v["certs"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["height"], 1_260);
+        assert_eq!(rows[0]["in_cert"], serde_json::json!(["a", "b", "c"]));
+        assert!(rows[0]["voted"].is_null(), "restored finals have no tally here");
+        assert_eq!((v["set_size"].as_u64(), v["quorum"].as_u64(), v["last_final"].as_u64()), (Some(4), Some(3), Some(1_300)));
+        assert!(rows[0].get("sig").is_none() && !v.to_string().contains("|"), "never signatures");
+        // cap: the newest SIGNERS_MAX_RANGE of a huge range; to clamped to the last final
+        let v = e.signers_view(0, u64::MAX);
+        let rows = v["certs"].as_array().unwrap();
+        assert_eq!(rows.len() as u64, SIGNERS_MAX_RANGE);
+        let c1299 = e.final_cert(1_299).unwrap().digest("hone-test");
+        assert_eq!(rows[rows.len() - 2]["cert"], c1299);
+        assert_eq!(rows.last().unwrap()["height"], 1_300);
+        // empty and inverted ranges
+        assert_eq!(e.signers_view(1_200, 1_100)["certs"].as_array().unwrap().len(), 0);
+        // missing certs (below activation, never final here) come back as null, not an error
+        let v = e.signers_view(995, 1_001);
+        let rows = v["certs"].as_array().unwrap();
+        assert!(rows[0]["cert"].is_null() && rows[5]["cert"].is_string());
     }
 
     /// A node applies far behind its own finality (its final_ window long since moved on):
