@@ -177,7 +177,7 @@ def observe(cfg, get, probe):
     extra["seals"] = {n: h for n, h in pmap(seal, near) if h}
 
     src = sorted(near, key=lambda o: o["head"])[(len(near) - 1) // 2]  # the middle node, never the extreme
-    urls = [f"{src['api']}/api/chain/validators/{common}", f"{src['api']}/api/setcert/signers"] + \
+    urls = [f"{src['api']}/api/chain/validators/{common}"] + \
            [f"{src['api']}/api/epoch/{common - i}" for i in range(cfg["voter_epochs"])]
 
     def fetch(u):
@@ -185,15 +185,30 @@ def observe(cfg, get, probe):
             return get(u)
         except Exception:
             return None
-    v, sg, *eps = pmap(fetch, urls)
-    try:  # finality certificate signers (nodes with /api/setcert/signers; older nodes 404 -> skipped)
-        rows = [x for x in sg["certs"] if isinstance(x, dict) and isinstance(x.get("cert"), str)][-cfg["cert_window"]:]
-        miss = [{clean(m, 80) for m in x["missing"] if isinstance(m, str)} for x in rows]
-        if rows:
-            extra["certs"] = {"last_final": nat(sg["last_final"]), "n": len(rows), "src": src["name"],
-                              "missing": sorted(set.intersection(*miss))[:64]}
-    except Exception:
-        pass
+    v, *eps = pmap(fetch, urls)
+
+    def absent(o):
+        """Finality voters this node saw vote for none of its last cert_window final certs (only rows
+        where it still holds the tally, so a slow voter left out of a frozen cert is not blamed)."""
+        try:
+            sg = get(f"{o['api']}/api/setcert/signers")  # older nodes 404: skipped
+            voters = {clean(x, 80) for x in sg["voters"] if isinstance(x, str)}
+            rows = [x for x in sg["certs"] if isinstance(x, dict) and isinstance(x.get("voted"), list)]
+            rows = rows[-cfg["cert_window"]:]
+            if len(rows) < 3:
+                return None
+            gone = set(voters)
+            for x in rows:
+                gone -= {clean(m, 80) for m in x["voted"] if isinstance(m, str)}
+            return o["name"], nat(sg["last_final"]), gone
+        except Exception:
+            return None
+    seen = [x for x in pmap(absent, near) if x]
+    if seen:
+        # a name counts only if every node that answered agrees (2+ nodes: one liar cannot blame anyone)
+        gone = set.intersection(*(g for _, _, g in seen))
+        extra["certs"] = {"last_final": max(lf for _, lf, _ in seen), "n": cfg["cert_window"],
+                          "src": "+".join(n for n, _, _ in seen), "missing": sorted(gone)[:64]}
     try:
         vals = [clean(x, 80) for x in v["validators"] if isinstance(x, str)][:64]
         sealed = [{clean(x, 80) for x in e["sealed_by"] if isinstance(x, str)} for e in eps]

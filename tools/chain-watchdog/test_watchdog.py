@@ -17,6 +17,7 @@ class Net:
         self.sealed = set(self.validators)
         self.quorum = 3
         self.cert_missing = None  # list -> node has /api/setcert/signers
+        self.cert_missing_by = {}  # per-node override (a liar)
         self.clock = 1000  # what /api/node/info reports: the wall clock, never the chain
 
     def tick(self, epochs=2, settle=True):
@@ -51,9 +52,12 @@ class Net:
         if path == "/api/setcert/signers":
             if self.cert_missing is None:
                 raise OSError("404")  # older node without the endpoint
-            rows = [{"height": v["applied"] - i, "cert": "f" * 64, "signers": [], "missing": self.cert_missing}
+            miss = self.cert_missing_by.get(node, self.cert_missing)
+            voted = [x for x in self.validators if x not in miss]
+            rows = [{"height": v["applied"] - i, "cert": "f" * 64, "in_cert": voted[:3], "voted": voted}
                     for i in range(20, 0, -1)] + [{"height": v["applied"] + 1, "cert": None}]
-            return {"last_final": v["applied"], "certs": rows}
+            return {"last_final": v["applied"], "voters": self.validators + [m for m in miss if m not in self.validators],
+                    "certs": rows}
         if path.startswith("/api/epoch/"):
             return {"sealed_by": sorted(self.sealed)}
         raise AssertionError(path)
@@ -296,6 +300,18 @@ class CertSigners(Base):
         self.polls(4)
         self.assertIn("certvoters", self.state["keys"])
         self.assertIn("evil-x-y-z", self.state["keys"]["certvoters"]["text"])
+
+
+class CertSignersLiar(Base):
+    def test_one_lying_node_cannot_blame_a_voter(self):
+        self.net.cert_missing = []
+        self.net.cert_missing_by = {"c": ["josh"]}
+        self.polls(6)
+        self.assertNotIn("certvoters", self.state["keys"])
+
+    def test_slow_voter_left_out_of_cert_not_blamed(self):
+        self.net.cert_missing = []  # in_cert holds only 3 of 4, but all voted
+        self.assertEqual(self.polls(6), [])
 
 
 class Watcher(Base):

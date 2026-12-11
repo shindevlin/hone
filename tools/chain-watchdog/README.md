@@ -17,7 +17,7 @@ What it watches, per poll, over every node in the config:
 | fork | nodes report different `seal_hash` for a block 3 under the middle node's newest | urgent |
 | quorum | fewer seal signers than the validator quorum in all of the last 3 blocks | urgent |
 | voters | core validators that sealed none of the last 3 blocks (one message for all) | act |
-| certvoters | a finality voter missing from all of the last 10 final certificates (`/api/setcert/signers`; skipped on nodes without it) | act |
+| certvoters | a finality voter whose vote no node tallied for any of the last 10 final certificates, agreed by every node that answers (`/api/setcert/signers`; skipped on nodes without it) | act |
 | witnesses | phone witness keys (`name@...`) offline | info |
 | node:X | RPC down, garbage, healer down, or newest/settled height far from the others | act |
 | watcher | sees no node (act) or only its own (urgent); cannot save its state (urgent) | act/urgent |
