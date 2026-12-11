@@ -1,0 +1,26 @@
+[package]
+name = "hone-zk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Zero-knowledge proofs for HONE: sensor area proofs (a reading was taken inside a map cell, exact spot hidden)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "hone-zk"
+path = "src/bin/hone-zk.rs"
+
+[dependencies]
+# Bulletproofs over Ristretto (dalek/zkcrypto): no trusted setup, audited
+# (Quarkslab 2018), used in production by Monero-style confidential tx and Tari.
+bulletproofs = "5.0.0"
+curve25519-dalek = "4"
+merlin = "3"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
