@@ -174,11 +174,16 @@ pub enum LedgerEntry {
     },
     /// Change the set-certificate voters from `from_epoch` on (VOTER_SET_EPOCH gate). Valid
     /// only when `sigs` hold a quorum of the voters in force where it applies plus every voter
-    /// it adds, over setcert::voterset_message(chain, nonce, from_epoch, voters); `nonce` is
-    /// the previous change's + 1. `from_epoch` lies VOTER_SET_DELAY..=VOTER_SET_MAX_AHEAD
-    /// epochs ahead, one change pending at a time. No genesis reset, no restart.
+    /// it adds, over setcert::voterset_message(chain, nonce, from_epoch, voters, node_keys,
+    /// current); `nonce` is the previous change's + 1. `from_epoch` lies
+    /// VOTER_SET_DELAY..=VOTER_SET_MAX_AHEAD epochs ahead, one change pending at a time.
+    /// `node_keys` names each listed voter's machine key (ed25519 hex): the key its set-cert
+    /// votes are signed with while this set governs. It travels inside the quorum-signed change,
+    /// so a listed voter needs no clock registration and no stake. No genesis reset, no restart.
     VoterSetChange {
         voters: Vec<AccountId>,
+        #[serde(default)]
+        node_keys: std::collections::BTreeMap<AccountId, String>,
         from_epoch: Epoch,
         nonce: u64,
         sigs: std::collections::BTreeMap<AccountId, String>,

@@ -304,6 +304,21 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         signing_key.as_ref().as_ref().map(|sk| hex::encode(sk.verifying_key().to_bytes()))
     );
 
+    // Set-cert voter identity (voters-1211). With HONE_VOTER_ID the node votes in set
+    // certificates under that (meaningless) account, for epochs whose scheduled set lists it,
+    // signed by a key this machine made and keeps in <data_dir>/voter.key (named in the
+    // quorum-signed VoterSetChange: no clock registration, no stake). Every other epoch, and
+    // seals, rewards, storage and the wallet, stay with the node id and its seal key.
+    if let Some(id) = std::env::var("HONE_VOTER_ID").ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        match setcert_node::load_or_make_voter_key(&cfg.data_dir.join("voter.key")) {
+            Ok(k) => {
+                info!("[setcert] voter '{}' machine key {}", id, hex::encode(k.verifying_key().to_bytes()));
+                setcert_node::set_voter(id, k);
+            }
+            Err(e) => { error!("[setcert] HONE_VOTER_ID set but voter.key unusable: {e}"); std::process::exit(1); }
+        }
+    }
+
     // A clock with no usable signing key can seal in-memory but can never
     // self-register or produce verifiable seals matching its genesis identity.
     // Fail loud instead of silently booting a useless clock (BUG 1).

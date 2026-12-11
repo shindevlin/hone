@@ -1391,8 +1391,8 @@ impl Chain {
             }
 
             // Set-certificate voters from `from_epoch` on (checked in tx::validate_and_apply).
-            LedgerEntry::VoterSetChange { voters, from_epoch, nonce, .. } => {
-                crate::setcert_apply::store_voter_set(self, voters, *from_epoch, *nonce)?;
+            LedgerEntry::VoterSetChange { voters, node_keys, from_epoch, nonce, .. } => {
+                crate::setcert_apply::store_voter_set(self, voters, node_keys, *from_epoch, *nonce)?;
             }
 
             // Governance: set a chain-wide parameter.

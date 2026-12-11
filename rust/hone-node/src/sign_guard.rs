@@ -262,14 +262,19 @@ pub fn tick(chain: &Chain, me: &str, caller_epoch: u64) {
 /// Per kind, the highest epoch the chain shows signed by `me` (within CHAIN_SCAN_EPOCHS):
 /// setcert votes and PROPs from stored certificates (where kept) and the engine's final
 /// certs, decide commits from state.
-pub fn chain_floors(chain: &Chain, me: &str, tip: u64) -> BTreeMap<String, u64> {
+pub fn chain_floors(chain: &Chain, me_arg: &str, tip: u64) -> BTreeMap<String, u64> {
     let mut out = BTreeMap::new();
     let from = tip.saturating_sub(CHAIN_SCAN_EPOCHS);
+    // Set-cert votes and PROPs are signed under the node id or, where a scheduled set lists
+    // it, the voter id (HONE_VOTER_ID); decide commits always under the node id. Floors count
+    // both names; the node id comes from the guard, whatever name the caller passed.
+    let node_me = me().unwrap_or(me_arg);
+    let names = [node_me, crate::setcert_node::voter_id().unwrap_or(node_me)];
     for (_, v) in chain.store.state_scan_prefix("setcert_cert:") {
         let Ok(c) = serde_json::from_slice::<crate::setcert::Cert>(&v) else { continue };
         if c.epoch < from { continue; }
-        if c.votes.contains_key(me) { let f = out.entry(SET_VOTE.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
-        if c.content.reports.iter().any(|(v, _)| v == me) { let f = out.entry(SET_PROP.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
+        if names.iter().any(|n| c.votes.contains_key(*n)) { let f = out.entry(SET_VOTE.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
+        if c.content.reports.iter().any(|(v, _)| names.contains(&v.as_str())) { let f = out.entry(SET_PROP.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
     }
     // Final certs the setcert engine holds (fetched from peers while catching up): a state
     // swap from another node never carries this node's local vote record, but its votes and
@@ -279,12 +284,12 @@ pub fn chain_floors(chain: &Chain, me: &str, tip: u64) -> BTreeMap<String, u64> 
         if let Some((e, lf)) = eg.as_ref().and_then(|e| e.last_final().map(|lf| (e, lf))) {
             for t in lf.saturating_sub(CHAIN_SCAN_EPOCHS)..=lf {
                 let Some(c) = e.final_cert(t) else { continue };
-                if c.votes.contains_key(me) { let f = out.entry(SET_VOTE.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
-                if c.content.reports.iter().any(|(v, _)| v == me) { let f = out.entry(SET_PROP.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
+                if names.iter().any(|n| c.votes.contains_key(*n)) { let f = out.entry(SET_VOTE.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
+                if c.content.reports.iter().any(|(v, _)| names.contains(&v.as_str())) { let f = out.entry(SET_PROP.to_owned()).or_insert(0); *f = (*f).max(c.epoch); }
             }
         }
     }
-    let suffix = format!(":{me}");
+    let suffix = format!(":{node_me}");
     for (k, _) in chain.store.state_scan_prefix("decide_commit:") {
         let Some(rest) = k.strip_prefix("decide_commit:") else { continue };
         if !rest.ends_with(&suffix) || rest.len() != 16 + suffix.len() { continue; }

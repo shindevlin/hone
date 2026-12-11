@@ -460,11 +460,11 @@ pub fn validate_and_apply(
         }
 
         // ── VoterSetChange (voters-1211) ─────────────────────────────────────
-        LedgerEntry::VoterSetChange { voters, from_epoch, nonce, sigs, signed_by, .. } => {
+        LedgerEntry::VoterSetChange { voters, node_keys, from_epoch, nonce, sigs, signed_by, .. } => {
             let _guard = chain.write_lock.lock();
             check_not_empty(signed_by, "signed_by")?;
             let at = AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
-            let good = crate::setcert_apply::check_voter_set_change(chain, voters, *from_epoch, *nonce, sigs, at)?;
+            let good = crate::setcert_apply::check_voter_set_change(chain, voters, node_keys, *from_epoch, *nonce, sigs, at)?;
             // The submitter is one of the signers and pays the fee: it must sign the entry with
             // its ACTIVE key (no one can bill another account by re-wrapping a gossiped change).
             if !good.contains(signed_by) { bail!("'{}' must be one of the change's signers", signed_by); }
@@ -3596,11 +3596,12 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "account": account,
                 "primary": primary,
             }),
-        LedgerEntry::VoterSetChange { voters, from_epoch, nonce, .. } =>
+        LedgerEntry::VoterSetChange { voters, node_keys, from_epoch, nonce, .. } =>
             serde_json::json!({
                 "chain_id": chain_id,
                 "type": "VOTER_SET_CHANGE",
                 "voters": voters,
+                "node_keys": node_keys,
                 "from_epoch": from_epoch,
                 "nonce": nonce,
             }),

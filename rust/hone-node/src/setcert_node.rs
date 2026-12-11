@@ -230,12 +230,58 @@ fn record_voted(epoch: u64) {
     }
 }
 
-fn verifier(chain: &Chain) -> impl Fn(&str, &str, &str) -> bool + '_ {
-    // Once scheduled sets are on, consensus messages verify only under the voter's node key
-    // or its account ACTIVE key, never the posting key (it sits on phones; adversary 1211).
+fn verifier(chain: &Chain) -> impl Fn(&str, u64, &str, &str) -> bool + '_ {
+    // Once scheduled sets are on, consensus messages verify only under the voter's machine key
+    // for that epoch or its account ACTIVE key, never the posting key (it sits on phones;
+    // adversary 1211).
     let strict = chain.current_epoch() >= sa::voter_set_epoch();
-    move |voter: &str, msg: &str, sig: &str| if strict { sa::keys_signed(chain, voter, msg, sig, true) }
+    move |voter: &str, epoch: u64, msg: &str, sig: &str| if strict { sa::keys_signed(chain, voter, epoch, msg, sig, true) }
         else { crate::verify_clock_signature(chain, voter, msg.as_bytes(), sig).is_ok() }
+}
+
+/// HONE_VOTER_ID and this machine's voter key, if configured.
+static VOTER: std::sync::OnceLock<(String, ed25519_dalek::SigningKey)> = std::sync::OnceLock::new();
+pub fn set_voter(id: String, k: ed25519_dalek::SigningKey) { let _ = VOTER.set((id, k)); }
+pub fn voter_id() -> Option<&'static str> { VOTER.get().map(|(i, _)| i.as_str()) }
+/// Who signs set-cert messages for `epoch`: the configured voter (and its machine key) when
+/// the scheduled set governing `epoch` lists it, else the node id and seal key. A non-clock
+/// (no seal key) never signs. Near a set's first epoch the driver signs for nearby epochs
+/// under the identity of `cur`; a vote under the wrong name is simply not counted.
+fn who<'a>(chain: &Chain, epoch: u64, me: &'a str, sk: Option<&'a ed25519_dalek::SigningKey>) -> (&'a str, Option<&'a ed25519_dalek::SigningKey>) {
+    match (sk, VOTER.get()) {
+        (Some(_), Some((id, k))) if sa::listed_at(chain, epoch, id) => (id.as_str(), Some(k)),
+        _ => (me, sk),
+    }
+}
+
+/// This machine's set-cert voter key: read from `path` (64 hex = the 32-byte seed), or made
+/// here from the OS RNG and written owner-only. It never leaves the machine.
+pub fn load_or_make_voter_key(path: &std::path::Path) -> anyhow::Result<ed25519_dalek::SigningKey> {
+    match std::fs::read_to_string(path) {
+        Ok(s) => {
+            let b: [u8; 32] = hex::decode(s.trim())?.try_into().map_err(|_| anyhow::anyhow!("voter.key must hold 32 bytes hex"))?;
+            return Ok(ed25519_dalek::SigningKey::from_bytes(&b));
+        }
+        // Only a missing file makes a new key: any other error must never replace the key a
+        // voter change names (it would take a new quorum change to recover).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => anyhow::bail!("cannot read {}: {e}", path.display()),
+    }
+    let k = ed25519_dalek::SigningKey::generate(&mut rand::rngs::OsRng);
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp); // left by a crash before the rename
+    {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+        let mut f = o.open(&tmp)?;
+        f.write_all(hex::encode(k.to_bytes()).as_bytes())?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    if let Some(d) = path.parent() { if let Ok(d) = std::fs::File::open(d) { let _ = d.sync_all(); } }
+    Ok(k)
 }
 
 fn sign_with(sk: &ed25519_dalek::SigningKey) -> impl Fn(&str) -> String + '_ {
@@ -254,6 +300,7 @@ pub async fn on_seal(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetC
     sk: Option<&ed25519_dalek::SigningKey>, t: u64)
 {
     if !sa::active(t) || ENGINE.get().is_none() { return; }
+    let (me, sk) = who(chain, t, me, sk);
     let Some(sk) = sk else { return };
     if !crate::sign_guard::ready() { return; }
     let hashes = sa::due_hashes(chain, t);
@@ -289,12 +336,12 @@ pub async fn on_msg(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetCm
     if let Some(me) = crate::sign_guard::me() {
         match ty {
             "set_prop" => if let Ok(p) = serde_json::from_value::<Prop>(msg["prop"].clone()) {
-                if p.voter == me && v(&p.voter, &crate::setcert::prop_message(&chain.chain_id, &p), &p.sig) {
+                if (p.voter == me || Some(p.voter.as_str()) == voter_id()) && v(&p.voter, p.epoch, &crate::setcert::prop_message(&chain.chain_id, &p), &p.sig) {
                     crate::sign_guard::observe_own(crate::sign_guard::SET_PROP, p.epoch, &p.sig);
                 }
             },
             "set_vote" => if let Ok(x) = serde_json::from_value::<Vote>(msg["vote"].clone()) {
-                if x.voter == me && v(&x.voter, &x.digest(&chain.chain_id), &x.sig) {
+                if (x.voter == me || Some(x.voter.as_str()) == voter_id()) && v(&x.voter, x.epoch, &x.digest(&chain.chain_id), &x.sig) {
                     crate::sign_guard::observe_own(crate::sign_guard::SET_VOTE, x.epoch, &x.sig);
                 }
             },
@@ -367,13 +414,14 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             let mut e = engine(&chain).lock();
             refresh_sets(&mut e, &chain);
             let (mut new, mut rb) = (Vec::new(), Vec::new());
-            if let (true, true, Some(k)) = (is_clock, guard_ready, sk.as_ref().as_ref()) {
+            let (vme, vsk) = who(&chain, cur, &me, sk.as_ref().as_ref());
+            if let (true, true, Some(k)) = (is_clock, guard_ready, vsk) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
                 e.set_recovery(std::env::var("HONE_SETCERT_RECOVERY").ok().and_then(|v| { let (a, b) = v.split_once('-')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }));
                 e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
-                (new, rb) = sa::voter_step(&mut e, &chain, &me, cur, now_ms(), sa::d_report(), rebroadcast, &sign_with(k));
+                (new, rb) = sa::voter_step(&mut e, &chain, vme, cur, now_ms(), sa::d_report(), rebroadcast, &sign_with(k));
                 // Persist before sending: a restart re-sends these, never different ones.
-                if !new.is_empty() { persist_own(&e, &me); }
+                if !new.is_empty() { persist_own(&e, vme); }
             }
             (new, rb, e.finalize())
         };
@@ -434,7 +482,8 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 crate::epoch_sync::request_hashes(&cmd_tx, &me, cur, &want);
             }
         }
-        if let Some(u) = unavail_step(&chain, &me, sk.as_ref().as_ref(), is_clock, cur, rebroadcast) {
+        let (ume, usk) = who(&chain, cur, &me, sk.as_ref().as_ref());
+        if let Some(u) = unavail_step(&chain, ume, usk, is_clock, cur, rebroadcast) {
             send(&cmd_tx, serde_json::json!({ "type": "set_unavail", "unavail": u, "nonce": now_ms() })).await;
         }
         // Apply final certs strictly in order.

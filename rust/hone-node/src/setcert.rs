@@ -86,10 +86,14 @@ pub const MIN_SCHEDULED_VOTERS: usize = 4;
 pub fn bft_quorum(n: usize) -> usize { let f = n.saturating_sub(1) / 3; ((n + f) / 2 + 1).min(n.max(1)) }
 /// What every voter-set change is signed over (sets sorted). `nonce` is the change's number
 /// (1, 2, ...) and `current` the set it replaces, so a signature can never be replayed for
-/// another change or carried over to a different history.
-pub fn voterset_message(chain: &str, nonce: u64, from_epoch: u64, voters: &[String], current: &[String]) -> String {
+/// another change or carried over to a different history. `node_keys` (voter -> machine key)
+/// is signed too: a quorum vouches for each listed voter's key, not just its name.
+pub fn voterset_message(chain: &str, nonce: u64, from_epoch: u64, voters: &[String],
+    node_keys: &std::collections::BTreeMap<String, String>, current: &[String]) -> String
+{
     let h = |x: &[String]| { let mut v = x.to_vec(); v.sort(); v.dedup(); sha(v.join(",").as_bytes()) };
-    format!("hone-voterset:{chain}:{nonce}:{from_epoch}:{}:{}", h(voters), h(current))
+    let k: Vec<String> = node_keys.iter().map(|(v, k)| format!("{v}:{k}")).collect(); // BTreeMap: sorted
+    format!("hone-voterset:{chain}:{nonce}:{from_epoch}:{}:{}:{}", h(voters), sha(k.join(",").as_bytes()), h(current))
 }
 
 /// The voters of an epoch. `bft` = a scheduled set (voters-1211): Byzantine quorum and a fixed
@@ -161,10 +165,10 @@ pub fn next_d(cur: u64, reports: &[u64]) -> u64 {
     if med > cur { cur + 1 } else if med < cur { cur - 1 } else { cur }
 }
 
-pub type Verify<'a> = &'a dyn Fn(&str, &str, &str) -> bool; // (voter, message, sig)
+pub type Verify<'a> = &'a dyn Fn(&str, u64, &str, &str) -> bool; // (voter, epoch, message, sig)
 pub type Sign<'a> = &'a dyn Fn(&str) -> String;
 /// Own votes are signed locally; no need to re-verify them.
-fn accept_own(_: &str, _: &str, _: &str) -> bool { true }
+fn accept_own(_: &str, _: u64, _: &str, _: &str) -> bool { true }
 
 #[derive(Default)]
 struct VoteState { round: u32, prev: String, content: Content, at_ms: u64, prev_locked_at: u64 }
@@ -466,7 +470,7 @@ impl Engine {
 
     pub fn on_prop(&mut self, p: Prop, now_ms: u64, verify: Verify) -> bool {
         if p.epoch < self.activation || !self.is_voter(&p.voter, p.epoch) || p.hashes.len() > MAX_SET { return false; }
-        if !verify(&p.voter, &prop_message(&self.chain, &p), &p.sig) { return false; }
+        if !verify(&p.voter, p.epoch, &prop_message(&self.chain, &p), &p.sig) { return false; }
         let m = self.props.entry(p.epoch).or_default();
         if m.contains_key(&p.voter) { return false; }
         self.prop_first_ms.entry(p.epoch).or_insert(now_ms);
@@ -525,7 +529,7 @@ impl Engine {
     pub fn on_vote(&mut self, v: Vote, verify: Verify) -> Option<Cert> {
         if v.epoch < self.activation || !self.is_voter(&v.voter, v.epoch) || v.content.hashes.len() > MAX_SET { return None; }
         let d = v.digest(&self.chain);
-        if !verify(&v.voter, &d, &v.sig) { return None; }
+        if !verify(&v.voter, v.epoch, &d, &v.sig) { return None; }
         let entry = self.tallies.entry(d.clone()).or_insert_with(|| (v.clone(), BTreeMap::new()));
         entry.1.insert(v.voter.clone(), v.sig.clone());
         let (vote, sigs) = (entry.0.clone(), entry.1.clone());
@@ -539,7 +543,7 @@ impl Engine {
         if c.epoch < self.activation || c.content.hashes.len() > MAX_SET { return false; }
         let d = c.digest(&self.chain);
         let good: BTreeMap<String, String> = c.votes.iter()
-            .filter(|(v, s)| self.is_voter(v, c.epoch) && verify(v, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
+            .filter(|(v, s)| self.is_voter(v, c.epoch) && verify(v, c.epoch, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
         if !self.quorum_ok(c.epoch, &good) { return false; }
         let c = Cert { votes: good, ..c };
         // Behind our own finality and not held as final: keep it for a lagging applier.
@@ -605,7 +609,7 @@ mod tests {
     impl Rng { fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 } }
 
     fn signer(me: &str) -> impl Fn(&str) -> String + '_ { move |m: &str| format!("{me}|{}", sha(m.as_bytes())) }
-    fn verify(v: &str, m: &str, s: &str) -> bool { s == format!("{v}|{}", sha(m.as_bytes())) }
+    fn verify(v: &str, _e: u64, m: &str, s: &str) -> bool { s == format!("{v}|{}", sha(m.as_bytes())) }
 
     #[derive(Clone)]
     enum Msg { P(Prop), V(Vote), C(Cert) }
