@@ -284,6 +284,19 @@ impl Store {
         Ok(())
     }
 
+    /// Puts and deletes in CF_META as one atomic batch, synced to disk (WAL fsync) before it
+    /// returns: all of it survives a power cut or none of it does.
+    pub fn state_write_sync(&self, puts: &[(String, Vec<u8>)], deletes: &[String]) -> Result<()> {
+        let cf = self.db.cf_handle(CF_META).context("meta CF")?;
+        let mut batch = WriteBatch::default();
+        for (k, v) in puts { batch.put_cf(&cf, k.as_bytes(), v); }
+        for k in deletes { batch.delete_cf(&cf, k.as_bytes()); }
+        let mut wo = rocksdb::WriteOptions::default();
+        wo.set_sync(true);
+        self.db.write_opt(batch, &wo)?;
+        Ok(())
+    }
+
     pub fn state_get(&self, key: &str) -> Option<Vec<u8>> {
         let cf = self.db.cf_handle(CF_META)?;
         self.db.get_cf(&cf, key.as_bytes()).ok().flatten()

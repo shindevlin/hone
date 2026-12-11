@@ -70,8 +70,17 @@ pub struct Guard {
 
 impl Guard {
     pub fn new(path: Option<PathBuf>) -> Self {
-        let floors = path.as_ref().and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice::<BTreeMap<String, u64>>(&b).ok()).unwrap_or_default();
+        // Present but unreadable floors are never read as "no floors": sign nothing this run.
+        let read = path.as_ref().and_then(|p| std::fs::read(p).ok());
+        let parsed = read.as_ref().map(|b| serde_json::from_slice::<BTreeMap<String, u64>>(b));
+        // Unreadable floors (torn by a power cut: this file is not fsynced) are not trusted
+        // alone: the observe phase, setcert_voted and the fsynced vote journal still hold.
+        // Said loudly, so an operator looks.
+        if matches!(parsed, Some(Err(_))) {
+            error!("[sign-guard] HEALER ALERT: {:?} is unreadable: floors start from the chain and the vote journal", path);
+            crate::state_healer::raise_alert(0, format!("sign-guard: floors file unreadable ({:?})", path));
+        }
+        let floors = parsed.and_then(|r| r.ok()).unwrap_or_default();
         Guard { phase: Phase::Observe, floors, ready_floors: BTreeMap::new(), mine: HashMap::new(), start: None, last_tick: None, path }
     }
 

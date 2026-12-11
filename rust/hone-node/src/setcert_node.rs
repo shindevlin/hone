@@ -11,6 +11,7 @@ use crate::chain::Chain;
 use crate::net::NetCmd;
 use crate::setcert::{Cert, Engine, Prop, Vote};
 use crate::setcert_apply as sa;
+use crate::setcert_durable as durable;
 
 static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
 
@@ -55,7 +56,7 @@ pub fn request_unavail(chain: &Chain, epoch: u64) -> Result<serde_json::Value, S
 fn unavail_step(chain: &Chain, me: &str, sk: Option<&ed25519_dalek::SigningKey>, is_clock: bool, cur: u64,
                 rebroadcast: bool) -> Option<crate::setcert::Unavail> {
     let next = sa::applied_upto(chain) + 1;
-    if *UNAVAIL_REQ.lock() == Some(next) && is_clock && crate::sign_guard::ready() {
+    if *UNAVAIL_REQ.lock() == Some(next) && is_clock && crate::sign_guard::ready() && !durable::held() {
         if let Some(sk) = sk {
             let cert = engine(chain).lock().final_cert(next).cloned()?;
             let (se, since) = *STALL.lock();
@@ -149,45 +150,14 @@ pub fn try_engine() -> Option<&'static Mutex<Engine>> { ENGINE.get() }
 
 pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
     ENGINE.get_or_init(|| {
-        let mut e = Engine::new(&chain.chain_id, sa::activation(), voters_now(chain));
-        // After a restart, continue from the last applied epoch (its final cert is in state).
-        let up = sa::applied_upto(chain);
-        if up >= sa::activation() {
-            if let Some(f) = chain.store.state_get(&format!("setcert_final:{up}"))
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-                let d = crate::setcert::digest(&chain.chain_id, up, f["round"].as_u64().unwrap_or(0) as u32,
-                    f["content_hash"].as_str().unwrap_or_default(), f["prev"].as_str().unwrap_or_default());
-                e.resume(up, d);
-            }
-        }
-        // Own PROPs and votes sent before a restart: re-send exactly those.
-        if let Some(j) = std::fs::read(own_path()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-            let props: Vec<Prop> = serde_json::from_value(j["props"].clone()).unwrap_or_default();
-            let votes: Vec<Vote> = serde_json::from_value(j["votes"].clone()).unwrap_or_default();
-            // The journal's proof of absence (stall recovery rule 3) only from an intact v2
-            // journal whose every vote is this node's own and verifies; anything else: none.
-            let v = verifier(chain);
-            let mine = |id: &str| crate::sign_guard::me() == Some(id);
-            let intact = j["v"].as_u64() == Some(2)
-                && votes.iter().all(|x| mine(&x.voter) && v(&x.voter, &x.digest(&chain.chain_id), &x.sig))
-                && props.iter().all(|p| mine(&p.voter) && v(&p.voter, &crate::setcert::prop_message(&chain.chain_id, p), &p.sig));
-            let from = j["covered_from"].as_u64().filter(|_| intact);
-            if from.is_none() { warn!("[setcert] vote journal gives no proof of absence (old format, foreign or bad signatures): the floor rule holds"); }
-            e.set_journal_from(from);
-            let adopted: Vec<u64> = serde_json::from_value(j["adopted"].clone()).unwrap_or_default();
-            if !props.is_empty() || !votes.is_empty() {
-                info!("[setcert] restored {} own prop(s) and {} vote(s) from before the restart", props.len(), votes.len());
-            }
-            {
-                let mut g = crate::sign_guard::guard().lock();
-                for p in &props { g.signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig); }
-                for v in &votes { g.signed(crate::sign_guard::SET_VOTE, v.epoch, &v.sig); }
-            }
-            // Re-send only what this node can still back with bodies (state swap 2026-11-15).
-            let held_back = sa::restore_into(&mut e, chain, props, votes);
-            e.set_adopted(adopted);
-            if held_back > 0 { warn!("[setcert] {held_back} own prop(s)/vote(s) from before the restart name bodies no longer held: kept as state, not re-sent"); }
-            e.stamp_restored(now_ms());
+        // After a restart: resume from the last applied epoch, restore the vote journal, then
+        // reload the finals persisted above the applied epoch (setcert_durable::rebuild).
+        let j = std::fs::read(own_path()).ok();
+        let (mut e, props, votes) = durable::rebuild(chain, sa::activation(), voters_now(chain), j.as_deref(), crate::sign_guard::me(), &verifier(chain));
+        {
+            let mut g = crate::sign_guard::guard().lock();
+            for p in &props { g.signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig); }
+            for v in &votes { g.signed(crate::sign_guard::SET_VOTE, v.epoch, &v.sig); }
         }
         // After the journal: a recorded floor above every journaled vote voids its proof there.
         if let Some(v) = std::fs::read_to_string(voted_path()).ok().and_then(|s| s.trim().parse::<u64>().ok()) { e.set_vote_floor(v); }
@@ -212,16 +182,47 @@ fn voted_path() -> std::path::PathBuf {
 fn own_path() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var("HONE_DATA_DIR").unwrap_or_else(|_| ".".into())).join("setcert_own.json")
 }
+/// Restore the vote journal `bytes` into `e` (after resume, before finals and floors): own
+/// PROPs and votes to re-send, and the proof of absence (rule 3) only from an intact v2
+/// journal whose every entry is `me`'s own and verifies. Returns them for the sign guard.
+pub(crate) fn restore_journal(e: &mut Engine, chain: &Chain, bytes: &[u8], me: Option<&str>, v: crate::setcert::Verify) -> (Vec<Prop>, Vec<Vote>) {
+    let Ok(j) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        warn!("[setcert] vote journal unreadable: no own votes restored, no proof of absence (the floor rule holds)");
+        return (Vec::new(), Vec::new());
+    };
+    let props: Vec<Prop> = serde_json::from_value(j["props"].clone()).unwrap_or_default();
+    let votes: Vec<Vote> = serde_json::from_value(j["votes"].clone()).unwrap_or_default();
+    let mine = |id: &str| me == Some(id);
+    let intact = j["v"].as_u64() == Some(2)
+        && votes.iter().all(|x| mine(&x.voter) && v(&x.voter, &x.digest(&chain.chain_id), &x.sig))
+        && props.iter().all(|p| mine(&p.voter) && v(&p.voter, &crate::setcert::prop_message(&chain.chain_id, p), &p.sig));
+    let from = j["covered_from"].as_u64().filter(|_| intact);
+    if from.is_none() { warn!("[setcert] vote journal gives no proof of absence (old format, foreign or bad signatures): the floor rule holds"); }
+    e.set_journal_from(from);
+    let adopted: Vec<u64> = serde_json::from_value(j["adopted"].clone()).unwrap_or_default();
+    if !props.is_empty() || !votes.is_empty() {
+        info!("[setcert] restored {} own prop(s) and {} vote(s) from before the restart", props.len(), votes.len());
+    }
+    // Re-send only what this node can still back with bodies (state swap 2026-11-15).
+    let held_back = sa::restore_into(e, chain, props.clone(), votes.clone());
+    e.set_adopted(adopted);
+    if held_back > 0 { warn!("[setcert] {held_back} own prop(s)/vote(s) from before the restart name bodies no longer held: kept as state, not re-sent"); }
+    e.stamp_restored(now_ms());
+    (props, votes)
+}
+/// The vote journal's bytes (see persist_own).
+pub(crate) fn journal_body(e: &Engine, me: &str, applied: u64) -> Vec<u8> {
+    let from = e.last_final().map(|x| x + 1).unwrap_or(e.activation).min(applied + 1).max(e.activation);
+    let (props, votes) = e.own_since(me, from);
+    let covered = e.journal_from().map(|j| j.max(from));
+    serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes })).unwrap_or_default()
+}
 /// The vote journal: own PROPs and votes from the first UNAPPLIED epoch on (a final epoch
 /// not yet applied is lost on restart otherwise, 2026-12-10), plus `covered_from`: every own
 /// vote at or above it is in this file. Written and fsynced (file, then folder) before
 /// anything is sent; false if that failed, and then nothing may be sent.
 fn persist_own(e: &Engine, me: &str, applied: u64) -> bool {
-    let from = e.last_final().map(|x| x + 1).unwrap_or(e.activation).min(applied + 1).max(e.activation);
-    let (props, votes) = e.own_since(me, from);
-    let covered = e.journal_from().map(|j| j.max(from));
-    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes })).unwrap_or_default();
-    match write_durable(&own_path(), &body) {
+    match write_durable(&own_path(), &journal_body(e, me, applied)) {
         Ok(()) => true,
         Err(err) => { tracing::error!("[setcert] vote journal write failed ({err}): sending nothing until it works"); false }
     }
@@ -241,6 +242,7 @@ fn write_file(p: &std::path::Path, body: &[u8], sync: bool) -> std::io::Result<(
     let name = format!(".{}.{}.{}.{n}.tmp", p.file_name().and_then(|x| x.to_str()).unwrap_or("f"), std::process::id(), crate::utils::now_ms());
     let tmp = p.with_file_name(name);
     let res = (|| {
+        if sync { durable::injected_failure(1)?; }
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         f.write_all(body)?;
         if sync { f.sync_all()?; }
@@ -521,12 +523,13 @@ pub async fn on_seal(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetC
 {
     if !sa::active(t) || ENGINE.get().is_none() { return; }
     let Some(sk) = sk else { return };
-    if !crate::sign_guard::ready() { return; }
+    if !crate::sign_guard::ready() || durable::held() { return; }
     let hashes = sa::due_hashes(chain, t);
     let p = {
         let mut e = engine(chain).lock();
         e.set_voters(voters_now(chain));
         e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
+        if durable::held() { return; } // re-checked under the lock: the driver may have set it
         let p = e.propose(me, t, hashes, sa::d_report(), now_ms(), &sign_with(sk));
         // Not journaled: not sent (the driver's re-broadcast sends it once a write works).
         if p.is_some() && !persist_own(&e, me, sa::applied_upto(chain)) { return; }
@@ -586,7 +589,9 @@ pub async fn on_msg(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetCm
         }
         if n > 0 { info!("[setcert] {} missing bodies received over gossip", n); }
     }
-    if let Some(c) = formed {
+    // A cert this vote completed carries our own vote from the tally: never while a vote of
+    // ours is unjournaled (OUTBOX) or finals are not on disk (HOLD). Peers form it themselves.
+    if let Some(c) = formed.filter(|_| !durable::held() && OUTBOX.lock().is_empty()) {
         send(cmd_tx, serde_json::json!({ "type": "set_cert", "cert": c, "nonce": now_ms() })).await;
     }
 }
@@ -616,10 +621,13 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
     let mut last_da = 0u64;
     let mut last_prune = 0u64;
     crate::sign_guard::set_me(&me);
+    // Newest final cert already on disk (setcert_durable::save_finals; restored ones are).
+    let mut fin_saved: u64;
     // Build the engine (resume, restore own PROPs/votes, check their bodies) on a blocking
     // thread: on beastly 2026-11-15 this held a tokio worker for minutes and the API died.
     { let c = chain.clone(); let t0 = now_ms();
       let _ = tokio::task::spawn_blocking(move || { let _ = engine(&c); }).await;
+      fin_saved = engine(&chain).lock().last_final().unwrap_or(0);
       info!("[setcert] engine ready in {} ms", now_ms().saturating_sub(t0)); }
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -636,8 +644,13 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             let mut e = engine(&chain).lock();
             e.set_voters(voters_now(&chain));
             e.set_applied(applied);
+            // Finals not yet on disk (a failed write): retry; nothing is signed until they are.
+            if durable::held() && durable::save_finals(&chain, &e, &mut fin_saved).is_ok() {
+                durable::set_hold(false);
+                info!("[setcert] final certs written again: signing resumes");
+            }
             let (mut new, mut rb) = (Vec::new(), Vec::new());
-            if let (true, true, Some(k)) = (is_clock, guard_ready, sk.as_ref().as_ref()) {
+            if let (true, true, false, Some(k)) = (is_clock, guard_ready, durable::held(), sk.as_ref().as_ref()) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
                 e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
                 // No journal proof yet (first run, or the journal was lost or void): it starts
@@ -661,7 +674,15 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             } else if rebroadcast {
                 recovery_step(&mut e, &me, applied, cur, true);
             }
-            (new, rb, e.finalize())
+            let finals = e.finalize();
+            // Every final on disk in this tick, before anything later leaves (incident 457137).
+            if let Err(x) = durable::save_finals(&chain, &e, &mut fin_saved) {
+                tracing::error!("[setcert] final certs not written ({x}): signing and sending nothing until they are");
+                durable::set_hold(true);
+            }
+            // Journaled but not sent: they go once the finals are on disk.
+            if durable::held() { OUTBOX.lock().append(&mut new); rb.clear(); }
+            (new, rb, finals)
         };
         if let Some((a, b)) = PROBE.lock().take() {
             info!("[setcert] recovery: asking peers for certs {a}..{b} before any recovery vote");
@@ -731,7 +752,8 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         // Apply final certs strictly in order.
         loop {
             let next = sa::applied_upto(&chain) + 1;
-            let cert = engine(&chain).lock().final_cert(next).cloned();
+            // From disk when memory dropped it (more than 4,096 finals ahead of apply).
+            let cert = { let e = engine(&chain).lock(); e.final_cert(next).cloned().or_else(|| durable::applicable_final(&chain, &e, &verifier(&chain))) };
             // Lockstep with the reward driver from REWARD_SETTLE_EPOCH (reward race fix).
             if !sa::apply_allowed(&chain, next) { break; }
             let Some(cert) = cert else {

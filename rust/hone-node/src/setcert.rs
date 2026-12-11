@@ -81,6 +81,14 @@ pub const D_DELAY: u64 = 60;
 
 fn sha(s: &[u8]) -> String { hex::encode(Sha256::digest(s)) }
 
+fn quorum_size(n: usize) -> usize { ((n * 51 + 99) / 100).max(2).min(n.max(1)) }
+/// A voter quorum (strict majority, MIN_OPERATORS operators) of `voters` among `signers`.
+fn quorum_of(voters: &[String], signers: &BTreeMap<String, String>) -> bool {
+    let ok: Vec<&String> = signers.keys().filter(|v| voters.contains(v)).collect();
+    let ops: BTreeSet<&str> = ok.iter().map(|v| operator(v)).collect();
+    ok.len() >= quorum_size(voters.len()) && ops.len() >= MIN_OPERATORS.min(voters.len())
+}
+
 pub fn operator(id: &str) -> &str { id.split_once('@').map(|(o, _)| o).unwrap_or(id) }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -181,6 +189,8 @@ pub struct Engine {
     adopted: BTreeSet<u64>,
     /// Bumped on every change the journal must record (the driver writes when it moves).
     rev: u64,
+    /// Never sign at or below this: final here once, record not restorable (set_sealed).
+    sealed: u64,
     /// This node's latest signed vote per epoch (re-broadcast and persisted).
     my_votes: BTreeMap<u64, Vote>,
     /// Current tip as the driver last saw it (only selects the PROP wait).
@@ -212,7 +222,7 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, accept_lost_final: false, recovery_after_ms: 0, adopted: BTreeSet::new(), rev: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, accept_lost_final: false, recovery_after_ms: 0, adopted: BTreeSet::new(), rev: 0, sealed: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
     /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
     pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
@@ -302,7 +312,7 @@ impl Engine {
     }
     pub fn voters(&self) -> &[String] { &self.voters }
     pub fn set_voters(&mut self, mut v: Vec<String>) { v.sort(); v.dedup(); self.voters = v; }
-    pub fn quorum(&self) -> usize { ((self.voters.len() * 51 + 99) / 100).max(2).min(self.voters.len().max(1)) }
+    pub fn quorum(&self) -> usize { quorum_size(self.voters.len()) }
     fn is_voter(&self, v: &str) -> bool { self.voters.iter().any(|x| x == v) }
     /// A voter quorum (with the operator spread) among these signers.
     pub fn quorum_signers(&self, signers: &BTreeMap<String, String>) -> bool { self.quorum_ok(signers) }
@@ -315,11 +325,41 @@ impl Engine {
         for (v, _) in self.tallies.values().filter(|(v, _)| v.epoch == epoch) { hs.extend(v.content.hashes.iter().cloned()); }
         Some(hs.into_iter().filter(|h| !decided.contains(h)).take(MAX_SET).collect())
     }
-    fn quorum_ok(&self, signers: &BTreeMap<String, String>) -> bool {
-        let n = signers.keys().filter(|v| self.is_voter(v)).count();
-        let ops: BTreeSet<&str> = signers.keys().filter(|v| self.is_voter(v)).map(|v| operator(v)).collect();
-        n >= self.quorum() && ops.len() >= MIN_OPERATORS.min(self.voters.len())
+    fn quorum_ok(&self, signers: &BTreeMap<String, String>) -> bool { quorum_of(&self.voters, signers) }
+
+    /// After a restart: reinstate a final cert persisted before it (setcert_durable). Taken only
+    /// as the next link of the final chain (epoch = last final + 1, prev = that cert's digest)
+    /// with a verified voter quorum, so a stale, forged, reordered or tampered record is refused.
+    pub fn restore_final(&mut self, c: Cert, voters: &[String], verify: Verify) -> bool {
+        let next = self.last_final().map_or(self.activation, |x| x + 1);
+        if c.epoch != next || c.content.hashes.len() > MAX_SET { return false; }
+        let want = if c.epoch == self.activation { Some(genesis_prev(self.activation)) } else { self.final_digest(c.epoch - 1) };
+        if want.as_deref() != Some(c.prev.as_str()) { return false; }
+        let Some(c) = self.with_quorum(c, voters, verify) else { return false };
+        let d = c.digest(&self.chain);
+        self.certs.entry(c.epoch).or_default().insert(d, c.clone());
+        self.final_.insert(c.epoch, c);
+        self.rev += 1;
+        true
     }
+    /// `c` with only its verified signatures of `voters`, if they still form a quorum of them.
+    /// Checked against the voters in force when it became final (saved with it), not today's:
+    /// applying past it may have changed the set or its size.
+    pub fn with_quorum(&self, c: Cert, voters: &[String], verify: Verify) -> Option<Cert> {
+        let d = c.digest(&self.chain);
+        let mut vs = voters.to_vec(); vs.sort(); vs.dedup();
+        let good: BTreeMap<String, String> = c.votes.iter()
+            .filter(|(v, s)| vs.contains(v) && verify(v, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
+        quorum_of(&vs, &good).then_some(Cert { votes: good, ..c })
+    }
+    /// The cert of `epoch + 1` naming the final cert of `epoch`: what made it final.
+    pub fn witness(&self, epoch: u64) -> Option<&Cert> {
+        let d = self.final_digest(epoch)?;
+        self.certs.get(&(epoch + 1))?.values().find(|c| c.prev == d)
+    }
+    /// Epochs up to `epoch` were final here once (a persisted final that could not be
+    /// restored): never signed afresh, recovery included; peers' certs bring them back.
+    pub fn set_sealed(&mut self, epoch: u64) { self.sealed = self.sealed.max(epoch); }
 
     pub fn final_cert(&self, epoch: u64) -> Option<&Cert> { self.final_.get(&epoch).or_else(|| self.lag_final.get(&epoch)) }
 
@@ -443,6 +483,7 @@ impl Engine {
         if !self.is_voter(me) { why.push(format!("{me} is not a set-certificate voter")); }
         if from > to || to - from >= RECOVERY_MAX_EPOCHS { why.push(format!("range must be from <= to and at most {RECOVERY_MAX_EPOCHS} epochs")); }
         if from <= applied { why.push(format!("epoch {from} is already applied here (applied up to {applied})")); }
+        if from <= self.sealed { why.push(format!("epoch {from} was final here (persisted final certs up to {}): peers' certificates bring it back", self.sealed)); }
         let lf = self.last_final();
         if lf.is_some_and(|x| from <= x) { why.push(format!("epoch {from} is already final here (last final {})", lf.unwrap_or(0))); }
         if Some(from) != lf.map(|x| x + 1) { why.push(format!("recovery must start at the first open epoch {}", lf.map_or(self.activation, |x| x + 1))); }
@@ -514,8 +555,9 @@ impl Engine {
     /// Vote (or re-vote a later round) for `epoch` when the rules allow it.
     pub fn maybe_vote(&mut self, me: &str, epoch: u64, now_ms: u64, sign: Sign) -> Option<Vote> {
         if !self.is_voter(me) || epoch < self.activation || self.final_.contains_key(&epoch) { return None; }
-        // Never at or below finality (an applied anchor is final too).
-        if self.last_final().is_some_and(|lf| epoch <= lf) { return None; }
+        // Never at or below finality (an applied anchor is final too, and so is a persisted
+        // final this node could not restore).
+        if self.last_final().is_some_and(|lf| epoch <= lf) || epoch <= self.sealed { return None; }
         let mut lost = false;
         if epoch <= self.vote_floor && !self.mine.contains_key(&epoch) {
             // Rule 2: a vote of ours is out there: adopt it, the same bytes, and send it again.
