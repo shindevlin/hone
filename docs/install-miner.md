@@ -145,3 +145,21 @@ Larger models earn more per epoch but require more VRAM:
 | llama3.1:70b | 48GB | 16.0x | 8x more |
 
 Pick the largest model your GPU can run.
+
+### Qwen4-35B-A3B (llama.cpp server only)
+
+Qwen4-35B-A3B (Apache-2.0; 35B total, 3B active) is an approved model. The 4-bit build is
+Unsloth's `UD-IQ4_XS` GGUF from `unsloth/Qwen4-35B-A3B-GGUF` on Hugging Face: about 21 GB of
+weights plus an 11.5 GB per-layer n-gram table, and it needs a 24 GB GPU. Ollama and the
+node's embedded engine cannot load it; serve it with llama.cpp build b13171 or newer
+(Qwen4 support landed in ggml-org/llama.cpp PR 33626):
+
+```
+llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --alias qwen4-35b-a3b \
+  -ngl 99 -fa on --jinja -ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode on
+```
+
+Then set `INFERENCE_URL` to that server and `HONE_MODEL=qwen4-35b-a3b`. The node checks
+`/v1/models` before each Mine claim and claims no Qwen4 work unless the server reports
+serving it. Its reward weight applies from the model-weight v2 activation epoch, shipped
+with a node upgrade; until then the old rule scores it as a 3B model.

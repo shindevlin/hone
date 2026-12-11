@@ -155,6 +155,14 @@ pub const MEMORY_SIGNING_ACTIVATION_EPOCH: u64 = 349_100;
 /// being applied locally. Consensus-critical: all nodes upgraded before this epoch.
 pub const NODE_ENTRY_CLOCK_SIG_EPOCH: u64 = 349_100;
 
+// ── Model weight v2 ─────────────────────────────────────────────────────────────
+/// From this Mine epoch on, `model_weight_at` drops a mixture-of-experts active-parameter
+/// suffix (a3b, a22b, ...) before reading the size, so qwen3-30b-a3b is no longer scored
+/// as a 3B model, and Qwen4-35B-A3B gets its own weight. Before it, `model_weight`
+/// applies unchanged, so replay is identical. `u64::MAX` = OFF. Consensus-critical: set
+/// a real epoch only with a coordinated upgrade (Josh's go); every node MUST match.
+pub const MODEL_WEIGHT_V2_EPOCH: u64 = u64::MAX;
+
 // ── Identity NFT (names as transferable assets) ─────────────────────────────────
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-
 /// critical: every node MUST use this exact value and be upgraded before it.
