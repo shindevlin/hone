@@ -285,6 +285,7 @@ Miners no longer self-award or produce blocks. Each epoch the miner loop runs th
 - **Score** = `output_tokens × hw_tier_weight × model_weight × stake_weight` [BUILT `emission.rs:332`, `main.rs:1579`].
   - `hw_tier_weight`: phone 1, cpu 4, gpu-consumer 8, prosumer 16, server 32 [BUILT `emission.rs:301`].
   - `model_weight`: parsed from model id — 0.5B→1, 7/8B→6, 70/72B→40 [BUILT `emission.rs:315`].
+  - From `MODEL_WEIGHT_V2_EPOCH` (OFF until a coordinated upgrade) `model_weight_at` ignores a MoE active-parameter suffix (a3b, a22b), so qwen3-30b-a3b scores 20 instead of 3, and Qwen4-35B-A3B scores `QWEN4_35B_A3B_WEIGHT` [BUILT `emission.rs`].
 - **Job linkage & grace (D8)** [BUILT `main.rs:1568-1611`, `emission.rs:444-452`]:
 
 | Mine kind | In grace (epoch < 259_200 ≈ 90d) | After grace |

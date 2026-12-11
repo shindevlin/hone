@@ -469,7 +469,7 @@ async fn run_verifier(
 
                     let output_tokens = (output_text.split_whitespace().count() as u64).max(1);
                     let model_str = job["model"].as_str().unwrap_or("");
-                    let value_score = hone_types::inference_score(output_tokens, 0, model_str);
+                    let value_score = hone_types::inference_score(output_tokens, 0, model_str, epoch);
 
                     let entry = LedgerEntry::InferenceJobVerify {
                         job_id:      job_id.clone(),

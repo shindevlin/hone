@@ -156,6 +156,23 @@ pub async fn warm_up() {
 pub fn resolve_model_for_test(m: &str) -> String { resolve_model(m) }
 
 #[cfg(test)]
+mod serves_tests {
+    #[test]
+    fn serves_matches_the_served_file_not_a_neighbour() {
+        use super::serves;
+        let gguf = r"X:\Models\Qwen4-35B-A3B-GGUF\UD-IQ4_XS\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+        assert!(serves(gguf, "qwen4-35b-a3b"));
+        assert!(serves("qwen4-35b-a3b", "qwen4:35b-a3b"));
+        assert!(serves("qwen3:8b", "qwen3:8b"));
+        assert!(serves("/models/qwen2.5-0.5b-q4.gguf", "qwen2.5-0.5b-q4.gguf"));
+        assert!(!serves("qwen3-30b-a3b", "qwen4-35b-a3b"));
+        assert!(!serves("Qwen3-30B-A3B-Q4_K_M.gguf", "qwen4-35b-a3b"));
+        assert!(!serves("qwen4", "qwen4-35b-a3b"));
+        assert!(!serves("anything", ""));
+    }
+}
+
+#[cfg(test)]
 pub async fn http_chat_for_test(base: &str, req: &ChatRequest) -> Result<ChatResponse> { http_chat(base, req).await }
 
 /// The model name sent to the external server: the caller's, unless it is empty or
@@ -166,12 +183,39 @@ fn resolve_model(requested: &str) -> String {
     std::env::var("HONE_INFERENCE_MODEL").ok().filter(|m| !m.trim().is_empty()).unwrap_or_default()
 }
 
+/// Model ids the external server at INFERENCE_URL reports (GET /v1/models: Ollama,
+/// llama-server and the hone sidecar all answer it). None when there is no external
+/// backend, or it does not answer.
+pub async fn served_models() -> Option<Vec<String>> {
+    let Backend::Http { base } = backend() else { return None };
+    let body: serde_json::Value = reqwest::Client::new()
+        .get(format!("{base}/v1/models"))
+        .timeout(std::time::Duration::from_secs(5))
+        .send().await.ok()?
+        .error_for_status().ok()?
+        .json().await.ok()?;
+    Some(body["data"].as_array()?.iter().filter_map(|m| m["id"].as_str().map(str::to_owned)).collect())
+}
+
+/// Does the id a server reports (an alias, an Ollama tag or a GGUF path) name the
+/// claimed model? Case and ':'/'_' separators are ignored; the claim must appear in
+/// the served id's file name, so "qwen4-35b-a3b" matches
+/// ".../Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf" but not "qwen3-30b-a3b".
+pub fn serves(served: &str, claimed: &str) -> bool {
+    let norm = |s: &str| s.trim().to_ascii_lowercase().replace([':', '_'], "-");
+    let served = norm(served.rsplit(['/', '\\']).next().unwrap_or(served));
+    let claimed = norm(claimed.trim_end_matches(".gguf").rsplit(['/', '\\']).next().unwrap_or(claimed));
+    !claimed.is_empty() && served.contains(&claimed)
+}
+
 async fn http_chat(base: &str, req: &ChatRequest) -> Result<ChatResponse> {
     let body = serde_json::json!({
         "model": resolve_model(&req.model),
         "messages": req.messages,
         "stream": false,
         "options": { "num_predict": req.max_tokens },
+        // OpenAI-style servers (llama-server) read max_tokens, not options.num_predict.
+        "max_tokens": req.max_tokens,
     });
     // Bounded: a hung or restarting sidecar returns an error to the caller, never wedges it.
     let secs = std::env::var("HONE_INFERENCE_TIMEOUT_SECS").ok()
@@ -179,13 +223,12 @@ async fn http_chat(base: &str, req: &ChatRequest) -> Result<ChatResponse> {
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(secs))
         .build()?;
-    let resp = http
-        .post(format!("{base}/api/chat"))
-        .json(&body)
-        .send()
-        .await?
-        .json::<serde_json::Value>()
-        .await?;
+    let mut r = http.post(format!("{base}/api/chat")).json(&body).send().await?;
+    // llama-server has no Ollama /api/chat; use its OpenAI route.
+    if r.status() == reqwest::StatusCode::NOT_FOUND {
+        r = http.post(format!("{base}/v1/chat/completions")).json(&body).send().await?;
+    }
+    let resp = r.json::<serde_json::Value>().await?;
     if let Some(e) = resp["error"].as_str() { return Err(anyhow!("inference server: {e}")); }
     // Ollama: { "message": { "content" } }. OpenAI: { "choices":[{"message":{"content"}}] }.
     let content = resp["message"]["content"]

@@ -338,12 +338,52 @@ pub fn model_weight(model: &str) -> u64 {
     2 // unknown model — default to small
 }
 
+/// Weight of Qwen4-35B-A3B (35B total, 3B active) from MODEL_WEIGHT_V2_EPOCH.
+/// Same class as the other ~30B models. Josh's question 303.
+pub const QWEN4_35B_A3B_WEIGHT: u64 = 20;
+
+/// Drops mixture-of-experts active-parameter tokens ("a3b", "a22b", "a1.5b") that stand
+/// on their own between separators, so they are never read as the model's size.
+/// Expects a lowercase name.
+fn strip_active_params(m: &str) -> String {
+    let b = m.as_bytes();
+    let (mut out, mut last, mut i) = (String::with_capacity(m.len()), 0, 0);
+    while i < b.len() {
+        let boundary = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'.');
+        if boundary && b[i] == b'a' {
+            let mut j = i + 1;
+            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.') { j += 1; }
+            let ends = j + 1 == b.len() || (j + 1 < b.len() && !b[j + 1].is_ascii_alphanumeric());
+            if j > i + 1 && b[i + 1].is_ascii_digit() && j < b.len() && b[j] == b'b' && ends {
+                out.push_str(&m[last..i]);
+                i = j + 1;
+                last = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&m[last..]);
+    out
+}
+
+/// Model weight for a Mine entry of `epoch`. Before MODEL_WEIGHT_V2_EPOCH this is
+/// exactly `model_weight` (replay unchanged). From it, the active-parameter suffix is
+/// ignored and Qwen4-35B-A3B scores QWEN4_35B_A3B_WEIGHT; every other name scores as
+/// `model_weight` does once the suffix is gone.
+pub fn model_weight_at(model: &str, epoch: u64) -> u64 {
+    if epoch < crate::MODEL_WEIGHT_V2_EPOCH { return model_weight(model); }
+    let m = strip_active_params(&model.to_ascii_lowercase());
+    if m.replace([':', '_', ' ', '/'], "-").contains("qwen4-35b") { return QWEN4_35B_A3B_WEIGHT; }
+    model_weight(&m)
+}
+
 /// Compute inference contribution score for a single miner's Mine entry.
 ///
-/// score = output_tokens × hw_tier_weight × model_weight
+/// score = output_tokens × hw_tier_weight × model_weight_at(model, epoch)
 #[inline]
-pub fn inference_score(output_tokens: u64, hw_tier: u8, model: &str) -> u64 {
-    output_tokens.saturating_mul(hw_tier_weight(hw_tier)).saturating_mul(model_weight(model))
+pub fn inference_score(output_tokens: u64, hw_tier: u8, model: &str, epoch: u64) -> u64 {
+    output_tokens.saturating_mul(hw_tier_weight(hw_tier)).saturating_mul(model_weight_at(model, epoch))
 }
 
 // ── Activity-gating ───────────────────────────────────────────────────────────
@@ -1006,5 +1046,54 @@ mod tests {
         // Scalar should be close to LAYER_A_SCALAR_MIN.
         assert!(scalar < LAYER_A_SCALAR_MIN + 500,
             "scalar={scalar} — long idle should pull scalar near the 0.70 floor");
+    }
+
+    // Every model name Hone lists today (website model menu, docs, code defaults).
+    const LISTED_MODELS: &[&str] = &[
+        "qwen2.5:0.5b", "qwen2.5-0.5b-q4.gguf", "qwen2.5:1.5b", "llama3.2:1b", "llama3.2:3b",
+        "qwen3:4b", "phi3:3.8b", "llama3:8b", "llama3.1:8b", "qwen3:8b", "qwen3.5:9b",
+        "glm4:9b", "gemma3:12b", "deepseek-r1:7b", "mistral:7b", "mistral-7b", "llama3-8b",
+        "phi4:14b", "phi-3", "dirty-muse-writer:latest", "mythomax-l2:13b",
+        "dolphin-mixtral:8x7b", "wizardlm2:8x22b", "goliath:120b", "qwen3:14b",
+        "qwen3.5:27b", "mistral-small:24b", "deepseek-r1:14b", "deepseek-r1:32b",
+        "gemma3:27b", "qwen3:32b", "qwen3.5:35b", "qwen2.5:32b", "llama3.3:70b",
+        "deepseek-r1:70b", "qwen3.5:122b", "llama3", "external", "",
+    ];
+
+    #[test]
+    fn model_weight_v2_keeps_every_listed_model() {
+        let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
+        for m in LISTED_MODELS {
+            assert_eq!(model_weight_at(m, v2), model_weight(m), "{m} changed weight");
+            assert_eq!(model_weight_at(m, v2.saturating_sub(1)), model_weight(m), "{m} pre-epoch");
+        }
+    }
+
+    #[test]
+    fn model_weight_active_suffix_is_not_the_size() {
+        let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
+        let pre = v2 - 1;
+        for m in ["qwen4-35b-a3b", "qwen4:35b-a3b", "Qwen4-35B-A3B",
+                  "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"] {
+            assert_eq!(model_weight_at(m, pre), 3, "{m}: old rule reads a3b as 3B");
+            assert_eq!(model_weight_at(m, v2), QWEN4_35B_A3B_WEIGHT, "{m}");
+        }
+        // The old rule also read qwen3-30b-a3b as 3B; from v2 it scores as a 30B model.
+        for m in ["qwen3:30b-a3b", "qwen3-30b-a3b", "Qwen3-30B-A3B-Instruct-2507"] {
+            assert_eq!(model_weight_at(m, pre), 3, "{m}");
+            assert_eq!(model_weight_at(m, v2), 20, "{m}");
+        }
+        assert_eq!(strip_active_params("qwen3-235b-a22b"), "qwen3-235b-");
+        assert_eq!(strip_active_params("x-a1.5b.gguf"), "x-.gguf");
+        assert_eq!(strip_active_params("llama3.2:3b"), "llama3.2:3b");
+        assert_eq!(strip_active_params("mixtral-a3bc"), "mixtral-a3bc");
+        assert_eq!(strip_active_params("qwen-ä-a3b"), "qwen-ä-");
+    }
+
+    #[test]
+    fn inference_score_uses_epoch_weight() {
+        let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
+        assert_eq!(inference_score(100, 2, "qwen4-35b-a3b", v2 - 1), 100 * 8 * 3);
+        assert_eq!(inference_score(100, 2, "qwen4-35b-a3b", v2), 100 * 8 * QWEN4_35B_A3B_WEIGHT);
     }
 }
