@@ -216,8 +216,12 @@ fn own_path() -> std::path::PathBuf {
 /// not yet applied is lost on restart otherwise, 2026-12-10), plus `covered_from`: every own
 /// vote at or above it is in this file. Written and fsynced (file, then folder) before
 /// anything is sent; false if that failed, and then nothing may be sent.
+/// First epoch the journal holds (see persist_own).
+fn journal_start(e: &Engine, applied: u64) -> u64 {
+    e.last_final().map(|x| x + 1).unwrap_or(e.activation).min(applied + 1).max(e.activation)
+}
 fn persist_own(e: &Engine, me: &str, applied: u64) -> bool {
-    let from = e.last_final().map(|x| x + 1).unwrap_or(e.activation).min(applied + 1).max(e.activation);
+    let from = journal_start(e, applied);
     let (props, votes) = e.own_since(me, from);
     let covered = e.journal_from().map(|j| j.max(from));
     let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes })).unwrap_or_default();
@@ -483,6 +487,17 @@ static JOURNAL_REV: Mutex<u64> = parking_lot::const_mutex(u64::MAX);
 /// Messages a failed journal write kept back: sent once a write succeeds.
 static OUTBOX: Mutex<Vec<sa::Out>> = parking_lot::const_mutex(Vec::new());
 
+/// A cert carrying `me`'s vote may leave only once that vote is journaled and fsynced: no
+/// own vote waits in OUTBOX and the journal holds the engine's current state. A crash could
+/// otherwise lose the record of a vote peers already saw (a double vote after restart).
+fn cert_may_leave(c: &Cert, me: Option<&str>, outbox_empty: bool, journal_clean: bool) -> bool {
+    // Unknown `me` (driver not started): treated as ours.
+    !me.map_or(true, |m| c.votes.contains_key(m)) || (outbox_empty && journal_clean)
+}
+fn cert_ok(e: &Engine, c: &Cert) -> bool {
+    cert_may_leave(c, crate::sign_guard::me(), OUTBOX.lock().is_empty(), e.rev() == *JOURNAL_REV.lock())
+}
+
 /// (epoch with no certificate, alert raised) for the gap alert.
 static GAP: Mutex<u64> = parking_lot::const_mutex(0);
 
@@ -572,7 +587,9 @@ pub async fn on_msg(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetCm
         let mut e = engine(chain).lock();
         match ty {
             "set_prop" => { if let Ok(p) = serde_json::from_value::<Prop>(msg["prop"].clone()) { e.on_prop(p, now_ms(), &v); } None }
-            "set_vote" => serde_json::from_value::<Vote>(msg["vote"].clone()).ok().and_then(|x| e.on_vote(x, &v)),
+            // A cert this vote completed carries our vote from the tally: held back while
+            // that vote is unjournaled. Peers form it themselves.
+            "set_vote" => serde_json::from_value::<Vote>(msg["vote"].clone()).ok().and_then(|x| e.on_vote(x, &v)).filter(|c| cert_ok(&e, c)),
             "set_cert" => { if let Ok(c) = serde_json::from_value::<Cert>(msg["cert"].clone()) { e.on_cert(c, &v); } None }
             _ => None,
         }
@@ -599,8 +616,11 @@ pub fn answer(chain: &Chain, me: &str, kind: &str, from: u64, to: u64, hashes: &
             if b.is_empty() { vec![] } else { vec![serde_json::json!({ "type": "sync_ents", "node_id": me, "entries": b, "nonce": now_ms() })] }
         }
         "certs" => {
-            let e = engine(chain).lock();
-            (from..=to.min(from + 31)).filter_map(|t| e.final_cert(t).cloned().or_else(|| sa::applied_cert(chain, t)))
+            // Not built here: before the driver sets our identity the journal would not verify.
+            let Some(e) = try_engine() else { return vec![] };
+            let e = e.lock();
+            // The gate after the applied fallback too: an applied cert can carry our vote.
+            (from..=to.min(from + 31)).filter_map(|t| e.final_cert(t).cloned().or_else(|| sa::applied_cert(chain, t)).filter(|c| cert_ok(&e, c)))
                 .map(|c| serde_json::json!({ "type": "set_cert", "cert": c, "nonce": now_ms() })).collect()
         }
         _ => vec![],
@@ -655,8 +675,16 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 ob.drain(..over);
                 let dirty = e.rev() != *JOURNAL_REV.lock();
                 if !ob.is_empty() || dirty {
-                    if persist_own(&e, &me, applied) { new = std::mem::take(&mut *ob); *JOURNAL_REV.lock() = e.rev(); }
-                    else { rb.retain(|o| matches!(o, sa::Out::C(_))); }
+                    if persist_own(&e, &me, applied) {
+                        new = std::mem::take(&mut *ob);
+                        *JOURNAL_REV.lock() = e.rev();
+                        // Held back while writes failed, then final and applied: below the
+                        // journal now, so never sent (peers settled those epochs without it).
+                        let from = journal_start(&e, applied);
+                        new.retain(|o| match o { sa::Out::V(v) => v.epoch >= from, sa::Out::C(c) => c.epoch >= from, sa::Out::P(_) => true });
+                    }
+                    // The write failed: no cert carrying our vote leaves (OUTBOX is held here).
+                    else { rb.retain(|o| matches!(o, sa::Out::C(c) if cert_may_leave(c, Some(&me), false, false))); }
                 }
             } else if rebroadcast {
                 recovery_step(&mut e, &me, applied, cur, true);
@@ -776,6 +804,23 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_cert_with_our_unjournaled_vote_never_leaves() {
+        let votes = |who: &[&str]| who.iter().map(|w| (w.to_string(), "sig".to_string())).collect();
+        let cert = |who: &[&str]| Cert { epoch: 7, round: 0, prev: String::new(), content: Default::default(), votes: votes(who) };
+        let ours = cert(&["me", "peer"]);
+        let theirs = cert(&["peer", "other"]);
+        // Ours: only when no own vote waits in OUTBOX and the journal is current.
+        assert!(cert_may_leave(&ours, Some("me"), true, true));
+        assert!(!cert_may_leave(&ours, Some("me"), false, true));
+        assert!(!cert_may_leave(&ours, Some("me"), true, false));
+        assert!(!cert_may_leave(&ours, Some("me"), false, false));
+        // Unknown identity: treated as ours.
+        assert!(!cert_may_leave(&theirs, None, true, false));
+        assert!(cert_may_leave(&theirs, None, true, true));
+        // Peers' certs are relayed whatever our journal's state.
+        assert!(cert_may_leave(&theirs, Some("me"), false, false));
+    }
     #[test]
     fn body_sources_default_to_the_public_node_and_can_be_off() {
         std::env::remove_var("HONE_BODY_FALLBACK");
