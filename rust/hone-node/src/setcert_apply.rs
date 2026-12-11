@@ -197,7 +197,11 @@ pub fn voter_step(e: &mut setcert::Engine, chain: &Chain, me: &str, cur: u64, no
             // DA_GIVEUP_MS), so a PROP cannot carry an unheld body into a cert, while holding
             // it back left 386129 short of the PROPs it needs to certify (2026-11-16).
             // Held-back VOTES stay unsent: a vote can complete a cert.
-            if let Some(p) = e.own_prop(me, t) { rb.push(Out::P(p.clone())); }
+            // Every PROP held, not only ours (2026-12-11, 460581): a vote's content carries
+            // each proposer's d_report, and only PROPs feed it. A PROP that reached one voter
+            // and not the other (its author stuck or gone, so never re-sent) split their
+            // contents for good. Relayed, every voter holds the same PROPs and they converge.
+            for p in e.props_at(t) { rb.push(Out::P(p.clone())); }
             if e.resend_vote_ok(t) { if let Some(v) = e.own_vote(t) { rb.push(Out::V(v.clone())); } }
             if let Some(c) = e.chosen(t) { rb.push(Out::C(c.clone())); }
         }
@@ -1031,6 +1035,20 @@ mod tests {
         assert!(body(&c, &e.hash()).is_some(), "still held from the kept certified set");
         let served = serve_bodies(&c, &[e.hash()], act);
         assert_eq!(served.len(), 1, "a peer missing it can still fetch it");
+        TEST_EPOCH.with(|c| c.set(None));
+    }
+
+    #[test]
+    fn stuck_epochs_relay_every_prop_held_not_only_our_own() {
+        let act = 70u64;
+        TEST_EPOCH.with(|c| c.set(Some(act)));
+        let (c, _d) = chain("relay");
+        let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into(), "v3".into()]);
+        let mut p = Prop { epoch: act, voter: "v3".into(), hashes: vec![], d_report: 4, sig: String::new() };
+        p.sig = signer("v3")(&setcert::prop_message("hone-test", &p));
+        assert!(eng.on_prop(p, 0, &verify));
+        let (_, rb) = voter_step(&mut eng, &c, "v1", act + 5, 100_000, 2, true, &signer("v1"));
+        assert!(rb.iter().any(|o| matches!(o, Out::P(p) if p.voter == "v3" && p.epoch == act)), "v3's PROP is relayed");
         TEST_EPOCH.with(|c| c.set(None));
     }
 
