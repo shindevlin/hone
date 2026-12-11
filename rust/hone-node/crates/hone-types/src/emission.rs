@@ -404,7 +404,7 @@ pub const USEFULNESS_WEIGHTS: &[(&str, u64)] = &[
     // Uncensored for adult fiction (Josh 11 Dec): huihui-ai abliteration of the same base.
     ("qwen4-35b-a3b-abliterated", 18),
     ("dolphin-mixtral-8x7b", 6), ("goliath-120b", 8), ("wizardlm2-8x22b", 12),
-    ("llama3.3-70b", 18), ("deepseek-r1-70b", 20), ("qwen3.5-122b", 30),
+    ("deepseek-r1-70b", 14), ("llama3.3-70b", 15), ("qwen3.5-122b", 30),
 ];
 
 fn usefulness_weight(model: &str) -> Option<u64> {
@@ -1136,7 +1136,7 @@ mod tests {
         }
         for (m, w) in [("qwen3:8b", 6), ("Qwen3-8B-Q4_K_M.gguf", 6), ("qwen3:14b", 9), ("qwen3:4b", 4),
                        ("qwen3:30b-a3b", 12), ("qwen3:32b", 14), ("qwen3.5:35b", 18),
-                       ("qwen2.5-0.5b-q4.gguf", 1), ("llama3.3:70b", 18), ("llama3", 2)] {
+                       ("qwen2.5-0.5b-q4.gguf", 1), ("llama3.3:70b", 15), ("llama3", 2)] {
             assert_eq!(model_weight_at(m, v2), w, "{m}");
         }
         assert_eq!(usefulness_weight("qwen3:30b-a3b"), Some(12));
@@ -1168,7 +1168,7 @@ mod tests {
     fn deepseek_drops_one_class_from_v2() {
         let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
         for (m, old, new) in [("deepseek-r1:7b", 6, 3), ("deepseek-r1:14b", 3, 6),
-                              ("deepseek-r1:32b", 20, 10), ("deepseek-r1:70b", 40, 20),
+                              ("deepseek-r1:32b", 20, 10), ("deepseek-r1:70b", 40, 14),
                               ("DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf", 20, 10)] {
             assert_eq!(model_weight_at(m, v2 - 1), old, "{m} pre-epoch");
             assert_eq!(model_weight_at(m, v2), new, "{m}");
