@@ -356,7 +356,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             let (mut new, mut rb) = (Vec::new(), Vec::new());
             if let (true, true, Some(k)) = (is_clock, guard_ready, sk.as_ref().as_ref()) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
-                e.set_recovery(std::env::var("HONE_SETCERT_RECOVERY").is_ok_and(|v| v == "1"));
+                e.set_recovery(std::env::var("HONE_SETCERT_RECOVERY").ok().and_then(|v| { let (a, b) = v.split_once('-')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }));
                 e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
                 (new, rb) = sa::voter_step(&mut e, &chain, &me, cur, now_ms(), sa::d_report(), rebroadcast, &sign_with(k));
                 // Persist before sending: a restart re-sends these, never different ones.
