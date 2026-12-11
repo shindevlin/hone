@@ -373,6 +373,7 @@ fn strip_active_params(m: &str) -> String {
 /// `model_weight` does once the suffix is gone.
 pub fn model_weight_at(model: &str, epoch: u64) -> u64 {
     if epoch < crate::MODEL_WEIGHT_V2_EPOCH { return model_weight(model); }
+    if let Some(w) = usefulness_weight(model) { return w; }
     let m = strip_active_params(&model.to_ascii_lowercase());
     if m.replace([':', '_', ' ', '/'], "-").contains("qwen4-35b") { return QWEN4_35B_A3B_WEIGHT; }
     // Read the size from a standalone token ("14b", not the "4b" inside it); names
@@ -381,6 +382,38 @@ pub fn model_weight_at(model: &str, epoch: u64) -> u64 {
     // Quality over size (Josh, q305): DeepSeek models score one size class lower.
     if m.contains("deepseek") { return one_class_down(w); }
     w
+}
+
+/// Weights by usefulness, not size (Josh, 11 Dec 2026: "each model should get a score
+/// based on usefulness"), from MODEL_WEIGHT_V2_EPOCH. Keys are normalized names
+/// (lowercase, ':' '_' ' ' '/' as '-'); a key matches when it stands on its own in the
+/// name, e.g. "qwen3-8b" in "qwen3:8b" or "Qwen3-8B-Q4_K_M.gguf". Names not listed fall
+/// back to the size rule. Anchored on Qwen4-35B-A3B = 20 (q303).
+pub const USEFULNESS_WEIGHTS: &[(&str, u64)] = &[
+    ("qwen2.5-0.5b", 1), ("qwen3-0.6b", 1), ("qwen3.5-0.8b", 1), ("gemma3-1b", 1),
+    ("qwen2.5-1.5b", 1), ("deepseek-r1-1.5b", 1), ("llama3.2-1b", 1), ("qwen3-1.7b", 2),
+    ("gemma3-4b", 3), ("qwen3.5-4b", 5),
+    ("llama3.2-3b", 2), ("phi3-3.8b", 2), ("qwen3-4b", 4),
+    ("mistral-7b", 2), ("llama3-8b", 3), ("llama3.1-8b", 4), ("deepseek-r1-7b", 3),
+    ("glm4-9b", 4), ("qwen3-8b", 6), ("gemma3-12b", 7), ("qwen3.5-9b", 8),
+    ("dirty-muse-writer", 3), ("mythomax-l2-13b", 3), ("deepseek-r1-14b", 6),
+    ("phi4-14b", 8), ("qwen3-14b", 9),
+    ("mistral-small-24b", 10), ("qwen2.5-32b", 9), ("deepseek-r1-32b", 10), ("gemma3-27b", 11),
+    ("qwen3-30b-a3b", 12), ("qwen3-32b", 14), ("qwen3.5-27b", 16), ("qwen3.5-35b", 18),
+    ("qwen4-35b-a3b", QWEN4_35B_A3B_WEIGHT),
+    ("dolphin-mixtral-8x7b", 6), ("goliath-120b", 8), ("wizardlm2-8x22b", 12),
+    ("llama3.3-70b", 18), ("deepseek-r1-70b", 20), ("qwen3.5-122b", 30),
+];
+
+fn usefulness_weight(model: &str) -> Option<u64> {
+    let n = model.trim().to_ascii_lowercase().replace([':', '_', ' ', '/', '\\'], "-");
+    let alone = |k: &str| n.match_indices(k).any(|(i, _)| {
+        let before = n[..i].chars().next_back().map_or(true, |c| c == '-');
+        let after = n[i + k.len()..].chars().next().map_or(true, |c| c == '-' || c == '.');
+        before && after
+    });
+    // Longest key wins, so "qwen3-30b-a3b" is never taken for a shorter neighbour.
+    USEFULNESS_WEIGHTS.iter().filter(|(k, _)| alone(k)).max_by_key(|(k, _)| k.len()).map(|&(_, w)| w)
 }
 
 /// First standalone size token ("0.5b", "14b") between separators, if any.
@@ -1076,7 +1109,8 @@ mod tests {
 
     // Every model name Hone lists today (website model menu, docs, code defaults).
     const LISTED_MODELS: &[&str] = &[
-        "qwen2.5:0.5b", "qwen2.5-0.5b-q4.gguf", "qwen2.5:1.5b", "llama3.2:1b", "llama3.2:3b",
+        "qwen3:0.6b", "qwen3.5:0.8b", "gemma3:1b", "qwen3:1.7b", "deepseek-r1:1.5b",
+        "qwen3.5:4b", "gemma3:4b", "qwen2.5:0.5b", "qwen2.5-0.5b-q4.gguf", "qwen2.5:1.5b", "llama3.2:1b", "llama3.2:3b",
         "qwen3:4b", "phi3:3.8b", "llama3:8b", "llama3.1:8b", "qwen3:8b", "qwen3.5:9b",
         "glm4:9b", "gemma3:12b", "deepseek-r1:7b", "mistral:7b", "mistral-7b", "llama3-8b",
         "phi4:14b", "phi-3", "dirty-muse-writer:latest", "mythomax-l2:13b",
@@ -1087,15 +1121,24 @@ mod tests {
     ];
 
     #[test]
-    fn model_weight_v2_keeps_every_listed_model() {
+    fn model_weight_v2_scores_every_listed_model_by_usefulness() {
         let v2 = crate::MODEL_WEIGHT_V2_EPOCH;
-        // The old rule read "4b" inside "14b" and "3b" inside "13b": these move to 10.
-        let fixed = ["phi4:14b", "mythomax-l2:13b", "qwen3:14b"];
-        for m in fixed { assert_eq!((model_weight(m), model_weight_at(m, v2)), (3, 10), "{m}"); }
-        for m in LISTED_MODELS.iter().filter(|m| !m.contains("deepseek") && !fixed.contains(m)) {
-            assert_eq!(model_weight_at(m, v2), model_weight(m), "{m} changed weight");
-            assert_eq!(model_weight_at(m, v2.saturating_sub(1)), model_weight(m), "{m} pre-epoch");
+        for m in LISTED_MODELS {
+            // Replay before the epoch is untouched.
+            assert_eq!(model_weight_at(m, v2 - 1), model_weight(m), "{m} pre-epoch");
         }
+        // Every model the website lists has its own usefulness weight.
+        let unlisted = ["external", "", "llama3", "phi-3", "qwen2.5-0.5b-q4.gguf", "mistral-7b", "llama3-8b"];
+        for m in LISTED_MODELS.iter().filter(|m| !unlisted.contains(m)) {
+            assert!(usefulness_weight(m).is_some(), "{m} has no usefulness weight");
+        }
+        for (m, w) in [("qwen3:8b", 6), ("Qwen3-8B-Q4_K_M.gguf", 6), ("qwen3:14b", 9), ("qwen3:4b", 4),
+                       ("qwen3:30b-a3b", 12), ("qwen3:32b", 14), ("qwen3.5:35b", 18),
+                       ("qwen2.5-0.5b-q4.gguf", 1), ("llama3.3:70b", 18), ("llama3", 2)] {
+            assert_eq!(model_weight_at(m, v2), w, "{m}");
+        }
+        assert_eq!(usefulness_weight("qwen3:30b-a3b"), Some(12));
+        assert_eq!(usefulness_weight("my-qwen3-8bx"), None);
     }
 
     #[test]
@@ -1107,11 +1150,9 @@ mod tests {
             assert_eq!(model_weight_at(m, pre), 3, "{m}: old rule reads a3b as 3B");
             assert_eq!(model_weight_at(m, v2), QWEN4_35B_A3B_WEIGHT, "{m}");
         }
-        // The old rule also read qwen3-30b-a3b as 3B; from v2 it scores as a 30B model.
-        for m in ["qwen3:30b-a3b", "qwen3-30b-a3b", "Qwen3-30B-A3B-Instruct-2507"] {
-            assert_eq!(model_weight_at(m, pre), 3, "{m}");
-            assert_eq!(model_weight_at(m, v2), 20, "{m}");
-        }
+        // An unlisted MoE name is sized by its total, not its a3b suffix.
+        assert_eq!(model_weight_at("othermoe-30b-a3b", pre), 3);
+        assert_eq!(model_weight_at("othermoe-30b-a3b", v2), 20);
         assert_eq!(strip_active_params("qwen3-235b-a22b"), "qwen3-235b-");
         assert_eq!(strip_active_params("x-a1.5b.gguf"), "x-.gguf");
         assert_eq!(strip_active_params("llama3.2:3b"), "llama3.2:3b");
