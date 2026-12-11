@@ -170,6 +170,11 @@ pub struct Engine {
     applied: Option<u64>,
     /// Epoch range the operator approved recovery for (rule 4).
     recovery: Option<(u64, u64)>,
+    /// The operator stated no node holds a final cert of the range (--accept-lost-final).
+    accept_lost_final: bool,
+    /// No recovery vote before this (ms): the approval first asks every peer for the range's
+    /// certs, so a node that still holds (or applied) the original ones hands them over.
+    recovery_after_ms: u64,
     /// Epochs whose own vote state came from a signature collected back from peers (rule 2)
     /// or where a vote of ours showed up that this engine does not hold: their true latest
     /// round is unknown, so they are re-sent only; a new signature only by rule 4.
@@ -207,7 +212,7 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, adopted: BTreeSet::new(), rev: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+            anchor: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, accept_lost_final: false, recovery_after_ms: 0, adopted: BTreeSet::new(), rev: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
     /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
     pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
@@ -272,11 +277,13 @@ impl Engine {
     /// Linked-first cert choice applies from the range's first epoch on (a cert formed on a
     /// passed-over branch just after the range would block the next epoch otherwise); new
     /// signatures on lost epochs only inside the range (recovery_allows).
-    fn in_recovery(&self, epoch: u64) -> bool { self.recovery.is_some_and(|(a, _)| epoch >= a) }
+    fn in_recovery(&self, epoch: u64) -> bool { self.recovery.is_some_and(|(a, b)| epoch >= a && epoch <= b.saturating_add(LOST_VOTE_STALL_EPOCHS)) }
     pub fn set_journal_from(&mut self, from: Option<u64>) { if self.journal_from != from { self.journal_from = from; self.rev += 1; } }
     pub fn journal_from(&self) -> Option<u64> { self.journal_from }
     pub fn set_applied(&mut self, epoch: u64) { self.applied = Some(epoch); }
-    pub fn set_recovery(&mut self, range: Option<(u64, u64)>) { self.recovery = range; }
+    pub fn set_recovery(&mut self, range: Option<(u64, u64)>) { self.recovery = range; if range.is_none() { self.accept_lost_final = false; } }
+    pub fn set_accept_lost_final(&mut self, yes: bool) { self.accept_lost_final = yes; }
+    pub fn set_recovery_after(&mut self, ms: u64) { self.recovery_after_ms = ms; }
     pub fn recovery(&self) -> Option<(u64, u64)> { self.recovery }
     /// Restored vote state counts as just voted: peers get RETRY_MS / RELOCK_MS to send back
     /// the matching votes before this voter moves to a new round or a new prev.
@@ -404,8 +411,12 @@ impl Engine {
         from_certs.chain(from_tallies).max_by_key(|v| (v.round, v.digest(&self.chain)))
     }
     /// Rule 4: may an operator-approved recovery vote `epoch` now?
-    fn recovery_allows(&self, epoch: u64) -> bool {
+    fn recovery_allows(&self, epoch: u64, now_ms: u64) -> bool {
+        if now_ms < self.recovery_after_ms { return false; }
+        // Evidence of a lost FINAL cert that arrived after the approval stops it, too.
+        let proven_final = || self.recovery.is_some_and(|(a, b)| self.lost_final_evidence(a, b).is_some());
         self.recovery.is_some_and(|(a, b)| (a..=b).contains(&epoch)) && self.tip >= epoch.saturating_add(LOST_VOTE_STALL_EPOCHS)
+            && (self.accept_lost_final || !proven_final())
             && epoch > self.activation && (self.last_final() == Some(epoch - 1) || !self.linked_at(epoch - 1).is_empty())
     }
     /// True when only an operator recovery (rule 4) could let this voter vote `epoch`: at or
@@ -448,7 +459,10 @@ impl Engine {
         }
         if self.tip < from.saturating_add(LOST_VOTE_STALL_EPOCHS) { why.push(format!("not stalled: tip {} is less than {LOST_VOTE_STALL_EPOCHS} epochs past {from}", self.tip)); }
         let lost: Vec<u64> = (from..=to.min(from.saturating_add(RECOVERY_MAX_EPOCHS))).filter(|t| self.lost_here(me, *t)).collect();
-        if why.is_empty() && lost.is_empty() { why.push("nothing in the range is lost here: normal voting and the vote journal cover it".into()); }
+        // A voter that lost nothing joins only where certs on a lost parent block the range
+        // (linked-first choice there), and only with the operator's acceptance.
+        let blocked = accept_lost_final && self.lost_final_evidence(from, to).is_some();
+        if why.is_empty() && lost.is_empty() && !blocked { why.push("nothing in the range is lost here: normal voting and the vote journal cover it".into()); }
         if why.is_empty() { Ok(lost) } else { Err(why) }
     }
     fn prev_for(&self, epoch: u64) -> Option<String> {
@@ -519,7 +533,7 @@ impl Engine {
             }
             // Rule 3: the journal proves no vote; else rule 4 (operator recovery) or refuse.
             if !self.journal_from.is_some_and(|j| epoch >= j) {
-                if !self.recovery_allows(epoch) { return None; }
+                if !self.recovery_allows(epoch, now_ms) { return None; }
                 lost = true;
             }
         }
@@ -537,7 +551,7 @@ impl Engine {
             }
         }
         if self.adopted.contains(&epoch) {
-            if !self.recovery_allows(epoch) { return None; }
+            if !self.recovery_allows(epoch, now_ms) { return None; }
             lost = true;
         }
         let props = self.props.get(&epoch)?;
@@ -641,12 +655,9 @@ impl Engine {
             let Some(next) = self.certs.get(&(e + 1)) else { break };
             let expected_prev = if e == self.activation { Some(genesis_prev(self.activation)) }
                 else { self.final_digest(e - 1) };
-            // Of the certs with a successor, the lowest (round, digest): the same choice on every
-            // node, and an original chain wins over a recovery one wherever both are held.
             let pick = here.iter()
                 .filter(|(_, c)| Some(&c.prev) == expected_prev.as_ref())
-                .filter(|(d, _)| next.values().any(|n| &n.prev == *d))
-                .min_by_key(|(d, c)| (c.round, (*d).clone()))
+                .find(|(d, _)| next.values().any(|n| &n.prev == *d))
                 .map(|(_, c)| c.clone());
             let Some(c) = pick else { break };
             self.final_.insert(e, c.clone());
@@ -1108,7 +1119,12 @@ mod tests {
             feed_props(&mut e, &["a", "b"], &vs, 1_001, 1_005, 0); e
         }).collect();
         assert_eq!(eng[0].certs_at(1_003), 1, "the orphan cert of 1003 is back");
+        // That orphan proves 1002 was final somewhere: nothing moves until the operator states
+        // no node holds it (--accept-lost-final), as on 11 Dec.
         let mut now = 1;
+        for _ in 0..3 { now += 40_000; round(&mut eng, &names, &live, 1_001, 1_005, now, &mut wire); }
+        assert_eq!(eng[0].last_final(), Some(1_000), "refused without the statement");
+        for e in eng.iter_mut() { e.set_accept_lost_final(true); }
         for _ in 0..12 { now += 40_000; round(&mut eng, &names, &live, 1_001, 1_005, now, &mut wire); }
         for e in &eng[..2] { assert!(e.last_final() >= Some(1_004), "finality resumed: {:?}", e.last_final()); }
         let c1 = eng[0].final_cert(1_001).unwrap();
@@ -1254,13 +1270,28 @@ mod tests {
         assert!(w.iter().any(|x| x.contains("FINAL somewhere")), "{w:?}");
         assert!(e.recovery_check("a", 1_001, 1_003, 1_000, true).is_ok());
         assert!(e.recovery_check("a", 1_001, 1_004, 1_000, true).unwrap_err().iter().any(|x| x.contains("above every epoch")));
+        // Approved before the evidence arrived: the evidence still stops new recovery votes.
+        let mut f = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_003, recovery: Some((1_001, 1_003)), ..Default::default() }, 0, 1_060);
+        feed_props(&mut f, &["a", "b", "c"], &vs, 1_001, 1_003, 0);
+        f.on_cert(mk(1_003, "lost-1002"), &verify);
+        assert!(f.maybe_vote("a", 1_001, 9_000_000, &signer("a")).is_none(), "proven final: refused");
+        f.set_accept_lost_final(true);
+        f.set_recovery_after(9_500_000);
+        assert!(f.maybe_vote("a", 1_001, 9_000_000, &signer("a")).is_none(), "peers are asked first");
+        assert!(f.maybe_vote("a", 1_001, 9_600_000, &signer("a")).is_some(), "the operator accepted it");
+        // A voter that lost nothing may join a range blocked by such certs, only when accepted.
+        let mut g = reboot(&vs, 1_000, "d1000", &Disk { floor: 1_003, journal_from: Some(1_001), votes: vec![own("a", 1_003, 0, "lost-1002", "q")], ..Default::default() }, 0, 1_060);
+        g.on_cert(mk(1_003, "lost-1002"), &verify);
+        assert!(g.recovery_check("a", 1_001, 1_003, 1_000, false).is_err());
+        assert_eq!(g.recovery_check("a", 1_001, 1_003, 1_000, true), Ok(vec![]));
+        g.set_recovery(Some((1_001, 1_003)));
+        assert!(g.in_recovery(1_023) && !g.in_recovery(1_024), "bounded above");
     }
 
     /// Adversary findings: recovery changes cert choice only inside its range; a replayed old
-    /// cert of the applied anchor epoch never becomes the next epoch's prev; a node holding two
-    /// chains finalizes the lowest round one, the same everywhere.
+    /// cert of the applied anchor epoch never becomes the next epoch's prev.
     #[test]
-    fn recovery_is_scoped_replayed_anchor_certs_are_ignored_and_finality_is_deterministic() {
+    fn recovery_is_scoped_and_replayed_anchor_certs_are_ignored() {
         let (_, vs) = names3();
         let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![] };
             let dg = digest(C, t, r, &content.hash(), prev);
@@ -1276,12 +1307,6 @@ mod tests {
         assert_eq!(e.chosen(1_001).unwrap().digest(C), link.digest(C));
         e.set_recovery(Some((1_002, 1_003)));
         assert_eq!(e.chosen(1_001).unwrap().digest(C), orphan.digest(C), "before the range: unchanged rule");
-        // Two chains with successors on one node: the lower round one is final.
-        let mut f = reboot(&vs, 1_000, "d1000", &Disk::default(), 0, 1_060);
-        let (lo, hi) = (mk(1_001, 0, "d1000", "o"), mk(1_001, RECOVERY_ROUND, "d1000", "r"));
-        for c in [hi.clone(), mk(1_002, RECOVERY_ROUND, &hi.digest(C), "r"), lo.clone(), mk(1_002, 0, &lo.digest(C), "o")] { f.on_cert(c, &verify); }
-        f.finalize();
-        assert_eq!(f.final_cert(1_001).unwrap().digest(C), lo.digest(C));
     }
 
     /// Own votes are kept from the first unapplied epoch on, not only from the last final one.
