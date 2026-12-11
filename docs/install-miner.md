@@ -163,3 +163,8 @@ Then set `INFERENCE_URL` to that server and `HONE_MODEL=qwen4-35b-a3b`. The node
 `/v1/models` before each Mine claim and claims no Qwen4 work unless the server reports
 serving it. Its reward weight applies from the model-weight v2 activation epoch, shipped
 with a node upgrade; until then the old rule scores it as a 3B model.
+
+For adult fiction there is an uncensored build of the same model,
+`huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF` (same hardware and server flags). Serve it
+with `--alias qwen4-35b-a3b-abliterated` and set `HONE_MODEL=qwen4-35b-a3b-abliterated`.
+It is offered only on the website and direct builds, never in app-store builds.

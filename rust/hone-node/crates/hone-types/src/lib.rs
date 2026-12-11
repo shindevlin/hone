@@ -167,9 +167,9 @@ pub const SIGNED_SERVE_HEARTBEAT_EPOCH: u64 = u64::MAX;
 /// From this Mine epoch on, `model_weight_at` drops a mixture-of-experts active-parameter
 /// suffix (a3b, a22b, ...) before reading the size, so qwen3-30b-a3b is no longer scored
 /// as a 3B model, and Qwen4-35B-A3B gets its own weight. Before it, `model_weight`
-/// applies unchanged, so replay is identical. `u64::MAX` = OFF. Consensus-critical: set
-/// a real epoch only with a coordinated upgrade (Josh's go); every node MUST match.
-pub const MODEL_WEIGHT_V2_EPOCH: u64 = u64::MAX;
+/// applies unchanged, so replay is identical. Consensus-critical: every node MUST run a
+/// binary with this value before it is reached (Josh's go, q306, 11 Dec 2026).
+pub const MODEL_WEIGHT_V2_EPOCH: u64 = 464_000;
 
 // ── Identity NFT (names as transferable assets) ─────────────────────────────────
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-

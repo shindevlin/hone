@@ -401,6 +401,8 @@ pub const USEFULNESS_WEIGHTS: &[(&str, u64)] = &[
     ("mistral-small-24b", 10), ("qwen2.5-32b", 9), ("deepseek-r1-32b", 10), ("gemma3-27b", 11),
     ("qwen3-30b-a3b", 12), ("qwen3-32b", 14), ("qwen3.5-27b", 16), ("qwen3.5-35b", 18),
     ("qwen4-35b-a3b", QWEN4_35B_A3B_WEIGHT),
+    // Uncensored for adult fiction (Josh 11 Dec): huihui-ai abliteration of the same base.
+    ("qwen4-35b-a3b-abliterated", 18),
     ("dolphin-mixtral-8x7b", 6), ("goliath-120b", 8), ("wizardlm2-8x22b", 12),
     ("llama3.3-70b", 18), ("deepseek-r1-70b", 20), ("qwen3.5-122b", 30),
 ];
@@ -1138,6 +1140,8 @@ mod tests {
             assert_eq!(model_weight_at(m, v2), w, "{m}");
         }
         assert_eq!(usefulness_weight("qwen3:30b-a3b"), Some(12));
+        assert_eq!(model_weight_at("Huihui-Qwen4-35B-A3B-abliterated-UD-IQ4_XS.gguf", v2), 18);
+        assert_eq!(model_weight_at("qwen4-35b-a3b", v2), 20);
         assert_eq!(usefulness_weight("my-qwen3-8bx"), None);
     }
 
