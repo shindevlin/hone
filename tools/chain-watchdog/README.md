@@ -17,6 +17,7 @@ What it watches, per poll, over every node in the config:
 | fork | nodes report different `seal_hash` for a block 3 under the middle node's newest | urgent |
 | quorum | fewer seal signers than the validator quorum in all of the last 3 blocks | urgent |
 | voters | core validators that sealed none of the last 3 blocks (one message for all) | act |
+| certvoters | a finality voter missing from all of the last 10 final certificates (`/api/setcert/signers`; skipped on nodes without it) | act |
 | witnesses | phone witness keys (`name@...`) offline | info |
 | node:X | RPC down, garbage, healer down, or newest/settled height far from the others | act |
 | watcher | sees no node (act) or only its own (urgent); cannot save its state (urgent) | act/urgent |
@@ -31,8 +32,9 @@ Josh), an optional JSON webhook, and `HEARTBEAT_URL`, an outside dead-man's swit
 saved poll (`/fail` while urgent). Run it on at least two machines; snooze both for maintenance.
 Use IP addresses in the config (no DNS on the alert path).
 
-Not seen: set-certificate (finality) voters are not exposed by the node API, so who stopped
-voting in the 10 Dec stall shows up only as `finality`, not by name.
+Finality voters by name need nodes with `GET /api/setcert/signers` (branch
+ash/cert-signers-endpoint-1211, next node upgrade). Until then a stall shows as `finality` only;
+with it, the finality alert also says which voter stopped signing.
 
 ## Install
 

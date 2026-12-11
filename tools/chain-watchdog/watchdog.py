@@ -26,7 +26,8 @@ DEFAULTS = {
     "finality_lag_max": 10,          # epochs between newest block and settled height
     "node_head_off_max": 10,         # epochs a node's newest block may differ from the others
     "node_settle_off_max": 120,      # epochs a node's settled height may differ from the others
-    "voter_epochs": 3,               # a voter must miss all of these settled epochs
+    "voter_epochs": 3,               # a voter must miss all of these recent blocks
+    "cert_window": 10,               # a finality voter must miss all of the last N final certificates
     "fire_chain": [2, 3],            # bad on 2 of the last 3 polls
     "fire_node": [4, 5],             # nodes and the watcher: 4 of the last 5 (rides out a restart)
     "clear_after": 3,                # good polls in a row to recover
@@ -39,7 +40,7 @@ DEFAULTS = {
     "state_file": "chain-watchdog-state.json",
 }
 LEVEL = {"head": "urgent", "finality": "urgent", "fork": "urgent", "quorum": "urgent",
-         "voters": "act", "witnesses": "info"}
+         "voters": "act", "witnesses": "info", "certvoters": "act"}
 RANK = {"urgent": 0, "act": 1, "info": 2}
 MAX_BODY = 256 * 1024
 
@@ -176,7 +177,7 @@ def observe(cfg, get, probe):
     extra["seals"] = {n: h for n, h in pmap(seal, near) if h}
 
     src = sorted(near, key=lambda o: o["head"])[(len(near) - 1) // 2]  # the middle node, never the extreme
-    urls = [f"{src['api']}/api/chain/validators/{common}"] + \
+    urls = [f"{src['api']}/api/chain/validators/{common}", f"{src['api']}/api/setcert/signers"] + \
            [f"{src['api']}/api/epoch/{common - i}" for i in range(cfg["voter_epochs"])]
 
     def fetch(u):
@@ -184,7 +185,15 @@ def observe(cfg, get, probe):
             return get(u)
         except Exception:
             return None
-    v, *eps = pmap(fetch, urls)
+    v, sg, *eps = pmap(fetch, urls)
+    try:  # finality certificate signers (nodes with /api/setcert/signers; older nodes 404 -> skipped)
+        rows = [x for x in sg["certs"] if isinstance(x, dict) and isinstance(x.get("cert"), str)][-cfg["cert_window"]:]
+        miss = [{clean(m, 80) for m in x["missing"] if isinstance(m, str)} for x in rows]
+        if rows:
+            extra["certs"] = {"last_final": nat(sg["last_final"]), "n": len(rows), "src": src["name"],
+                              "missing": sorted(set.intersection(*miss))[:64]}
+    except Exception:
+        pass
     try:
         vals = [clean(x, 80) for x in v["validators"] if isinstance(x, str)][:64]
         sealed = [{clean(x, 80) for x in e["sealed_by"] if isinstance(x, str)} for e in eps]
@@ -246,11 +255,19 @@ def judge(cfg, obs, extra, state, now):
                  f"no new block: newest block {head} unchanged for {int(stuck // 60)} min ({seen}).")
 
     lag = mid([o["head"] - o["applied"] for o in ok], low=True)
+    cv = extra.get("certs")
+    cert_note = ""
+    if cv:
+        core = [m for m in cv["missing"] if "#" not in m]
+        names = ", ".join(core[:5]) + (f" and {len(core) - 5} more" if len(core) > 5 else "")
+        r["certvoters"] = (bool(core), LEVEL["certvoters"], f"finality voters that signed none of the last {cv['n']} "
+                           f"final certificates (up to {cv['last_final']}): {names} (seen on {cv['src']}).")
+        cert_note = f" Last final certificate {cv['last_final']}" + (f"; not signing: {names}." if core else ".")
     if not healer_only:
         r["finality"] = (lag > cfg["finality_lag_max"], LEVEL["finality"],
                          f"blocks are made but not settled: settled height {head - lag} is {lag} blocks "
                          f"(~{lag // 2} min) behind the newest block {head}; transactions wait until it catches up "
-                         f"({seen}).")
+                         f"({seen}).{cert_note}")
 
     if len(ok) >= 2 and not healer_only:
         # of 2 nodes the higher is taken as right, so the stuck one is the one called behind

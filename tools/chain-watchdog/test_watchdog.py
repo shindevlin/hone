@@ -16,6 +16,7 @@ class Net:
         self.validators = ["josh", "nat", "shin", "josh@phone"]
         self.sealed = set(self.validators)
         self.quorum = 3
+        self.cert_missing = None  # list -> node has /api/setcert/signers
         self.clock = 1000  # what /api/node/info reports: the wall clock, never the chain
 
     def tick(self, epochs=2, settle=True):
@@ -47,6 +48,12 @@ class Net:
             return {"hash": "f" * 64, "payload": {"seal_hash": v["seal"]}}
         if path.startswith("/api/chain/validators/"):
             return {"validators": self.validators, "quorum_threshold": self.quorum}
+        if path == "/api/setcert/signers":
+            if self.cert_missing is None:
+                raise OSError("404")  # older node without the endpoint
+            rows = [{"height": v["applied"] - i, "cert": "f" * 64, "signers": [], "missing": self.cert_missing}
+                    for i in range(20, 0, -1)] + [{"height": v["applied"] + 1, "cert": None}]
+            return {"last_final": v["applied"], "certs": rows}
         if path.startswith("/api/epoch/"):
             return {"sealed_by": sorted(self.sealed)}
         raise AssertionError(path)
@@ -263,6 +270,32 @@ class Final(Base):
         msgs = self.polls(5)
         self.assertIn(("node:c", "ALERT"), msgs)
         self.assertNotIn(("voters", "ALERT"), msgs)
+
+
+class CertSigners(Base):
+    def test_names_finality_voter_that_stopped(self):
+        self.net.cert_missing = ["shin", "josh@phone"]
+        msgs = self.polls(6, settle=False)
+        self.assertIn(("certvoters", "ALERT"), msgs)
+        k = self.state["keys"]
+        self.assertIn("shin", k["certvoters"]["text"])
+        self.assertNotIn("josh#phone", k["certvoters"]["text"])  # witnesses are not paged
+        self.assertIn("not signing: shin", k["finality"]["text"])
+
+    def test_all_signing_is_quiet(self):
+        self.net.cert_missing = []
+        self.assertEqual(self.polls(6), [])
+
+    def test_old_nodes_without_endpoint_fall_back(self):
+        msgs = self.polls(6, settle=False)
+        self.assertIn(("finality", "ALERT"), msgs)
+        self.assertNotIn("certvoters", self.state["keys"])
+
+    def test_garbage_signers_reply_ignored(self):
+        self.net.cert_missing = [5, None, "evil_x.y/z"]
+        self.polls(4)
+        self.assertIn("certvoters", self.state["keys"])
+        self.assertIn("evil-x-y-z", self.state["keys"]["certvoters"]["text"])
 
 
 class Watcher(Base):
