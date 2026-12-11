@@ -459,6 +459,19 @@ pub fn validate_and_apply(
             chain.apply_entry(entry)?;
         }
 
+        // ── VoterSetChange (voters-1211) ─────────────────────────────────────
+        LedgerEntry::VoterSetChange { voters, from_epoch, nonce, sigs, signed_by, .. } => {
+            let _guard = chain.write_lock.lock();
+            check_not_empty(signed_by, "signed_by")?;
+            let at = AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
+            let good = crate::setcert_apply::check_voter_set_change(chain, voters, *from_epoch, *nonce, sigs, at)?;
+            // The submitter is one of the signers and pays the fee: it must sign the entry with
+            // its ACTIVE key (no one can bill another account by re-wrapping a gossiped change).
+            if !good.contains(signed_by) { bail!("'{}' must be one of the change's signers", signed_by); }
+            check_signature(chain, signed_by, entry, sig_hex, "active")?;
+            chain.apply_entry(entry)?;
+        }
+
         // ── ChainParameterSet ────────────────────────────────────────────────
         LedgerEntry::ChainParameterSet { key, value, signed_by, epoch, .. } => {
             // Read governance council from on-chain key (seeded at genesis: D5).
@@ -1974,7 +1987,18 @@ pub fn validate_and_apply(
                     post.or(act)
                 })
                 .unwrap_or(false);
-            if account_has_key {
+            // Once scheduled voter sets are on, CHANGING an existing node key needs the active
+            // key: a posting key (on a phone) must not be able to swap a voter's node key.
+            let at = AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
+            let rotates = at >= crate::setcert_apply::voter_set_epoch()
+                && chain.store.state_get(&format!("clock_reg:{}", node_id))
+                    .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                    .and_then(|v| v["pubkey"].as_str().map(str::to_owned))
+                    .is_some_and(|old| pubkey.as_deref().is_some_and(|new| new != old));
+            if rotates {
+                if !account_has_key { bail!("ClockNodeRegister: changing '{}' node key needs its active key", node_id); }
+                check_signature(chain, node_id, entry, sig_hex, "active")?;
+            } else if account_has_key {
                 check_signature(chain, node_id, entry, sig_hex, "active")
                     .or_else(|_| check_signature(chain, node_id, entry, sig_hex, "posting"))?;
             } else if let Some(pk_hex) = pubkey {
@@ -3571,6 +3595,14 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "type": "ACCOUNT_SET_PRIMARY",
                 "account": account,
                 "primary": primary,
+            }),
+        LedgerEntry::VoterSetChange { voters, from_epoch, nonce, .. } =>
+            serde_json::json!({
+                "chain_id": chain_id,
+                "type": "VOTER_SET_CHANGE",
+                "voters": voters,
+                "from_epoch": from_epoch,
+                "nonce": nonce,
             }),
         LedgerEntry::ChainParameterSet { key, value, .. } =>
             serde_json::json!({

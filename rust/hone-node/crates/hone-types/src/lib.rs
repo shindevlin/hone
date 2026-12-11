@@ -185,6 +185,14 @@ pub const SENSOR_SEATS_EPOCH: u64 = 355_140; // Josh 2026-11-04 18:44 "turn on s
 pub const BIRD_CARDS_EPOCH: u64 = u64::MAX;
 /// Decide-by certified entry sets (setcert.rs). Off until rollout + Josh OK.
 pub const SET_CERT_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:08 local "ok, build it and turn it on"
+/// On-chain, height-scheduled set-certificate voter changes (VOTER_SET_CHANGE, voters-1211).
+/// Off until Josh signs off an epoch; every node must run this code before it.
+pub const VOTER_SET_EPOCH: u64 = u64::MAX;
+/// A voter-set change takes effect at least this many epochs (2 h) after it applies, so every
+/// live node has applied it before the first epoch it governs.
+pub const VOTER_SET_DELAY: u64 = 240;
+/// ...and at most this many (7 days) ahead.
+pub const VOTER_SET_MAX_AHEAD: u64 = 20_160;
 /// Scoped "agent" key role (Josh 2026-11-10 08:25): SET_AGENT_KEY / REVOKE_AGENT_KEY, and
 /// agent-signed SENSOR_SEAT_REGISTER / NODE_ROLE_STAKE / NODE_ROLE_UNSTAKE on the account's
 /// own seats and nodes, with total agent-placed stake capped. Off until Josh signs off an epoch.

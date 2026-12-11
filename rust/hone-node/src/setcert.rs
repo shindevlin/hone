@@ -27,6 +27,13 @@
 //! persisted before they are sent and restored after a restart, so it re-sends exactly what
 //! it sent before instead of going silent or voting different content.
 //!
+//! Voter sets (voters-1211): until a VOTER_SET_CHANGE is in force an epoch's voters are the
+//! legacy set (registered full-node clocks, simple majority). A change names a fixed list from
+//! a future epoch on; from there the Byzantine quorum applies (bft_quorum: 3 of 4 survives one
+//! lying or one down voter), a voter's prev lock only moves to a higher-round cert, voting
+//! stays within VOTER_SET_DELAY/2 of what the node applied, and a node that learns a new set
+//! drops what it judged with the old one. Every check uses the set of the epoch it is about.
+//!
 //! Nodes apply final epochs strictly in order, only with every body in hand (fetched by
 //! hash over gossip when missing). Nothing is guessed: a node that lacks a cert or a body
 //! waits. Time-based rules (PROP_WAIT_MS, RETRY_MS) affect liveness only, never which
@@ -67,6 +74,41 @@ pub const D_DELAY: u64 = 60;
 fn sha(s: &[u8]) -> String { hex::encode(Sha256::digest(s)) }
 
 pub fn operator(id: &str) -> &str { id.split_once('@').map(|(o, _)| o).unwrap_or(id) }
+
+/// Most voters a scheduled set may name (bounds every per-epoch loop and message).
+pub const MAX_VOTERS: usize = 32;
+/// Fewest voters a scheduled set may name: 4 is the smallest set that survives one lying
+/// voter (and, separately, one voter down).
+pub const MIN_SCHEDULED_VOTERS: usize = 4;
+/// Byzantine quorum for a scheduled voter set of n: tolerates f = (n-1)/3 voters that lie
+/// (equivocate, sign two certs) because any two quorums share f+1 voters, one of them honest.
+/// n=4 -> 3, n=5 -> 4, n=7 -> 5. Liveness needs q voters up, so n=4 also survives one down.
+pub fn bft_quorum(n: usize) -> usize { let f = n.saturating_sub(1) / 3; ((n + f) / 2 + 1).min(n.max(1)) }
+/// What every voter-set change is signed over (sets sorted). `nonce` is the change's number
+/// (1, 2, ...) and `current` the set it replaces, so a signature can never be replayed for
+/// another change or carried over to a different history.
+pub fn voterset_message(chain: &str, nonce: u64, from_epoch: u64, voters: &[String], current: &[String]) -> String {
+    let h = |x: &[String]| { let mut v = x.to_vec(); v.sort(); v.dedup(); sha(v.join(",").as_bytes()) };
+    format!("hone-voterset:{chain}:{nonce}:{from_epoch}:{}:{}", h(voters), h(current))
+}
+
+/// The voters of an epoch. `bft` = a scheduled set (voters-1211): Byzantine quorum and a fixed
+/// list. Otherwise the legacy set (the registered full-node clocks, simple majority).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VoterSet { pub voters: Vec<String>, pub bft: bool }
+impl VoterSet {
+    pub fn quorum(&self) -> usize {
+        let n = self.voters.len();
+        if self.bft { bft_quorum(n) } else { ((n * 51 + 99) / 100).max(2).min(n.max(1)) }
+    }
+    pub fn has(&self, v: &str) -> bool { self.voters.iter().any(|x| x == v) }
+    /// A quorum of these voters among the signers, from at least MIN_OPERATORS operators.
+    pub fn quorum_ok<'a>(&self, signers: impl IntoIterator<Item = &'a String>) -> bool {
+        let mine: BTreeSet<&str> = signers.into_iter().filter(|v| self.has(v)).map(|v| v.as_str()).collect();
+        let ops: BTreeSet<&str> = mine.iter().map(|v| operator(v)).collect();
+        mine.len() >= self.quorum() && ops.len() >= MIN_OPERATORS.min(self.voters.len())
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Prop { pub epoch: u64, pub voter: String, pub hashes: Vec<String>, pub d_report: u64, pub sig: String }
@@ -130,7 +172,13 @@ struct VoteState { round: u32, prev: String, content: Content, at_ms: u64, prev_
 pub struct Engine {
     pub chain: String,
     pub activation: u64,
-    voters: Vec<String>,
+    /// Voter sets by first epoch: key 0 is the legacy set, later keys are scheduled sets
+    /// (on-chain VoterSetChange). Every check uses the set of the epoch it is about.
+    sets: BTreeMap<u64, VoterSet>,
+    /// Never PROPose or vote above this epoch (the driver sets applied_upto + VOTER_SET_DELAY/2
+    /// once scheduled sets are on), so finality can never run past a voter-set change this
+    /// node has not applied yet.
+    vote_ceiling: u64,
     props: BTreeMap<u64, BTreeMap<String, Prop>>,
     prop_first_ms: BTreeMap<u64, u64>,
     tallies: BTreeMap<String, (Vote, BTreeMap<String, String>)>,
@@ -177,7 +225,8 @@ pub struct Engine {
 impl Engine {
     pub fn new(chain: &str, activation: u64, mut voters: Vec<String>) -> Self {
         voters.sort(); voters.dedup();
-        Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
+        let sets = [(0, VoterSet { voters, bft: false })].into();
+        Engine { chain: chain.into(), activation, sets, vote_ceiling: u64::MAX, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
             anchor: None, vote_floor: 0, prop_floor: 0, recovery: None, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
@@ -238,12 +287,38 @@ impl Engine {
         if let Some(c) = self.final_.get(&epoch) { return Some(c.digest(&self.chain)); }
         self.anchor.as_ref().filter(|(e, _)| *e == epoch).map(|(_, d)| d.clone())
     }
-    pub fn voters(&self) -> &[String] { &self.voters }
-    pub fn set_voters(&mut self, mut v: Vec<String>) { v.sort(); v.dedup(); self.voters = v; }
-    pub fn quorum(&self) -> usize { ((self.voters.len() * 51 + 99) / 100).max(2).min(self.voters.len().max(1)) }
-    fn is_voter(&self, v: &str) -> bool { self.voters.iter().any(|x| x == v) }
-    /// A voter quorum (with the operator spread) among these signers.
-    pub fn quorum_signers(&self, signers: &BTreeMap<String, String>) -> bool { self.quorum_ok(signers) }
+    /// The voter set in force for `epoch`.
+    pub fn set_at(&self, epoch: u64) -> &VoterSet {
+        self.sets.range(..=epoch).next_back().map(|(_, s)| s).unwrap_or_else(|| &self.sets[&0])
+    }
+    pub fn voters_at(&self, epoch: u64) -> &[String] { &self.set_at(epoch).voters }
+    /// Replace the legacy set (key 0); scheduled sets stay.
+    pub fn set_voters(&mut self, mut v: Vec<String>) { v.sort(); v.dedup(); self.sets.insert(0, VoterSet { voters: v, bft: false }); }
+    /// Replace the scheduled sets (from_epoch, voters) with what the chain holds now. When a
+    /// set is new here, every cert, vote and finality this node holds from its epoch - 1 on
+    /// (above `applied`) was judged with the wrong set: all of it is dropped once and fetched
+    /// again, so no finality computed before the schedule was known survives.
+    pub fn set_schedule(&mut self, sched: impl IntoIterator<Item = (u64, Vec<String>)>, applied: u64) {
+        let old: BTreeSet<u64> = self.sets.keys().copied().collect();
+        self.sets.retain(|k, _| *k == 0);
+        for (from, mut v) in sched {
+            if from == 0 || v.is_empty() || v.len() > MAX_VOTERS { continue; }
+            v.sort(); v.dedup();
+            self.sets.insert(from, VoterSet { voters: v, bft: true });
+        }
+        let new_from = self.sets.keys().filter(|k| **k != 0 && !old.contains(k)).min().copied();
+        if let Some(f) = new_from { self.purge_from(f.saturating_sub(1).max(applied.saturating_add(1))); }
+    }
+    fn purge_from(&mut self, from: u64) {
+        self.final_.retain(|e, _| *e < from); self.lag_final.retain(|e, _| *e < from);
+        self.certs.retain(|e, _| *e < from); self.lag_pool.retain(|e, _| *e < from);
+        self.tallies.retain(|_, (v, _)| v.epoch < from);
+    }
+    pub fn set_vote_ceiling(&mut self, e: u64) { self.vote_ceiling = e; }
+    pub fn quorum_at(&self, epoch: u64) -> usize { self.set_at(epoch).quorum() }
+    fn is_voter(&self, v: &str, epoch: u64) -> bool { self.set_at(epoch).has(v) }
+    /// A voter quorum of `epoch`'s set (with the operator spread) among these signers.
+    pub fn quorum_signers(&self, epoch: u64, signers: &BTreeMap<String, String>) -> bool { self.quorum_ok(epoch, signers) }
     /// The hashes this voter's vote for `epoch` would carry now (PROP union plus other votes,
     /// minus decided): checked for data availability before it votes.
     pub fn vote_hashes(&self, epoch: u64) -> Option<Vec<String>> {
@@ -253,11 +328,7 @@ impl Engine {
         for (v, _) in self.tallies.values().filter(|(v, _)| v.epoch == epoch) { hs.extend(v.content.hashes.iter().cloned()); }
         Some(hs.into_iter().filter(|h| !decided.contains(h)).take(MAX_SET).collect())
     }
-    fn quorum_ok(&self, signers: &BTreeMap<String, String>) -> bool {
-        let n = signers.keys().filter(|v| self.is_voter(v)).count();
-        let ops: BTreeSet<&str> = signers.keys().filter(|v| self.is_voter(v)).map(|v| operator(v)).collect();
-        n >= self.quorum() && ops.len() >= MIN_OPERATORS.min(self.voters.len())
-    }
+    fn quorum_ok(&self, epoch: u64, signers: &BTreeMap<String, String>) -> bool { self.set_at(epoch).quorum_ok(signers.keys()) }
 
     pub fn final_cert(&self, epoch: u64) -> Option<&Cert> { self.final_.get(&epoch).or_else(|| self.lag_final.get(&epoch)) }
 
@@ -287,6 +358,12 @@ impl Engine {
         }
         n
     }
+    /// Forget every cert of `epoch` (final or not), so it is fetched again and re-checked
+    /// against the voter set this node knows now (see setcert_node: scheduled sets).
+    pub fn drop_certs(&mut self, epoch: u64) {
+        self.final_.remove(&epoch); self.lag_final.remove(&epoch);
+        self.certs.remove(&epoch); self.lag_pool.remove(&epoch);
+    }
     pub fn last_final(&self) -> Option<u64> {
         let f = self.final_.keys().next_back().copied();
         match (f, self.anchor.as_ref().map(|a| a.0)) { (Some(x), Some(y)) => Some(x.max(y)), (x, y) => x.or(y) }
@@ -310,6 +387,12 @@ impl Engine {
     pub fn chosen(&self, epoch: u64) -> Option<&Cert> {
         if let Some(c) = self.final_.get(&epoch) { return Some(c); }
         let m = self.certs.get(&epoch)?;
+        // Scheduled (Byzantine) sets: build on the HIGHEST round (a lock only ever moves up),
+        // so a cert a liar held back from an earlier round can never pull honest voters onto
+        // a second branch (adversary review 1211).
+        if self.set_at(epoch + 1).bft {
+            return m.values().max_by(|a, b| a.round.cmp(&b.round).then_with(|| b.digest(&self.chain).cmp(&a.digest(&self.chain))));
+        }
         if self.recovery.is_none() { return m.values().min_by_key(|c| (c.round, c.digest(&self.chain))); }
         if self.last_final().is_some_and(|lf| epoch <= lf) { return None; }
         // Recovery: certs chaining back to the last final epoch win over orphans (certs on a parent this
@@ -339,13 +422,21 @@ impl Engine {
         }
     }
     pub fn set_recovery(&mut self, range: Option<(u64, u64)>) { self.recovery = range; }
+    /// May a voter of `epoch` move its prev lock from `locked` to `to`? Legacy sets: yes (the
+    /// deadlock escape). Scheduled sets: only to a cert of a strictly higher round, so an
+    /// honest voter never signs two prevs that a liar could each complete.
+    fn may_relock(&self, epoch: u64, locked: &str, to: &str) -> bool {
+        if !self.set_at(epoch).bft { return true; }
+        let round = |d: &str| self.certs.get(&epoch.saturating_sub(1)).and_then(|m| m.get(d)).map(|c| c.round);
+        matches!((round(locked), round(to)), (Some(a), Some(b)) if b > a)
+    }
     fn prev_for(&self, epoch: u64) -> Option<String> {
         if epoch == self.activation { return Some(genesis_prev(self.activation)); }
         self.chosen(epoch - 1).map(|c| c.digest(&self.chain)).or_else(|| self.final_digest(epoch - 1))
     }
 
     pub fn propose(&mut self, me: &str, epoch: u64, mut hashes: Vec<String>, d_report: u64, now_ms: u64, sign: Sign) -> Option<Prop> {
-        if !self.is_voter(me) || epoch < self.activation { return None; }
+        if !self.is_voter(me, epoch) || epoch < self.activation || epoch > self.vote_ceiling { return None; }
         // One PROP per voter and epoch: never replace one already sent (peers keep the first).
         if self.own_prop(me, epoch).is_some() { return None; }
         if epoch <= self.prop_floor { return None; }
@@ -365,7 +456,7 @@ impl Engine {
     /// making it again is never a second, different PROP. It names nothing, so it cannot carry
     /// a body anywhere; peers that still hold an earlier PROP of this voter keep that one.
     pub fn propose_canonical_empty(&mut self, me: &str, epoch: u64, sign: Sign) -> Option<Prop> {
-        if !self.is_voter(me) || epoch < self.activation || self.final_.contains_key(&epoch) { return None; }
+        if !self.is_voter(me, epoch) || epoch < self.activation || epoch > self.vote_ceiling || self.final_.contains_key(&epoch) { return None; }
         if self.own_prop(me, epoch).is_some() { return None; }
         let mut p = Prop { epoch, voter: me.into(), hashes: Vec::new(), d_report: D_MIN, sig: String::new() };
         p.sig = sign(&prop_message(&self.chain, &p));
@@ -374,7 +465,7 @@ impl Engine {
     }
 
     pub fn on_prop(&mut self, p: Prop, now_ms: u64, verify: Verify) -> bool {
-        if p.epoch < self.activation || !self.is_voter(&p.voter) || p.hashes.len() > MAX_SET { return false; }
+        if p.epoch < self.activation || !self.is_voter(&p.voter, p.epoch) || p.hashes.len() > MAX_SET { return false; }
         if !verify(&p.voter, &prop_message(&self.chain, &p), &p.sig) { return false; }
         let m = self.props.entry(p.epoch).or_default();
         if m.contains_key(&p.voter) { return false; }
@@ -385,15 +476,15 @@ impl Engine {
 
     /// Vote (or re-vote a later round) for `epoch` when the rules allow it.
     pub fn maybe_vote(&mut self, me: &str, epoch: u64, now_ms: u64, sign: Sign) -> Option<Vote> {
-        if !self.is_voter(me) || epoch < self.activation || self.final_.contains_key(&epoch) { return None; }
+        if !self.is_voter(me, epoch) || epoch < self.activation || epoch > self.vote_ceiling || self.final_.contains_key(&epoch) { return None; }
         let lost = epoch <= self.vote_floor && !self.mine.contains_key(&epoch);
         if lost && !(self.recovery.is_some_and(|(a, b)| (a..=b).contains(&epoch)) && self.tip >= epoch + LOST_VOTE_STALL_EPOCHS && epoch > self.activation
             && (self.last_final() == Some(epoch - 1) || !self.linked_at(epoch - 1).is_empty())) { return None; }
         let props = self.props.get(&epoch)?;
-        let all = self.voters.iter().all(|v| props.contains_key(v));
+        let all = self.voters_at(epoch).iter().all(|v| props.contains_key(v));
         let wait = if epoch + 3 <= self.tip { CATCHUP_PROP_WAIT_MS } else { PROP_WAIT_MS };
         let waited = now_ms.saturating_sub(*self.prop_first_ms.get(&epoch).unwrap_or(&now_ms)) >= wait;
-        if !(all || (waited && props.len() >= self.quorum())) { return None; }
+        if !(all || (waited && props.keys().filter(|v| self.is_voter(v, epoch)).count() >= self.quorum_at(epoch))) { return None; }
         let decided = self.decided(epoch);
         let mut hs: BTreeSet<String> = props.values().flat_map(|p| p.hashes.iter().cloned()).collect();
         // Unions only grow: fold in what other voters already voted for this epoch.
@@ -415,7 +506,7 @@ impl Engine {
                 // after RELOCK_MS without progress (deadlock escape, see module docs).
                 let mut prev = st.prev.clone();
                 if let Some(p) = self.prev_for(epoch) {
-                    if p != prev && now_ms.saturating_sub(st.prev_locked_at) >= RELOCK_MS { prev = p; }
+                    if p != prev && now_ms.saturating_sub(st.prev_locked_at) >= RELOCK_MS && self.may_relock(epoch, &prev, &p) { prev = p; }
                 }
                 if content == st.content && prev == st.prev { return None; }
                 (st.round + 1, prev)
@@ -432,13 +523,13 @@ impl Engine {
 
     /// Tally a vote; returns a cert when this vote completes a quorum.
     pub fn on_vote(&mut self, v: Vote, verify: Verify) -> Option<Cert> {
-        if v.epoch < self.activation || !self.is_voter(&v.voter) || v.content.hashes.len() > MAX_SET { return None; }
+        if v.epoch < self.activation || !self.is_voter(&v.voter, v.epoch) || v.content.hashes.len() > MAX_SET { return None; }
         let d = v.digest(&self.chain);
         if !verify(&v.voter, &d, &v.sig) { return None; }
         let entry = self.tallies.entry(d.clone()).or_insert_with(|| (v.clone(), BTreeMap::new()));
         entry.1.insert(v.voter.clone(), v.sig.clone());
         let (vote, sigs) = (entry.0.clone(), entry.1.clone());
-        if !self.quorum_ok(&sigs) { return None; }
+        if !self.quorum_ok(vote.epoch, &sigs) { return None; }
         let cert = Cert { epoch: vote.epoch, round: vote.round, prev: vote.prev, content: vote.content, votes: sigs };
         if self.add_cert(cert.clone()) { Some(cert) } else { None }
     }
@@ -448,8 +539,8 @@ impl Engine {
         if c.epoch < self.activation || c.content.hashes.len() > MAX_SET { return false; }
         let d = c.digest(&self.chain);
         let good: BTreeMap<String, String> = c.votes.iter()
-            .filter(|(v, s)| self.is_voter(v) && verify(v, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
-        if !self.quorum_ok(&good) { return false; }
+            .filter(|(v, s)| self.is_voter(v, c.epoch) && verify(v, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
+        if !self.quorum_ok(c.epoch, &good) { return false; }
         let c = Cert { votes: good, ..c };
         // Behind our own finality and not held as final: keep it for a lagging applier.
         if self.last_final().is_some_and(|lf| c.epoch <= lf) && !self.final_.contains_key(&c.epoch) {
@@ -530,10 +621,22 @@ mod tests {
     /// its last final epoch (as chain state holds it), then fetches final certs like the
     /// "certs" gossip request does.
     fn run_r(seed: u64, voters: &[&str], epochs: u64, drop_pct: u64, restart: Option<(usize, u64)>) -> Vec<Vec<(u64, String)>> {
+        run_s(seed, voters, &[], &[], epochs, drop_pct, restart)
+    }
+
+    /// `voters`: everyone who ever votes (first legacy set = all of them unless `sched` names
+    /// sets); `sched`: scheduled sets (from_epoch, voters) every node knows; `down`: indexes
+    /// of voters that are off the whole run (send nothing, receive nothing).
+    fn run_s(seed: u64, voters: &[&str], sched: &[(u64, &[&str])], down: &[usize], epochs: u64, drop_pct: u64,
+        restart: Option<(usize, u64)>) -> Vec<Vec<(u64, String)>>
+    {
         let act = 1_000;
         let vs: Vec<String> = voters.iter().map(|s| s.to_string()).collect();
         let n = vs.len() + 1; // + observer
-        let mut eng: Vec<Engine> = (0..n).map(|_| Engine::new("hone-test", act, vs.clone())).collect();
+        let schedule: Vec<(u64, Vec<String>)> = sched.iter().map(|(f, v)| (*f, v.iter().map(|x| x.to_string()).collect())).collect();
+        let legacy: Vec<String> = schedule.iter().find(|(f, _)| *f == 0).map(|(_, v)| v.clone()).unwrap_or_else(|| vs.clone());
+        let mk = || { let mut e = Engine::new("hone-test", act, legacy.clone()); e.set_schedule(schedule.clone(), 0); e };
+        let mut eng: Vec<Engine> = (0..n).map(|_| mk()).collect();
         let mut rng = Rng(seed | 1);
         // queue of (deliver_at_ms, to, msg)
         let mut q: VecDeque<(u64, usize, Msg)> = VecDeque::new();
@@ -548,7 +651,7 @@ mod tests {
                     let lf = eng[r].last_final().expect("restart after some finality");
                     let dg = eng[r].final_digest(lf).unwrap();
                     let mv = eng[r].max_voted().unwrap_or(0);
-                    eng[r] = Engine::new("hone-test", act, vs.clone());
+                    eng[r] = mk();
                     eng[r].resume(lf, dg);
                     eng[r].set_vote_floor(mv);
                     q.retain(|(_, to, _)| *to != r); // in-flight messages to it are lost
@@ -564,6 +667,7 @@ mod tests {
             // entries (late gossip): what it misses it proposes at a later epoch.
             if phase == 5 && epoch < act + epochs {
                 for (i, v) in vs.iter().enumerate() {
+                    if down.contains(&i) { continue; }
                     let mut held = Vec::new();
                     for (k, es) in all_entries.iter().enumerate() {
                         let due = act + k as u64;
@@ -584,6 +688,7 @@ mod tests {
             while !due.is_empty() {
                 let k = (rng.next() as usize) % due.len();
                 let (_, to, m) = due.swap_remove(k);
+                if down.contains(&to) { continue; }
                 if rng.next() % 100 < drop_pct { q.push_back((t + 2_000 + rng.next() % 5_000, to, m)); continue; }
                 match m {
                     Msg::P(p) => { eng[to].on_prop(p, t, &verify); }
@@ -596,6 +701,7 @@ mod tests {
                 }
             }
             for (i, v) in vs.iter().enumerate() {
+                if down.contains(&i) { continue; }
                 for e in act..=epoch {
                     let s = signer(v);
                     if let Some(vote) = eng[i].maybe_vote(v, e, t, &s) {
@@ -793,6 +899,156 @@ mod tests {
         assert!(e.on_vote(v2, &verify).is_none(), "two seats of one operator are not a quorum");
         let mut f = v.clone(); f.voter = "shin".into(); f.sig = "shin|bogus".into();
         assert!(e.on_vote(f, &verify).is_none());
+    }
+
+    // ── Scheduled voter sets (voters-1211) ───────────────────────────────────────────
+
+    #[test]
+    fn bft_quorum_survives_one_liar_and_keeps_liveness() {
+        assert_eq!((1..=8).map(bft_quorum).collect::<Vec<_>>(), vec![1, 2, 2, 3, 4, 4, 5, 6]);
+        for n in 1..=MAX_VOTERS {
+            let (q, f) = (bft_quorum(n), (n - 1) / 3);
+            assert!(2 * q >= n + f + 1, "n={n}: two quorums share an honest voter");
+            assert!(n - q >= f, "n={n}: f voters down still leaves a quorum");
+        }
+    }
+
+    fn sv(v: &[&str]) -> Vec<String> { v.iter().map(|x| x.to_string()).collect() }
+    fn vote(e: u64, who: &str, hashes: &[&str]) -> Vote {
+        let content = Content { hashes: sv(hashes), reports: vec![] };
+        let mut v = Vote { epoch: e, round: 0, voter: who.into(), prev: genesis_prev(10), content, sig: String::new() };
+        v.sig = signer(who)(&v.digest("c"));
+        v
+    }
+
+    /// The reason scheduled sets use the Byzantine quorum: a voter that signs two different
+    /// sets for one epoch. With 3 voters at the legacy 2-of-3, it makes two certs (a fork the
+    /// moment each gets built on). With 4 at 3-of-4 it can only complete one of them.
+    #[test]
+    fn an_equivocating_voter_cannot_certify_two_sets() {
+        let mut legacy = Engine::new("c", 10, sv(&["a", "b", "m"]));
+        for v in [vote(10, "a", &["x"]), vote(10, "m", &["x"]), vote(10, "b", &["y"]), vote(10, "m", &["y"])] { legacy.on_vote(v, &verify); }
+        assert_eq!(legacy.certs_at(10), 2, "legacy 2-of-3: the liar completes both");
+        let mut bft = Engine::new("c", 10, sv(&["a", "b", "m"]));
+        bft.set_schedule([(10, sv(&["a", "b", "c", "m"]))], 0);
+        for v in [vote(10, "a", &["x"]), vote(10, "c", &["x"]), vote(10, "m", &["x"]), vote(10, "b", &["y"]), vote(10, "m", &["y"])] { bft.on_vote(v, &verify); }
+        assert_eq!(bft.certs_at(10), 1, "3-of-4: only one set can be certified");
+    }
+
+    /// Voters retired by a change no longer count from its epoch; added ones do. Before it,
+    /// the legacy set and rule stand, so turning this on changes nothing until a change lands.
+    #[test]
+    fn retired_voters_stop_counting_at_the_change_epoch() {
+        let mut e = Engine::new("c", 10, sv(&["a", "b", "c"]));
+        e.set_schedule([(20, sv(&["a", "b", "d"]))], 0);
+        assert_eq!((e.quorum_at(19), e.quorum_at(20)), (2, 2));
+        e.on_vote(vote(19, "a", &[]), &verify);
+        assert!(e.on_vote(vote(19, "c", &[]), &verify).is_some(), "c still votes at 19");
+        e.on_vote(vote(20, "a", &[]), &verify);
+        assert!(e.on_vote(vote(20, "c", &[]), &verify).is_none(), "c is retired at 20");
+        assert!(e.on_vote(vote(20, "d", &[]), &verify).is_some(), "d is added at 20");
+        assert!(e.propose("c", 20, vec![], 3, 0, &signer("c")).is_none());
+        assert!(e.propose("d", 19, vec![], 3, 0, &signer("d")).is_none());
+        // A gossiped cert of 20 signed by retired voters is refused.
+        let mut f = Engine::new("c", 10, sv(&["a", "b", "c"]));
+        f.set_schedule([(20, sv(&["a", "b", "d"]))], 0);
+        let v1 = vote(20, "b", &[]); let v2 = vote(20, "c", &[]);
+        let forged = Cert { epoch: 20, round: 0, prev: v1.prev.clone(), content: v1.content.clone(),
+            votes: [("b".to_string(), v1.sig), ("c".to_string(), v2.sig)].into() };
+        assert!(!f.on_cert(forged, &verify));
+    }
+
+    fn cert_at(e: u64, round: u32, prev: &str, hashes: &[&str], who: &[&str]) -> Cert {
+        let content = Content { hashes: sv(hashes), reports: vec![] };
+        let d = digest("c", e, round, &content.hash(), prev);
+        Cert { epoch: e, round, prev: prev.into(), content, votes: who.iter().map(|w| (w.to_string(), signer(w)(&d))).collect() }
+    }
+
+    /// Adversary 1211 #1: a liar holds back a round-0 cert X0 while round-1 cert X1 goes
+    /// public; honest voters lock T+1 on X1. Under a scheduled set they never move to X0
+    /// (lower round), so the liar cannot get honest signatures on two prevs.
+    #[test]
+    fn a_held_back_lower_round_cert_never_moves_an_honest_lock() {
+        let mut e = Engine::new("c", 10, sv(&["a", "b", "m"]));
+        e.set_schedule([(10, sv(&["a", "b", "d", "m"]))], 0);
+        let g = genesis_prev(10);
+        let x1 = cert_at(10, 1, &g, &["x"], &["a", "b", "m"]);
+        assert!(e.on_cert(x1.clone(), &verify));
+        e.on_prop(Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, sig: signer("b")(&prop_message("c", &Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, sig: String::new() })) }, 0, &verify);
+        e.propose("a", 11, vec![], 3, 0, &signer("a"));
+        e.on_prop(Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, sig: signer("d")(&prop_message("c", &Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, sig: String::new() })) }, 0, &verify);
+        let v = e.maybe_vote("a", 11, 10_000, &signer("a")).expect("a votes 11");
+        assert_eq!(v.prev, x1.digest("c"));
+        let x0 = cert_at(10, 0, &g, &["y"], &["a", "b", "m"]);
+        assert!(e.on_cert(x0.clone(), &verify));
+        assert_eq!(e.chosen(10).unwrap().digest("c"), x1.digest("c"), "highest round stays chosen");
+        for t in [10_000 + RELOCK_MS + RETRY_MS, 10_000 + 3 * RELOCK_MS] {
+            if let Some(v) = e.maybe_vote("a", 11, t, &signer("a")) { assert_eq!(v.prev, x1.digest("c"), "lock moved down"); }
+        }
+    }
+
+    /// Adversary 1211 #3: finality a node computed before it knew a scheduled set is dropped
+    /// when the set arrives (and fetched again), never kept.
+    #[test]
+    fn learning_a_schedule_drops_finality_judged_with_the_old_set() {
+        let mut e = Engine::new("c", 10, sv(&["a", "b", "c"]));
+        let g = genesis_prev(10);
+        let c10 = cert_at(10, 0, &g, &["p"], &["a", "b"]);
+        let c11 = cert_at(11, 0, &c10.digest("c"), &["q"], &["a", "b"]);
+        let c12 = cert_at(12, 0, &c11.digest("c"), &[], &["a", "b"]);
+        for c in [c10, c11, c12] { assert!(e.on_cert(c, &verify)); }
+        e.finalize();
+        assert!(e.final_cert(11).is_some());
+        e.set_schedule([(12, sv(&["a", "b", "c", "d"]))], 10);
+        assert!(e.final_cert(10).is_some(), "applied-and-before untouched");
+        assert!(e.final_cert(11).is_none() && e.certs_at(12) == 0, "11 was final only by a 2-signer cert of 12");
+        e.set_schedule([(12, sv(&["a", "b", "c", "d"]))], 10);
+        assert_eq!(e.final_cert(10).map(|c| c.epoch), Some(10), "a known schedule purges nothing again");
+    }
+
+    /// Adversary 1211 (forgery #2): finality never outruns apply by more than the ceiling.
+    #[test]
+    fn the_vote_ceiling_stops_props_and_votes_above_it() {
+        let mut e = Engine::new("c", 10, sv(&["a", "b", "c"]));
+        e.set_vote_ceiling(11);
+        assert!(e.propose("a", 12, vec![], 3, 0, &signer("a")).is_none());
+        assert!(e.propose_canonical_empty("a", 12, &signer("a")).is_none());
+        assert!(e.propose("a", 11, vec![], 3, 0, &signer("a")).is_some());
+    }
+
+    /// Simulated gossip: 3 legacy voters, then a 4th added at 1015 (3-of-4). One of the old
+    /// voters is down the whole run (nebra today): the chain keeps finalizing before and after
+    /// the change, and every live node finalizes the same certs.
+    #[test]
+    fn one_voter_down_never_stalls_across_a_voter_set_change() {
+        for seed in [3u64, 11, 77, 2024] {
+            let fin = run_s(seed, &["a", "b", "c", "d"], &[(0, &["a", "b", "c"]), (1_015, &["a", "b", "c", "d"])], &[2], 40, 10, None);
+            let live: Vec<&Vec<(u64, String)>> = fin.iter().enumerate().filter(|(i, _)| *i != 2).map(|(_, f)| f).collect();
+            assert!(live[0].iter().any(|(e, _)| *e >= 1_030), "seed {seed}: finality crossed the change, got {}", live[0].len());
+            for f in &live { let k = live[0].len().min(f.len()); assert_eq!(&live[0][..k], &f[..k], "seed {seed} diverged"); }
+        }
+    }
+
+    /// Two of four down: no quorum, so nothing past the change is final, and nothing forks.
+    #[test]
+    fn two_of_four_down_stalls_safely() {
+        let fin = run_s(5, &["a", "b", "c", "d"], &[(0, &["a", "b"]), (1_005, &["a", "b", "c", "d"])], &[2, 3], 20, 0, None);
+        for (i, f) in fin.iter().enumerate() {
+            if i == 2 || i == 3 { continue; }
+            assert!(f.iter().any(|(e, _)| *e >= 1_002), "node {i}: legacy a+b finalized before the change");
+            assert!(f.iter().all(|(e, _)| *e < 1_005), "node {i} finalized without a quorum");
+        }
+    }
+
+    /// A voter that is behind (restarts mid-run and fetches certs) catches up under a
+    /// scheduled set and agrees with the others.
+    #[test]
+    fn a_lagging_voter_catches_up_under_a_scheduled_set() {
+        let fin = run_s(9, &["a", "b", "c", "d"], &[(1_003, &["a", "b", "c", "d"])], &[], 40, 10, Some((3, 400)));
+        // The restarted node holds finality only from where it resumed: compare shared epochs.
+        let base: BTreeMap<u64, String> = fin[0].iter().cloned().collect();
+        for f in &fin { for (e, d) in f { if let Some(b) = base.get(e) { assert_eq!(b, d, "epoch {e} diverged"); } } }
+        assert!(fin[3].iter().any(|(e, _)| *e >= 1_025), "restarted voter caught up: {}", fin[3].len());
     }
 
     #[test]

@@ -96,7 +96,7 @@ pub fn required_capability(entry: &LedgerEntry) -> Capability {
         | E::SetAgentKey { .. } | E::RevokeAgentKey { .. } => Rotate,
 
         // ── Govern: chain governance / protocol admin ────────────────────────
-        E::ChainParameterSet { .. } | E::GovernancePropose { .. } | E::GovernanceVote { .. }
+        E::ChainParameterSet { .. } | E::VoterSetChange { .. } | E::GovernancePropose { .. } | E::GovernanceVote { .. }
         | E::GovernanceFinalize { .. } | E::SlashValidator { .. } | E::SlashAppeal { .. }
         | E::ClockDoubleSignEvidence { .. } | E::SpamGateSet { .. } | E::SpamGateClear { .. }
         | E::OracleFeedCreate { .. } | E::OracleFeedFinalize { .. }

@@ -140,8 +140,16 @@ pub fn body_wait_alert(stall: &mut (u64, u64), next: u64, cur: u64) -> Option<u6
     (waited >= BODY_HALT_EPOCHS).then_some(waited)
 }
 
-fn voters_now(chain: &Chain) -> Vec<String> {
-    crate::clock::reward_voters(&crate::clock::registered_clock_nodes(&chain.store, chain.current_epoch()))
+fn voters_now(chain: &Chain) -> Vec<String> { sa::legacy_voters(chain) }
+/// Legacy set plus the scheduled sets this node's applied state holds.
+fn refresh_sets(e: &mut Engine, chain: &Chain) {
+    let applied = sa::applied_upto(chain);
+    e.set_voters(voters_now(chain));
+    e.set_schedule(sa::voter_schedule(chain), applied);
+    // Once scheduled sets are on, finality never runs more than half the change delay ahead
+    // of what this node applied, so every set change is known before the epochs it governs.
+    let on = chain.current_epoch() >= sa::voter_set_epoch();
+    e.set_vote_ceiling(if on { applied.saturating_add(hone_types::VOTER_SET_DELAY / 2) } else { u64::MAX });
 }
 
 /// The engine once the driver has built it; None while it is starting.
@@ -150,6 +158,7 @@ pub fn try_engine() -> Option<&'static Mutex<Engine>> { ENGINE.get() }
 pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
     ENGINE.get_or_init(|| {
         let mut e = Engine::new(&chain.chain_id, sa::activation(), voters_now(chain));
+        e.set_schedule(sa::voter_schedule(chain), sa::applied_upto(chain));
         // After a restart, continue from the last applied epoch (its final cert is in state).
         let up = sa::applied_upto(chain);
         if up >= sa::activation() {
@@ -222,7 +231,11 @@ fn record_voted(epoch: u64) {
 }
 
 fn verifier(chain: &Chain) -> impl Fn(&str, &str, &str) -> bool + '_ {
-    move |voter: &str, msg: &str, sig: &str| crate::verify_clock_signature(chain, voter, msg.as_bytes(), sig).is_ok()
+    // Once scheduled sets are on, consensus messages verify only under the voter's node key
+    // or its account ACTIVE key, never the posting key (it sits on phones; adversary 1211).
+    let strict = chain.current_epoch() >= sa::voter_set_epoch();
+    move |voter: &str, msg: &str, sig: &str| if strict { sa::keys_signed(chain, voter, msg, sig, true) }
+        else { crate::verify_clock_signature(chain, voter, msg.as_bytes(), sig).is_ok() }
 }
 
 fn sign_with(sk: &ed25519_dalek::SigningKey) -> impl Fn(&str) -> String + '_ {
@@ -246,7 +259,7 @@ pub async fn on_seal(chain: &Arc<Chain>, cmd_tx: &tokio::sync::mpsc::Sender<NetC
     let hashes = sa::due_hashes(chain, t);
     let p = {
         let mut e = engine(chain).lock();
-        e.set_voters(voters_now(chain));
+        refresh_sets(&mut e, chain);
         e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
         let p = e.propose(me, t, hashes, sa::d_report(), now_ms(), &sign_with(sk));
         if p.is_some() { persist_own(&e, me); }
@@ -352,7 +365,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         let guard_ready = crate::sign_guard::ready();
         let (new, rb, finals) = {
             let mut e = engine(&chain).lock();
-            e.set_voters(voters_now(&chain));
+            refresh_sets(&mut e, &chain);
             let (mut new, mut rb) = (Vec::new(), Vec::new());
             if let (true, true, Some(k)) = (is_clock, guard_ready, sk.as_ref().as_ref()) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
@@ -438,6 +451,19 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 }
                 break;
             };
+            // A scheduled set is re-checked against applied state before its epoch applies: a
+            // cert a node accepted while it did not yet know the set (lagging, or signed by
+            // voters already retired) is never applied: it is dropped and fetched again.
+            if let Some(why) = sa::scheduled_quorum_fails(&chain, &cert) {
+                if !APPLY.lock().2 {
+                    crate::state_healer::raise_alert(next, format!("setcert: epoch {next} cert {why}; applying halted"));
+                    tracing::error!("[setcert] HEALER ALERT: epoch {} cert {}; applying halted", next, why);
+                }
+                APPLY.lock().2 = true;
+                // Fetched again below and re-verified with the set applied state now holds.
+                engine(&chain).lock().drop_certs(next);
+                break;
+            }
             match sa::apply_final(&chain, &cert) {
                 Ok(_) => {
                     let was = STALL.lock().0 == next;

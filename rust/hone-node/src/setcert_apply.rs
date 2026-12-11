@@ -28,6 +28,128 @@ thread_local! { pub static TEST_EPOCH: std::cell::Cell<Option<u64>> = const { st
 
 pub fn active(epoch: u64) -> bool { epoch >= activation() }
 
+// ── Scheduled voter sets (voters-1211) ───────────────────────────────────────────────
+/// Scheduled set by first epoch (zero-padded hex, so keys sort by epoch).
+const VOTERSET_PREFIX: &str = "setcert_voterset:";
+const VOTERSET_NONCE: &str = "setcert_voterset_nonce";
+
+pub fn voter_set_epoch() -> u64 {
+    #[cfg(test)]
+    if let Some(v) = TEST_VOTER_SET_EPOCH.with(|c| c.get()) { return v; }
+    hone_types::VOTER_SET_EPOCH
+}
+#[cfg(test)]
+thread_local! { pub static TEST_VOTER_SET_EPOCH: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }
+
+/// Every scheduled set the chain holds, (from_epoch, voters), oldest first.
+pub fn voter_schedule(chain: &Chain) -> Vec<(u64, Vec<String>)> {
+    chain.store.state_scan_prefix(VOTERSET_PREFIX).into_iter().filter_map(|(k, v)| {
+        let from = u64::from_str_radix(k.strip_prefix(VOTERSET_PREFIX)?, 16).ok()?;
+        Some((from, serde_json::from_slice::<Vec<String>>(&v).ok()?))
+    }).collect()
+}
+/// The legacy set: registered full-node clocks as of now (what every node used before 1211).
+pub fn legacy_voters(chain: &Chain) -> Vec<String> {
+    crate::clock::reward_voters(&crate::clock::registered_clock_nodes(&chain.store, chain.current_epoch()))
+}
+/// The voter set in force for `epoch` as this node's applied state knows it.
+pub fn voter_set_at(chain: &Chain, epoch: u64) -> setcert::VoterSet {
+    let mut e = setcert::Engine::new(&chain.chain_id, 0, legacy_voters(chain));
+    e.set_schedule(voter_schedule(chain), 0);
+    e.set_at(epoch).clone()
+}
+fn voterset_nonce(chain: &Chain) -> u64 { read_u64(chain, VOTERSET_NONCE).unwrap_or(0) }
+
+/// The node key a voter registered (clock_reg pubkey), if it is a well-formed key.
+fn node_key(chain: &Chain, voter: &str) -> Option<String> {
+    chain.store.state_get(&format!("clock_reg:{voter}")).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["pubkey"].as_str().map(str::to_owned)).filter(|k| k.len() == 64 && hex::decode(k).is_ok())
+}
+/// `sig` over `msg` by the voter's account ACTIVE key, or (with `node`) its node key. Never
+/// the posting key, which sits on phones. Set changes pass node = false: a node key can be
+/// re-registered with a posting signature, so it must not speak for the voter set.
+pub fn keys_signed(chain: &Chain, voter: &str, msg: &str, sig: &str, node: bool) -> bool {
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let mut keys: Vec<String> = Vec::new();
+    if node { if let Some(pk) = node_key(chain, voter) { keys.push(pk); } }
+    if let Ok(Some(a)) = chain.store.get_account(voter) { if let Some(k) = a["keys"]["active"].as_str() { keys.push(k.to_owned()); } }
+    let Some(sig) = hex::decode(sig).ok().and_then(|b| <[u8; 64]>::try_from(b).ok()) else { return false };
+    let sig = Signature::from_bytes(&sig);
+    keys.iter().any(|k| hex::decode(k).ok().and_then(|b| <[u8; 32]>::try_from(b).ok())
+        .and_then(|a| VerifyingKey::from_bytes(&a).ok()).is_some_and(|vk| vk.verify_strict(msg.as_bytes(), &sig).is_ok()))
+}
+
+/// The rules of a VoterSetChange applied at epoch `at` (see LedgerEntry::VoterSetChange).
+pub fn check_voter_set_change(chain: &Chain, voters: &[String], from_epoch: u64, nonce: u64,
+    sigs: &BTreeMap<String, String>, at: u64) -> anyhow::Result<Vec<String>>
+{
+    use anyhow::ensure;
+    ensure!(at >= voter_set_epoch(), "voter-set changes are not active");
+    let mut v = voters.to_vec(); v.sort(); v.dedup();
+    ensure!(v.len() == voters.len(), "duplicate voter");
+    ensure!(sigs.len() <= 2 * setcert::MAX_VOTERS, "too many signatures");
+    ensure!(v.len() >= setcert::MIN_SCHEDULED_VOTERS && v.len() <= setcert::MAX_VOTERS,
+        "a voter set names {}..={} voters", setcert::MIN_SCHEDULED_VOTERS, setcert::MAX_VOTERS);
+    for x in &v {
+        ensure!(hone_types::parse_device_clock_id(x).is_none(), "'{x}' is a device seat, not a full node");
+        ensure!(chain.store.get_account(x)?.is_some(), "'{x}' is not an account");
+        ensure!(node_key(chain, x).is_some(), "'{x}' has no registered node key");
+    }
+    // One voter per operator: "survives one down" must not hinge on one operator's single node.
+    let ops: std::collections::BTreeSet<&str> = v.iter().map(|x| setcert::operator(x)).collect();
+    ensure!(ops.len() == v.len(), "each voter must be a different operator");
+    ensure!(from_epoch >= at.saturating_add(hone_types::VOTER_SET_DELAY), "from_epoch must be at least {} epochs ahead", hone_types::VOTER_SET_DELAY);
+    ensure!(from_epoch <= at.saturating_add(hone_types::VOTER_SET_MAX_AHEAD), "from_epoch is more than {} epochs ahead", hone_types::VOTER_SET_MAX_AHEAD);
+    ensure!(nonce == voterset_nonce(chain) + 1, "nonce must be {}", voterset_nonce(chain) + 1);
+    // Who may sign: the set in force at `at` (a pending change, not yet in force, can be
+    // replaced by it). While that is still the legacy set, which anyone can join by staking a
+    // clock, only its members on the governance council count (Sybil stakers do not).
+    let mut cur = voter_set_at(chain, at);
+    if !cur.bft {
+        let gov = crate::tx::governance_keys(chain);
+        cur.voters.retain(|x| gov.contains(x));
+        ensure!(cur.voters.len() >= 2, "the legacy voters hold fewer than 2 council members");
+    }
+    let msg = setcert::voterset_message(&chain.chain_id, nonce, from_epoch, &v, &cur.voters);
+    // Only signers that matter are verified (bounds the ed25519 work of a junk entry).
+    let good: Vec<String> = sigs.iter().filter(|(k, _)| cur.has(k) || v.contains(k))
+        .filter(|(k, s)| keys_signed(chain, k, &msg, s, false)).map(|(k, _)| k.clone()).collect();
+    ensure!(cur.quorum_ok(good.iter()), "needs a quorum ({}) of the current voters", cur.quorum());
+    for x in &v { ensure!(cur.has(x) || good.contains(x), "added voter '{x}' has not signed"); }
+    Ok(good)
+}
+/// The scheduled set governing `epoch`, if any. No legacy scan: this runs for every applied epoch.
+fn scheduled_set(chain: &Chain, epoch: u64) -> Option<setcert::VoterSet> {
+    let (_, voters) = voter_schedule(chain).into_iter().filter(|(f, _)| *f <= epoch).last()?;
+    Some(setcert::VoterSet { voters, bft: true })
+}
+/// An unavailability statement counts for the set with this content hash, and, under a
+/// scheduled set, only with a quorum of that set (it may have been accepted while this node
+/// still judged by the legacy set; adversary review 1211).
+fn unavail_applies(chain: &Chain, u: &setcert::Unavail, content_hash: &str) -> bool {
+    u.content_hash == content_hash && scheduled_set(chain, u.epoch).is_none_or(|s| s.quorum_ok(u.sigs.keys()))
+}
+/// Some(reason) when `cert`'s epoch is governed by a scheduled set (as applied state knows
+/// it now) and its signers are not a quorum of that set. None for legacy epochs (unchanged).
+pub fn scheduled_quorum_fails(chain: &Chain, cert: &Cert) -> Option<String> {
+    let set = scheduled_set(chain, cert.epoch)?;
+    if set.quorum_ok(cert.votes.keys()) { return None; }
+    Some(format!("lacks a quorum ({}) of the scheduled voters", set.quorum()))
+}
+/// Apply a checked change: the set governs `from_epoch` on; a change still pending (not yet
+/// in force) is replaced by it.
+pub fn store_voter_set(chain: &Chain, voters: &[String], from_epoch: u64, nonce: u64) -> anyhow::Result<()> {
+    let at = crate::tx::AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
+    for (f, _) in voter_schedule(chain).into_iter().filter(|(f, _)| *f > at) {
+        chain.store.state_delete(&format!("{VOTERSET_PREFIX}{f:016x}"))?;
+    }
+    let mut v = voters.to_vec(); v.sort(); v.dedup();
+    chain.store.state_set(&format!("{VOTERSET_PREFIX}{from_epoch:016x}"), &serde_json::to_vec(&v)?)?;
+    chain.store.state_set(VOTERSET_NONCE, nonce.to_string().as_bytes())?;
+    info!("[setcert] voter set #{nonce} scheduled from epoch {from_epoch}: {}", v.join(", "));
+    Ok(())
+}
+
 /// Reward race (2026-11-15). Rewards and applied sets mutate the same balances from two loops,
 /// in whatever interleaving each node happens to run:
 ///  - the reward driver paid epoch E from the inputs present when it reached E
@@ -373,7 +495,7 @@ pub fn on_unavail(chain: &Chain, e: &setcert::Engine, mut u: setcert::Unavail, v
     cur.sigs.extend(good);
     let out = cur.clone();
     drop(m);
-    if e.quorum_signers(&out.sigs) {
+    if e.quorum_signers(out.epoch, &out.sigs) {
         let _ = chain.store.state_set(&format!("{UNAVAIL_PREFIX}{:016x}", out.epoch), &serde_json::to_vec(&out).unwrap_or_default());
         tracing::warn!("[setcert] epoch {}: quorum unavailability certificate for {} bodies ({} signers)", out.epoch, out.hashes.len(), out.sigs.len());
     }
@@ -495,7 +617,7 @@ pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
     // A quorum unavailability certificate for exactly this set: those bodies are left out
     // everywhere (even where present), recorded as rejected, so every node applies the same.
     let un: std::collections::BTreeSet<String> = unavail_for(chain, t)
-        .filter(|u| u.content_hash == cert.content.hash())
+        .filter(|u| unavail_applies(chain, u, &cert.content.hash()))
         .map(|u| u.hashes.into_iter().collect()).unwrap_or_default();
     for h in &cert.content.hashes {
         if un.contains(h) { continue; }
@@ -1693,5 +1815,162 @@ mod tests {
         let c = eng[0].chosen(act).expect("`act` certifies");
         assert!(!c.content.hashes.contains(&lost));
         TEST_EPOCH.with(|c| c.set(None));
+    }
+
+    // ── Scheduled voter sets (voters-1211) ───────────────────────────────────────────
+    struct Vs { c: Chain, _d: tempfile::TempDir, keys: BTreeMap<String, SigningKey> }
+    /// a, b, c are the legacy voters (registered node keys, staked); d is a registered node
+    /// with no stake (not a voter); e has no node key. Chain past the bootstrap grace.
+    fn vs_chain() -> Vs {
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(Some(0)));
+        let (c, d) = chain("vs");
+        let mut keys = BTreeMap::new();
+        for (i, who) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+            let node = SigningKey::from_bytes(&[i as u8 + 1; 32]);
+            let active = SigningKey::from_bytes(&[i as u8 + 101; 32]);
+            c.apply_entry(&LedgerEntry::AccountCreate { account: (*who).into(),
+                keys: [("active".to_string(), hex::encode(active.verifying_key().to_bytes()))].into_iter().collect(),
+                chain_proofs: vec![], epoch: 0, funded_by: None, machine_fingerprint: None }).unwrap();
+            c.apply_entry(&LedgerEntry::GenesisAlloc { account: (*who).into(), amount: 1_000_000_000_000,
+                token: hone_types::NATIVE_TOKEN.into() }).unwrap();
+            if *who != "e" {
+                let stake = if *who == "d" { 0 } else { 1 };
+                c.store.state_set(&format!("clock_reg:{who}"), serde_json::json!({ "pubkey": hex::encode(node.verifying_key().to_bytes()), "stake": stake }).to_string().as_bytes()).unwrap();
+            }
+            keys.insert(format!("{who}:node"), node);
+            keys.insert(format!("{who}:active"), active);
+        }
+        c.apply_entry(&LedgerEntry::EpochSeal { node_id: "a".into(), epoch: 300_000, timestamp: 0,
+            seal_hash: "s".into(), signature: None, node_version: None }).unwrap();
+        assert_eq!(legacy_voters(&c), vec!["a", "b", "c"]);
+        c.store.state_set("chain_param:governance_keys", br#"["a","b","c"]"#).unwrap();
+        Vs { c, _d: d, keys }
+    }
+    impl Vs {
+        fn sigs(&self, who: &[&str], key: &str, nonce: u64, from: u64, voters: &[&str]) -> BTreeMap<String, String> {
+            let v: Vec<String> = voters.iter().map(|x| x.to_string()).collect();
+            let m = setcert::voterset_message("hone-test", nonce, from, &v, &["a".into(), "b".into(), "c".into()]);
+            who.iter().map(|w| (w.to_string(), hex::encode(self.keys[&format!("{w}:{key}")].sign(m.as_bytes()).to_bytes()))).collect()
+        }
+        fn check(&self, voters: &[&str], from: u64, nonce: u64, sigs: &BTreeMap<String, String>) -> anyhow::Result<()> {
+            let v: Vec<String> = voters.iter().map(|x| x.to_string()).collect();
+            check_voter_set_change(&self.c, &v, from, nonce, sigs, 300_000).map(|_| ())
+        }
+    }
+
+    #[test]
+    fn a_voter_set_change_needs_a_quorum_of_current_voters_and_every_added_voter() {
+        let t = vs_chain();
+        let new = ["a", "b", "c", "d"];
+        let from = 300_000 + hone_types::VOTER_SET_DELAY;
+        // Quorum of a,b,c (2 of 3) by ACTIVE key (Josh signs offline), plus d itself: accepted.
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "c", "d"], "active", 1, from, &new)).is_ok());
+        // Node keys do not speak for the voter set (a posting key can re-register them).
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "b", "d"], "node", 1, from, &new)).is_err());
+        // The added voter has not signed: refused (a dead or unwilling voter would stall).
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "b", "c"], "active", 1, from, &new)).is_err());
+        // One current voter is not a quorum.
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "d"], "active", 1, from, &new)).is_err());
+        // Signatures for another set, nonce or epoch do not carry over (no replay).
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "b", "d"], "active", 2, from, &new)).is_err());
+        assert!(t.check(&new, from + 1, 1, &t.sigs(&["a", "b", "d"], "active", 1, from, &new)).is_err());
+        let other = ["a", "b", "c", "e"];
+        assert!(t.check(&other, from, 1, &t.sigs(&["a", "b", "d"], "active", 1, from, &new)).is_err());
+        // Wrong nonce, too soon, too far ahead.
+        assert!(t.check(&new, from, 2, &t.sigs(&["a", "b", "d"], "active", 2, from, &new)).is_err());
+        let soon = from - 1;
+        assert!(t.check(&new, soon, 1, &t.sigs(&["a", "b", "d"], "active", 1, soon, &new)).is_err());
+        let far = 300_000 + hone_types::VOTER_SET_MAX_AHEAD + 1;
+        assert!(t.check(&new, far, 1, &t.sigs(&["a", "b", "d"], "active", 1, far, &new)).is_err());
+        // Fewer than 4, a voter with no node key, a device seat, a duplicate: refused.
+        let three = ["a", "b", "d"];
+        assert!(t.check(&three, from, 1, &t.sigs(&["a", "b", "d"], "active", 1, from, &three)).is_err());
+        assert!(t.check(&other, from, 1, &t.sigs(&["a", "b", "e"], "active", 1, from, &other)).is_err(), "e has no node key");
+        let seat = format!("a@{}", "ab".repeat(32));
+        let v: Vec<String> = vec!["a".into(), "b".into(), "c".into(), seat];
+        assert!(check_voter_set_change(&t.c, &v, from, 1, &BTreeMap::new(), 300_000).is_err());
+        let dup: Vec<String> = vec!["a".into(), "b".into(), "c".into(), "c".into()];
+        assert!(check_voter_set_change(&t.c, &dup, from, 1, &t.sigs(&["a", "b"], "active", 1, from, &["a", "b", "c"]), 300_000).is_err());
+        // A node key stored as null is no node key.
+        t.c.store.state_set("clock_reg:d", br#"{"pubkey":null,"stake":0}"#).unwrap();
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "c", "d"], "active", 1, from, &new)).is_err());
+        // Gate off: refused whatever is signed.
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(Some(u64::MAX)));
+        assert!(t.check(&new, from, 1, &t.sigs(&["a", "c", "d"], "active", 1, from, &new)).is_err());
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+
+    /// Anyone can join the LEGACY set by staking a clock (5 HONE). Such stakers cannot sign a
+    /// voter-set change: while the set in force is legacy, only council members count.
+    #[test]
+    fn sybil_clock_stakers_cannot_take_the_voter_set() {
+        let t = vs_chain();
+        let mut keys = BTreeMap::new();
+        for (i, s) in ["s1", "s2", "s3", "s4", "s5"].iter().enumerate() {
+            let k = SigningKey::from_bytes(&[i as u8 + 201; 32]);
+            t.c.apply_entry(&LedgerEntry::AccountCreate { account: (*s).into(),
+                keys: [("active".to_string(), hex::encode(k.verifying_key().to_bytes()))].into_iter().collect(),
+                chain_proofs: vec![], epoch: 0, funded_by: None, machine_fingerprint: None }).unwrap();
+            t.c.store.state_set(&format!("clock_reg:{s}"), serde_json::json!({ "pubkey": hex::encode(k.verifying_key().to_bytes()), "stake": 1 }).to_string().as_bytes()).unwrap();
+            keys.insert(s.to_string(), k);
+        }
+        assert_eq!(legacy_voters(&t.c).len(), 8, "the stakers are legacy voters: 5 of 8 is a legacy majority");
+        let new: Vec<String> = ["s1", "s2", "s3", "s4"].iter().map(|x| x.to_string()).collect();
+        let from = 300_000 + hone_types::VOTER_SET_DELAY;
+        for cur in [vec!["a".to_string(), "b".into(), "c".into()], legacy_voters(&t.c)] {
+            let m = setcert::voterset_message("hone-test", 1, from, &new, &cur);
+            let sigs = keys.iter().map(|(w, k)| (w.clone(), hex::encode(k.sign(m.as_bytes()).to_bytes()))).collect();
+            assert!(check_voter_set_change(&t.c, &new, from, 1, &sigs, 300_000).is_err());
+        }
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+
+    #[test]
+    fn a_scheduled_set_governs_from_its_epoch_and_one_change_is_pending_at_a_time() {
+        let t = vs_chain();
+        let new = ["a", "b", "c", "d"];
+        let from = 300_000 + hone_types::VOTER_SET_DELAY;
+        let v: Vec<String> = new.iter().map(|x| x.to_string()).collect();
+        let e = LedgerEntry::VoterSetChange { voters: v.clone(), from_epoch: from, nonce: 1,
+            sigs: t.sigs(&["a", "b", "d"], "active", 1, from, &new), signed_by: "a".into(), epoch: 300_000, signature: None };
+        let m = crate::tx::canonical_signing_message(&e, "hone-test").unwrap();
+        let sig = hex::encode(t.keys["a:active"].sign(m.as_bytes()).to_bytes());
+        let _g = crate::tx::AsOfEpoch::set(Some(300_000));
+        // Re-wrapped by someone else (fee billed to them, or unsigned): refused.
+        let mut stolen = e.clone();
+        if let LedgerEntry::VoterSetChange { signed_by, .. } = &mut stolen { *signed_by = "e".into(); }
+        let err = |x: &LedgerEntry, s: Option<&str>| crate::tx::validate_and_apply(&t.c, x, s).unwrap_err().to_string();
+        assert!(err(&stolen, None).contains("signers"), "{}", err(&stolen, None));
+        assert!(err(&e, None).contains("signature"), "outer signature required: {}", err(&e, None));
+        crate::tx::validate_and_apply(&t.c, &e, Some(&sig)).expect("change applies");
+        assert_eq!(voter_schedule(&t.c), vec![(from, v.clone())]);
+        let before = voter_set_at(&t.c, from - 1);
+        let after = voter_set_at(&t.c, from);
+        assert!(!before.bft && before.voters == vec!["a", "b", "c"] && before.quorum() == 2);
+        assert!(after.bft && after.voters == v && after.quorum() == 3);
+        // The same entry again: refused (exactly-once).
+        assert!(crate::tx::validate_and_apply(&t.c, &e, Some(&sig)).is_err());
+        // Before it is in force, the current voters may replace it (e.g. d turned out dead).
+        let f2 = from + 10;
+        { let _g2 = crate::tx::AsOfEpoch::set(Some(300_001));
+          check_voter_set_change(&t.c, &v, f2, 2, &t.sigs(&["a", "b", "d"], "active", 2, f2, &new), 300_001).expect("replacement allowed");
+          store_voter_set(&t.c, &v, f2, 2).unwrap(); }
+        assert_eq!(voter_schedule(&t.c), vec![(f2, v.clone())], "the pending change was replaced");
+        store_voter_set(&t.c, &v, from, 1).unwrap(); // back to the first schedule for the checks below
+        // Applying a cert of a scheduled epoch re-checks its signers against the schedule.
+        let cert = |who: &[&str]| Cert { epoch: from, round: 0, prev: "p".into(), content: setcert::Content::default(),
+            votes: who.iter().map(|w| (w.to_string(), String::new())).collect() };
+        assert!(scheduled_quorum_fails(&t.c, &cert(&["a", "b"])).is_some(), "2 of 4 is no quorum");
+        assert!(scheduled_quorum_fails(&t.c, &cert(&["a", "b", "d"])).is_none());
+        let legacy = Cert { epoch: from - 1, ..cert(&["a", "b"]) };
+        assert!(scheduled_quorum_fails(&t.c, &legacy).is_none(), "legacy epochs keep their rule");
+        // Unavailability statements too: 2 signers under the scheduled set do not drop bodies.
+        let un = |e: u64, who: &[&str]| setcert::Unavail { epoch: e, content_hash: "h".into(), hashes: vec!["x".into()],
+            sigs: who.iter().map(|w| (w.to_string(), String::new())).collect() };
+        assert!(!unavail_applies(&t.c, &un(from, &["a", "c"]), "h"));
+        assert!(unavail_applies(&t.c, &un(from, &["a", "b", "d"]), "h"));
+        assert!(unavail_applies(&t.c, &un(from - 1, &["a", "c"]), "h"), "legacy epoch: unchanged");
+        assert!(!unavail_applies(&t.c, &un(from, &["a", "b", "d"]), "other"));
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
     }
 }

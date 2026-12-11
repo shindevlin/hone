@@ -172,6 +172,20 @@ pub enum LedgerEntry {
         signed_by: AccountId,
         signature: Option<String>,
     },
+    /// Change the set-certificate voters from `from_epoch` on (VOTER_SET_EPOCH gate). Valid
+    /// only when `sigs` hold a quorum of the voters in force where it applies plus every voter
+    /// it adds, over setcert::voterset_message(chain, nonce, from_epoch, voters); `nonce` is
+    /// the previous change's + 1. `from_epoch` lies VOTER_SET_DELAY..=VOTER_SET_MAX_AHEAD
+    /// epochs ahead, one change pending at a time. No genesis reset, no restart.
+    VoterSetChange {
+        voters: Vec<AccountId>,
+        from_epoch: Epoch,
+        nonce: u64,
+        sigs: std::collections::BTreeMap<AccountId, String>,
+        signed_by: AccountId,
+        epoch: Epoch,
+        signature: Option<String>,
+    },
     /// Set a chain-wide governance parameter. Initially only authorized accounts can call this.
     /// key examples: "name_stake_enabled" ("true"/"false"), "name_stake_amount" (u64 as string)
     ChainParameterSet {
@@ -3125,6 +3139,7 @@ impl LedgerEntry {
             Self::AccountSetPrimary { epoch, .. } => *epoch,
             Self::AccountTransfer { epoch, .. } => *epoch,
             Self::ChainParameterSet { epoch, .. } => *epoch,
+            Self::VoterSetChange { epoch, .. } => *epoch,
             Self::GenesisAlloc { .. } => 0,
             Self::VerifyChainLink { epoch, .. } => *epoch,
             Self::GrantExternalSigner { epoch, .. } => *epoch,
@@ -3274,6 +3289,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::SetAgentKey { .. }
         | LedgerEntry::RevokeAgentKey { .. }
         | LedgerEntry::ChainParameterSet { .. }
+        | LedgerEntry::VoterSetChange { .. }
         | LedgerEntry::AccountTransfer { .. } => ENTRY_WEIGHT_MICRO,
 
         // ── Standard (3): useful-work submissions + moderate state ────────────

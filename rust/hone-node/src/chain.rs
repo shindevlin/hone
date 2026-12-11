@@ -1390,6 +1390,11 @@ impl Chain {
                 info!("key '{}' registered for account '{}'", role, account);
             }
 
+            // Set-certificate voters from `from_epoch` on (checked in tx::validate_and_apply).
+            LedgerEntry::VoterSetChange { voters, from_epoch, nonce, .. } => {
+                crate::setcert_apply::store_voter_set(self, voters, *from_epoch, *nonce)?;
+            }
+
             // Governance: set a chain-wide parameter.
             LedgerEntry::ChainParameterSet { key, value, .. } => {
                 self.store.state_set(&format!("chain_param:{}", key), value.as_bytes())?;
