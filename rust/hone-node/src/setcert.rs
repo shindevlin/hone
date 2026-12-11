@@ -226,6 +226,8 @@ impl Engine {
     pub fn set_tip(&mut self, tip: u64) { self.tip = self.tip.max(tip); }
     /// This node's PROP for `epoch`, if it made one.
     pub fn own_prop(&self, me: &str, epoch: u64) -> Option<&Prop> { self.props.get(&epoch)?.get(me) }
+    /// Every voter's PROP held for `epoch` (each signed by its voter, checked on receipt).
+    pub fn props_at(&self, epoch: u64) -> impl Iterator<Item = &Prop> { self.props.get(&epoch).into_iter().flat_map(|m| m.values()) }
     /// This node's latest vote for `epoch`.
     pub fn own_vote(&self, epoch: u64) -> Option<&Vote> { self.my_votes.get(&epoch) }
     /// Own PROPs and latest votes for epochs from `from` on (what a restart must restore).
@@ -1245,6 +1247,40 @@ mod tests {
 
     /// Another instance with this key (or partly restored state): a vote of ours at or above our
     /// own round that this engine did not make stops normal signing for that epoch.
+    /// 2026-12-11, epoch 460581: c's PROP reached a only, and c (nebra) never re-sends it. a and
+    /// b voted the same hashes with different reports (a's carries c's d_report), so their
+    /// contents never converged and no round ever certified. Once a relays the PROPs it holds
+    /// (voter_step's re-broadcast), b's content matches, b re-votes, a joins: final.
+    #[test]
+    fn a_prop_seen_by_one_voter_only_is_relayed_and_the_voters_converge() {
+        let (names, vs) = names3();
+        let live = [true, true, false];
+        let mut wire = Wire::default();
+        let mut eng: Vec<Engine> = (0..3).map(|_| { let mut e = Engine::new(C, 1_000, vs.clone()); e.resume(1_000, "d1000".into()); e.set_applied(1_000); e.set_tip(1_010); e }).collect();
+        for t in 1_001..=1_003 {
+            for n in ["a", "b"] {
+                let mut q = Engine::new(C, 1_000, vs.clone());
+                let p = q.propose(n, t, vec![format!("h{t}")], 2, 0, &signer(n)).unwrap();
+                eng[0].on_prop(p.clone(), 0, &verify); eng[1].on_prop(p, 0, &verify);
+            }
+        }
+        // c's PROP for 1001, with its own d_report, reaches a only.
+        let mut q = Engine::new(C, 1_000, vs.clone());
+        let pc = q.propose("c", 1_001, vec!["h1001".into()], 4, 0, &signer("c")).unwrap();
+        eng[0].on_prop(pc, 0, &verify);
+        let mut now = 100_000;
+        for _ in 0..12 { round(&mut eng, &names, &live, 1_001, 1_003, now, &mut wire); now += RETRY_MS; }
+        assert_eq!(eng[0].last_final(), Some(1_000), "split on reports alone: stuck without the relay");
+        assert_eq!(eng[1].last_final(), Some(1_000));
+        // The relay: a re-broadcasts every PROP it holds for the stuck epoch.
+        let held: Vec<Prop> = eng[0].props_at(1_001).cloned().collect();
+        assert_eq!(held.len(), 3);
+        for p in held { eng[1].on_prop(p, now, &verify); }
+        for _ in 0..12 { round(&mut eng, &names, &live, 1_001, 1_003, now, &mut wire); now += RETRY_MS; }
+        assert!(eng[0].last_final() >= Some(1_002) && eng[1].last_final() >= Some(1_002), "converged: {:?} {:?}", eng[0].last_final(), eng[1].last_final());
+        assert_eq!(eng[0].final_cert(1_001), eng[1].final_cert(1_001));
+    }
+
     #[test]
     fn a_foreign_vote_of_our_own_key_stops_normal_signing() {
         let (_, vs) = names3();

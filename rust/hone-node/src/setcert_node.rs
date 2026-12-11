@@ -698,7 +698,9 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         // Every signature that leaves (re-broadcasts too) raises the floors.
         for o in new.iter().chain(rb.iter()) {
             match o {
-                sa::Out::P(p) => crate::sign_guard::signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig),
+                // Relayed PROPs of other voters are not our signatures.
+                sa::Out::P(p) if p.voter == me => crate::sign_guard::signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig),
+                sa::Out::P(_) => {}
                 sa::Out::V(v) => crate::sign_guard::signed(crate::sign_guard::SET_VOTE, v.epoch, &v.sig),
                 sa::Out::C(_) => {}
             }
