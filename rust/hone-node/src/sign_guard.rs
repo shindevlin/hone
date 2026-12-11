@@ -87,10 +87,8 @@ impl Guard {
 
     fn persist(&self) {
         let Some(p) = &self.path else { return };
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&self.floors).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+        // Durable (fsync, then folder): a power cut must not roll a floor back.
+        let _ = crate::setcert_node::write_durable(p, &serde_json::to_vec(&self.floors).unwrap_or_default());
     }
 
     /// One driver tick at tip `tip` with the node's finalized head `head` and the highest final
