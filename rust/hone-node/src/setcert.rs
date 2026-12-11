@@ -45,10 +45,12 @@ pub const CATCHUP_PROP_WAIT_MS: u64 = 25_000;
 pub const MIN_OPERATORS: usize = 2;
 /// Recovery after votes were lost (2026-12-10: certs of 457137..457148 were final in memory
 /// only, ahead of apply, when both voters restarted; their later votes chain on those lost
-/// certs). The next epoch to finalize, stalled this long, may be voted by a voter floored out
-/// of it, but only at RECOVERY_ROUND or above: a later round (like a relock), never a second
-/// vote in a round it may already have signed (rounds advance one per RETRY_MS, so a lost
-/// vote's round is far below this).
+/// certs). Only with recovery switched on (operator, HONE_SETCERT_RECOVERY=1, on every
+/// voter, once it is known no node holds the lost certs): an open epoch whose parent chains
+/// to the last final epoch, stalled this long, may be voted by a voter floored out of it, in
+/// round RECOVERY_ROUND + (tip - epoch): later than any round it signed before (rounds
+/// advance one per RETRY_MS) and later again on any further recovery, so never a second
+/// vote in one round.
 pub const LOST_VOTE_STALL_EPOCHS: u64 = 20;
 pub const RECOVERY_ROUND: u32 = 1 << 16;
 pub const MAX_SET: usize = 2_000;
@@ -144,6 +146,8 @@ pub struct Engine {
     vote_floor: u64,
     /// Never PROPose for an epoch at or below this (sync before submit, sign_guard.rs).
     prop_floor: u64,
+    /// Lost-vote recovery switched on by the operator (see LOST_VOTE_STALL_EPOCHS).
+    recovery: bool,
     /// This node's latest signed vote per epoch (re-broadcast and persisted).
     my_votes: BTreeMap<u64, Vote>,
     /// Current tip as the driver last saw it (only selects the PROP wait).
@@ -175,7 +179,7 @@ impl Engine {
         voters.sort(); voters.dedup();
         Engine { chain: chain.into(), activation, voters, props: Default::default(), prop_first_ms: Default::default(),
             tallies: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
-            anchor: None, vote_floor: 0, prop_floor: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
+            anchor: None, vote_floor: 0, prop_floor: 0, recovery: false, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
     /// Leave `hashes` (already certified earlier) out of this voter's vote and PROP for `epoch`.
     pub fn set_skip(&mut self, epoch: u64, hashes: impl IntoIterator<Item = String>) {
@@ -301,23 +305,38 @@ impl Engine {
         s
     }
 
-    /// The cert of `epoch` this node builds on: the final one, else the lowest (round, digest).
+    /// The cert of `epoch` this node builds on: the final one, else the lowest (round, digest)
+    /// of those chaining back to the last final epoch (else of all).
     pub fn chosen(&self, epoch: u64) -> Option<&Cert> {
         if let Some(c) = self.final_.get(&epoch) { return Some(c); }
         let m = self.certs.get(&epoch)?;
-        let key = |c: &&Cert| (c.round, c.digest(&self.chain));
-        // A cert that builds on this node's chain wins over one naming a parent it does not
-        // hold (an orphan of lost certs); with none linked, the old rule.
-        // ponytail: walks back to the last final epoch per call, fine for tens of open epochs.
-        let want = if epoch > self.activation { self.prev_for(epoch) } else { None };
-        m.values().filter(|c| want.as_ref().is_some_and(|p| &c.prev == p)).min_by_key(key)
-            .or_else(|| m.values().min_by_key(key))
+        // Certs chaining back to the last final epoch win over orphans (certs on a parent this
+        // node does not hold, e.g. lost certs); with none linked, the old rule over all.
+        let linked = self.linked_at(epoch);
+        let pick = |keep: &dyn Fn(&String) -> bool| m.iter().filter(|(d, _)| keep(d))
+            .min_by_key(|(d, c)| (c.round, (*d).clone())).map(|(_, c)| c);
+        pick(&|d| linked.contains(d)).or_else(|| pick(&|_| true))
     }
-    /// A cert of `epoch` that builds on this node's chosen parent.
-    fn linked_cert(&self, epoch: u64) -> bool {
-        let Some(p) = self.prev_for(epoch) else { return false };
-        self.certs.get(&epoch).is_some_and(|m| m.values().any(|c| c.prev == p))
+    /// Digests of the certs of `epoch` that chain back to the last final epoch (any branch).
+    /// ponytail: walks forward from the last final epoch per call (map keys are digests, so
+    /// no hashing); cache it per tick if open epochs ever number in the hundreds.
+    fn linked_at(&self, epoch: u64) -> BTreeSet<String> {
+        let lf = self.last_final();
+        if lf.is_some_and(|x| epoch <= x) { return self.final_digest(epoch).into_iter().collect(); }
+        let mut parents: BTreeSet<String> = match lf {
+            Some(x) => self.final_digest(x).into_iter().collect(),
+            None => [genesis_prev(self.activation)].into(),
+        };
+        let mut t = lf.map_or(self.activation, |x| x + 1);
+        loop {
+            let here: BTreeSet<String> = self.certs.get(&t).map(|m| m.iter()
+                .filter(|(_, c)| parents.contains(&c.prev)).map(|(d, _)| d.clone()).collect()).unwrap_or_default();
+            if t >= epoch || here.is_empty() { return if t >= epoch { here } else { BTreeSet::new() }; }
+            parents = here;
+            t += 1;
+        }
     }
+    pub fn set_recovery(&mut self, on: bool) { self.recovery = on; }
     fn prev_for(&self, epoch: u64) -> Option<String> {
         if epoch == self.activation { return Some(genesis_prev(self.activation)); }
         self.chosen(epoch - 1).map(|c| c.digest(&self.chain)).or_else(|| self.final_digest(epoch - 1))
@@ -366,7 +385,8 @@ impl Engine {
     pub fn maybe_vote(&mut self, me: &str, epoch: u64, now_ms: u64, sign: Sign) -> Option<Vote> {
         if !self.is_voter(me) || epoch < self.activation || self.final_.contains_key(&epoch) { return None; }
         let lost = epoch <= self.vote_floor && !self.mine.contains_key(&epoch);
-        if lost && !(epoch.checked_sub(1).is_some_and(|p| self.last_final() == Some(p)) && self.tip >= epoch + LOST_VOTE_STALL_EPOCHS) { return None; }
+        if lost && !(self.recovery && self.tip >= epoch + LOST_VOTE_STALL_EPOCHS && epoch > self.activation
+            && (self.last_final() == Some(epoch - 1) || !self.linked_at(epoch - 1).is_empty())) { return None; }
         let props = self.props.get(&epoch)?;
         let all = self.voters.iter().all(|v| props.contains_key(v));
         let wait = if epoch + 3 <= self.tip { CATCHUP_PROP_WAIT_MS } else { PROP_WAIT_MS };
@@ -379,17 +399,17 @@ impl Engine {
         let hashes: Vec<String> = hs.into_iter().filter(|h| !decided.contains(h)).take(MAX_SET).collect();
         let reports: Vec<(String, u64)> = props.values().map(|p| (p.voter.clone(), p.d_report)).collect();
         let content = Content { hashes, reports };
-        let have_cert = self.linked_cert(epoch);
+        let have_cert = !self.linked_at(epoch).is_empty();
         // Highest round any voter has reached for this epoch. A voter behind it (late, or
         // restarted) joins that round at once with its union content; otherwise voters stuck
         // on different rounds with unchanged content would never meet on one digest.
         let r_seen = self.tallies.values().filter(|(v, _)| v.epoch == epoch).map(|(v, _)| v.round).max().unwrap_or(0);
         let (round, prev) = match self.mine.get(&epoch) {
-            None => (if lost { r_seen.max(RECOVERY_ROUND) } else { r_seen }, self.prev_for(epoch)?),
+            None => (if lost { r_seen.max(RECOVERY_ROUND.saturating_add((self.tip - epoch).min(1 << 30) as u32)) } else { r_seen }, self.prev_for(epoch)?),
             Some(st) if !have_cert && r_seen > st.round => (r_seen, st.prev.clone()),
             Some(st) => {
                 if have_cert || now_ms.saturating_sub(st.at_ms) < RETRY_MS { return None; }
-                // Prev stays locked; relock only to a strictly lower competing cert of T-1
+                // Prev stays locked; relock only to the chosen cert of T-1 (linked first)
                 // after RELOCK_MS without progress (deadlock escape, see module docs).
                 let mut prev = st.prev.clone();
                 if let Some(p) = self.prev_for(epoch) {
@@ -664,42 +684,48 @@ mod tests {
             let mut q = Engine::new(c, act, vs.clone());
             e.on_prop(q.propose(n, t, vec![], 2, 0, &signer(n)).unwrap(), 0, &verify);
         } };
-        // Before the restart both voted 1_001 (final in memory only, lost) and 1_002 round 0
-        // on the lost cert of 1_001; applied state ends at 1_000; both floors are 1_002.
+        // Before the restart both voted 1_001 and 1_002 (final in memory only, lost) and 1_003
+        // round 0 on the lost cert of 1_002; applied state ends at 1_000; floors are 1_003.
         let old: Vec<Vote> = names.iter().map(|n| {
-            let mut v = Vote { epoch: 1_002, round: 0, voter: n.to_string(), prev: "lost".into(), content: Content::default(), sig: String::new() };
+            let mut v = Vote { epoch: 1_003, round: 0, voter: n.to_string(), prev: "lost".into(), content: Content::default(), sig: String::new() };
             v.sig = signer(n)(&v.digest(c)); v
         }).collect();
         let mut eng: Vec<Engine> = (0..2).map(|i| {
             let mut e = Engine::new(c, act, vs.clone());
             e.resume(1_000, "d1000".into());
-            e.set_vote_floor(1_002);
+            e.set_vote_floor(1_003);
             e.restore_own(vec![], vec![old[i].clone()]);
             e.on_vote(old[1 - i].clone(), &verify);
-            props(&mut e, 1_004);
+            props(&mut e, 1_005);
             e
         }).collect();
-        assert_eq!(eng[0].certs_at(1_002), 1, "the orphan cert of 1_002 is back");
-        // Not stalled long enough: floored out, as before.
-        for e in eng.iter_mut() { e.set_tip(1_010); }
-        assert!(eng[0].maybe_vote("a", 1_001, 1, &signer("a")).is_none());
+        assert_eq!(eng[0].certs_at(1_003), 1, "the orphan cert of 1_003 is back");
+        // Recovery off, or not stalled long enough: floored out, as before.
+        eng[0].set_recovery(true);
+        eng[0].set_tip(1_010);
+        assert!(eng[0].maybe_vote("a", 1_001, 1, &signer("a")).is_none(), "not stalled");
+        eng[0].set_recovery(false);
         for e in eng.iter_mut() { e.set_tip(1_040); }
+        assert!(eng[0].maybe_vote("a", 1_001, 1, &signer("a")).is_none(), "recovery off");
+        for e in eng.iter_mut() { e.set_recovery(true); }
         let mut now = 1;
         for _ in 0..12 {
             now += 40_000;
-            for i in 0..2 { for t in 1_001..=1_004 {
+            for i in 0..2 { for t in 1_001..=1_005 {
                 if let Some(v) = eng[i].maybe_vote(names[i], t, now, &signer(names[i])) { eng[1 - i].on_vote(v, &verify); }
             } }
             for e in eng.iter_mut() { e.finalize(); }
         }
-        for e in &eng { assert!(e.last_final() >= Some(1_003), "finality resumed: {:?}", e.last_final()); }
+        for e in &eng { assert!(e.last_final() >= Some(1_004), "finality resumed: {:?}", e.last_final()); }
         let c1 = eng[0].final_cert(1_001).unwrap().clone();
         assert!(c1.round >= RECOVERY_ROUND, "a lost vote is replaced only in a later round");
         assert_eq!(c1.prev, "d1000");
         let c2 = eng[0].final_cert(1_002).unwrap().clone();
-        assert_eq!(c2.prev, c1.digest(c), "1_002 relocked onto the new 1_001");
-        assert!(c2.round >= 1, "never round 0 again");
-        for t in 1_001..=1_003 {
+        assert!(c2.round >= RECOVERY_ROUND && c2.prev == c1.digest(c), "second lost epoch chains on the first");
+        let c3 = eng[0].final_cert(1_003).unwrap().clone();
+        assert_eq!(c3.prev, c2.digest(c), "1_003 relocked onto the new 1_002");
+        assert!(c3.round >= 1, "never round 0 again");
+        for t in 1_001..=1_004 {
             assert_eq!(eng[0].final_cert(t).unwrap().digest(c), eng[1].final_cert(t).unwrap().digest(c));
         }
     }
