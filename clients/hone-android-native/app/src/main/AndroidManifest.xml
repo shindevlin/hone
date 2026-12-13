@@ -47,6 +47,7 @@
     <!-- Bird photos taken in HONE (capture evidence for rare records). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Microphone service type only for the owner's "Listen in the background" opt-in (off by default). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -131,6 +132,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- "Turn app off" on the node notification. -->
+        <receiver
+            android:name=".service.AppOff$Receiver"
+            android:exported="false" />
 
         <!-- Result of a self-update session (PackageInstaller). -->
         <receiver

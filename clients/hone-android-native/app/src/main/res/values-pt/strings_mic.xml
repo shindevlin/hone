@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microphone, per-sensor switches and Turn app off. Machine-translated; corrections welcome. -->
+<resources>
+    <string name="nt_turn_app_off">Desligar o app</string>
+    <string name="nt_listening_bg">O HONE está ouvindo em segundo plano</string>
+    <string name="bg_title">Ouvir em segundo plano</string>
+    <string name="bg_desc">Desligado: o microfone só é usado enquanto o HONE está na tela. Ligado: continua ouvindo depois que você sai do HONE, a notificação avisa, e Desligar o app interrompe.</string>
+    <string name="sensors_title">Sensores</string>
+    <string name="sensors_each_note">O microfone e cada um dos outros sensores têm seu próprio botão.</string>
+    <string name="sw_title">Cada sensor</string>
+    <string name="sw_note">Desligue qualquer um e os outros continuam funcionando.</string>
+    <string name="sw_location">Localização</string>
+    <string name="sw_location_d">posições de GPS e da rede que situam suas leituras</string>
+    <string name="sw_wifi">Wi-Fi</string>
+    <string name="sw_wifi_d">redes próximas, embaralhadas no telefone</string>
+    <string name="sw_bluetooth">Bluetooth</string>
+    <string name="sw_bluetooth_d">dispositivos próximos, dispositivos HONE e o id rotativo deste telefone</string>
+    <string name="sw_cell">Rede móvel</string>
+    <string name="sw_cell_d">torres de celular e sinal</string>
+    <string name="sw_climate">Clima</string>
+    <string name="sw_climate_d">pressão, umidade, temperatura do ar e luz</string>
+    <string name="sw_motion">Movimento</string>
+    <string name="sw_motion_d">tremores, repouso e bússola</string>
+    <string name="sound_notice">Verifique as leis locais antes de ligar a detecção de som.\n\nA detecção de som (aves e ruído ambiente) usa o seu microfone só enquanto o HONE está na tela, a menos que você ligue Ouvir em segundo plano. Saia do HONE, bloqueie o telefone ou toque em Desligar o app e o microfone é liberado na hora.\n\nFizemos isso para descartar a fala humana: vozes são detectadas e descartadas no seu telefone, e nenhum áudio é guardado ou enviado. Só os níveis de ruído e as espécies saem do aparelho.\n\nVocê mesmo pode conferir. O código é aberto:\n%1$s\n\nAlguns lugares restringem gravações, mesmo quando nenhuma voz é guardada. Você é responsável por verificar a lei onde usa o HONE.</string>
+    <string name="sensors_still_on">Seus sensores continuam ligados</string>
+    <string name="sensors_still_on_body">Para desligá-los, toque em Desligar o app ou desligue cada um no HONE, em Configurações, Sensores. Enquanto estiverem desligados, você não vai enviar dados de sensores nem retransmiti-los.</string>
+</resources>

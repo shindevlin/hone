@@ -154,7 +154,7 @@ object SightingsEngine {
         seedDerived = src != "provisional"
         wkey = k
         IdAdvertiser.stop(c)
-        IdAdvertiser.ensure(c, wkey!!)
+        if (SensorSwitches.on(c, SensorSwitches.BLUETOOTH)) IdAdvertiser.ensure(c, wkey!!)
         Log.i(TAG, "identity: $src")
     }
 
@@ -272,6 +272,8 @@ object SightingsEngine {
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────────
+    fun isRunning() = appCtx != null
+
     @Synchronized
     fun start(ctx: Context) {
         if (appCtx != null) return
@@ -279,16 +281,20 @@ object SightingsEngine {
         appCtx = c
         store = SightingStore(c)
         runCatching { network.hone.app.raw.RawRecorder.start(c) }
-        runCatching { network.hone.app.data.SmartSensors.start(c) }
+        if (SensorSwitches.on(c, SensorSwitches.MOTION)) runCatching { network.hone.app.data.SmartSensors.start(c) }
 
         rollWindow(c, System.currentTimeMillis())
-        startLocation(c)
-        startIdScan(c)
-        registerWifi(c)
-        jobs = listOf(
+        // Each sensor has its own switch (SensorSwitches); one that is off is never started.
+        val loc = SensorSwitches.on(c, SensorSwitches.LOCATION)
+        val bt = SensorSwitches.on(c, SensorSwitches.BLUETOOTH)
+        val wifi = SensorSwitches.on(c, SensorSwitches.WIFI)
+        if (loc) startLocation(c)
+        if (bt) startIdScan(c)
+        if (wifi) registerWifi(c)
+        jobs = listOfNotNull(
             scope.launch { while (isActive) { tick(); delay(5_000) } },
-            scope.launch { while (isActive) { crowdScan(c); delay(crowdEveryMs(c) - BLE_CROWD_SCAN_MS) } },
-            scope.launch { wifiLoop(c) },
+            if (bt) scope.launch { while (isActive) { crowdScan(c); delay(crowdEveryMs(c) - BLE_CROWD_SCAN_MS) } } else null,
+            if (wifi) scope.launch { wifiLoop(c) } else null,
             scope.launch { while (isActive) { runCatching { FindMy.refreshShared(c, store!!) }; delay(30 * 60_000L) } },
         )
         Log.i(TAG, "sightings engine started; h3=${Cells.available()} gms=${gmsCallback != null} seed=${if (seedDerived) "derived" else "provisional"}")
@@ -319,9 +325,9 @@ object SightingsEngine {
         val c = appCtx ?: return
         rollWindow(c, System.currentTimeMillis())
         if (!homeWifiWindow && runCatching { network.hone.app.home.HomeState.onHomeWifi(c) }.getOrDefault(false)) homeWifiWindow = true
-        wkey?.let { IdAdvertiser.ensure(c, it) }
-        runCatching { network.hone.app.raw.RawRecorder.pollCell() }                       // cell coverage, <= 1/min
-        runCatching { network.hone.app.data.SmartSensors.tick(stamp().cell) }              // sensors on when worth it
+        wkey?.let { if (SensorSwitches.on(c, SensorSwitches.BLUETOOTH)) IdAdvertiser.ensure(c, it) }
+        if (SensorSwitches.on(c, SensorSwitches.CELL)) runCatching { network.hone.app.raw.RawRecorder.pollCell() }                       // cell coverage, <= 1/min
+        if (SensorSwitches.on(c, SensorSwitches.MOTION)) runCatching { network.hone.app.data.SmartSensors.tick(stamp().cell) }              // sensors on when worth it
         publishLive(c)
     }
 
@@ -335,7 +341,7 @@ object SightingsEngine {
         accs.clear(); sightBest.clear()
         dayKey(nowMs)
         wkey = RoleKeys.thisWindowKey(c, w).let { (k, src) -> seedDerived = src != "provisional"; k }
-        IdAdvertiser.ensure(c, wkey!!)              // new key + new advertising set(s) (address)
+        if (SensorSwitches.on(c, SensorSwitches.BLUETOOTH)) IdAdvertiser.ensure(c, wkey!!)              // new key + new advertising set(s) (address)
         scheduleAlarm(c, IdKeys.windowStartMs(w + 1))
         store?.prune(w)
         runCatching { network.hone.app.raw.RawRecorder.pruneShas(c, w) }
