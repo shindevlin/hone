@@ -27,13 +27,14 @@ class SensorCommitClientTest {
     @Test fun enrolledDevicePathPostsSignedCommitOverHttpContract() {
         val transport = CaptureTransport()
         val client = SensorCommitClient("hone", transport)
-        val response = client.postReading(
-            SensorReadingBatch("phone-gnss", "josh", "abc123", 42, "continuous", 14.5),
-            fixedSigner,
-        )
+        val batch = SensorReadingBatch("phone-gnss", "josh", "abc123", 42, "continuous", 14.5)
+        val response = client.postReading(batch, fixedSigner)
         assertTrue(response.accepted)
         assertEquals("/api/sensor/commit", transport.path)
-        assertTrue(transport.body.contains("\"signature\":\"c12a\""))
+        // fixedSigner returns [message length, 0x2a]: the signed message is the canonical SENSOR_DATA_COMMIT (174 bytes)
+        val signed = SensorWire.sensorDataCommit("hone", batch).length
+        assertEquals(174, signed)
+        assertTrue(transport.body.contains("\"signature\":\"%02x2a\"".format(signed and 0xFF)))
         assertTrue(transport.body.contains("\"value\":14.5"))
     }
 

@@ -30,14 +30,16 @@ object FlipperPublisher {
     /** Queue one verified Flipper commit (called by HoneAnnounceScanner after its signature checked out). */
     @Synchronized
     fun record(ctx: Context, sensorId: String, owner: String, batchHash: String, count: Int, sensorType: String,
-               signatureHex: String, devicePubHex: String, rssi: Int?) {
+               signatureHex: String, devicePubHex: String, rssi: Int?,
+               heardAtMs: Long? = null, heardCell: String? = null) {
+        // A frame verified later (its key was not known when heard) keeps when and where it was heard.
         val fix = SightingsEngine.lastFix()
         val fresh = fix != null && (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) < 3_600_000_000_000L
-        val cell = if (fresh) Cells.cell(fix!!.latitude, fix.longitude, 7) else null
+        val cell = if (heardAtMs != null) heardCell else if (fresh) Cells.cell(fix!!.latitude, fix.longitude, 7) else null
         val rec = mapOf(
             "sensor_id" to sensorId, "owner" to owner, "batch_hash" to batchHash, "reading_count" to count,
             "sensor_type" to sensorType, "signature" to signatureHex, "device_pubkey" to devicePubHex,
-            "t_min" to System.currentTimeMillis() / 60_000L, "cell" to cell, "rssi" to rssi,
+            "t_min" to (heardAtMs ?: System.currentTimeMillis()) / 60_000L, "cell" to cell, "rssi" to rssi,
         )
         val f = file(ctx).apply { parentFile?.mkdirs() }
         // Store and forward (Josh 2026-11-14): nothing is dropped for age or count before delivery.

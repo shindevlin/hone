@@ -24,7 +24,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CoverageSubmitter {
     private const val TAG = "HoneCoverage"
-    const val CHAIN_URL = "${ChainHttp.PUBLIC_BASE}/api/sensor/summary"
+    /** Posted through [ChainHttp] (every public route, never LAN or tailnet), like the relay's commits. */
+    const val CHAIN_PATH = "/api/sensor/summary"
+
+    /** POST a summary through the multi-route chain client; null when no node answered (or only with 5xx). */
+    fun postChain(body: String): Telemetry.HttpResult? =
+        ChainHttp.postJson(CHAIN_PATH, body)?.let { Telemetry.HttpResult(it.first, it.second) }
 
     /** True when [cell] is at or near the saved home (home radius plus a block's size). */
     private fun nearHome(ctx: Context, cell: String): Boolean {
@@ -93,7 +98,41 @@ object CoverageSubmitter {
     private const val INDEX_MS = 15 * 60_000L
     private const val PER_ROUND = 30
     private const val PACE_MS = 2_000L
-    private const val MAX_AGE_WINDOWS = 7 * 96L
+    /** A claim earns only within 7 days of its window; flag it in the health report a day before. */
+    const val EARN_LIMIT_WINDOWS = 7 * 96L
+    const val NEAR_LIMIT_WINDOWS = 6 * 96L
+
+    /** Pure: "ok", "near_limit" (within a day of the 7-day earning limit) or "past_limit" for a queued claim. */
+    fun limitStatus(window: Long, nowW: Long): String = when {
+        nowW - window >= EARN_LIMIT_WINDOWS -> "past_limit"
+        nowW - window >= NEAR_LIMIT_WINDOWS -> "near_limit"
+        else -> "ok"
+    }
+
+    // Backoff when no node takes a claim (offline, 429, 5xx, node without peers): 1 min doubling to 15 min,
+    // on top of the 5-min round. Rows stay queued in public_summary (durable) until the chain accepts them.
+    @Volatile private var failures = 0
+    @Volatile private var nextTryMs = 0L
+    @Volatile private var lastResult: String? = null
+
+    /** Health report: claims waiting for the chain, oldest age, and how many are near or past the earning limit. */
+    fun queueReport(): Map<String, Any?> {
+        val store = SightingsEngine.storeOrNull() ?: return emptyMap()
+        val nowW = IdKeys.window()
+        val by = runCatching { store.queuedByState() }.getOrDefault(emptyMap())
+        val oldest = by.values.minOfOrNull { it.second }
+        val past = runCatching { store.queuedAtOrBefore(nowW - EARN_LIMIT_WINDOWS) }.getOrDefault(0)
+        val nearOrPast = runCatching { store.queuedAtOrBefore(nowW - NEAR_LIMIT_WINDOWS) }.getOrDefault(0)
+        return mapOf(
+            "count" to by.values.sumOf { it.first },
+            "ready" to (by[1]?.first ?: 0), "held_res7" to (by[2]?.first ?: 0), "parked_no_cell" to (by[3]?.first ?: 0),
+            "oldest_age_s" to oldest?.let { (System.currentTimeMillis() - IdKeys.windowStartMs(it)) / 1000 },
+            "oldest_limit" to oldest?.let { limitStatus(it, nowW) },
+            "near_limit" to nearOrPast - past, "past_limit" to past,
+            "backoff_s" to ((nextTryMs - System.currentTimeMillis()) / 1000).takeIf { it > 0 },
+            "failures" to failures, "last" to lastResult,
+        )
+    }
 
     // public_summary.submitted_at markers (queued=0 once handled for the chain)
     const val MAP_ONLY = -1L      // too old / too coarse / unlocated: never goes to the chain
@@ -201,6 +240,7 @@ object CoverageSubmitter {
         if (held > 0) Telemetry.skipped(ctx, "summary_res7", "$held held until the chain accepts res 7 cells")
         if (parked > 0) Telemetry.skipped(ctx, "summary_nocell", "$parked with no area at all wait for the chain's null-cell gate")
         if (eligible.isEmpty()) return
+        if (System.currentTimeMillis() < nextTryMs) return                 // backing off: rows stay queued
         gate(ctx, owner)?.let { Telemetry.skipped(ctx, "summary", it); return }
         val seed = Telemetry.seatSeedForChain(ctx)
         val sensorId = "coverage-${Telemetry.deviceId(ctx)}"
@@ -234,7 +274,7 @@ object CoverageSubmitter {
             val out = network.hone.app.data.DeviceSync.engine(ctx).submit(sensorId) { seq, prev ->
                 val msg = SensorSummaryWire.message("hone", sensorId, owner, bh, c9, w, met, seq, prev)
                 val body = SensorSummaryWire.body(sensorId, owner, bh, c9, w, met, Canonical.hex(Canonical.sign(seed, msg)), seq, prev)
-                val res = Telemetry.post(CHAIN_URL, body)
+                val res = postChain(body)
                 posted = res
                 network.hone.app.data.DeviceSyncEngine.Post(res?.code ?: 0, res?.body ?: "")
             }
@@ -242,10 +282,18 @@ object CoverageSubmitter {
                 Telemetry.skipped(ctx, "summary", "device history doesn't match the chain: paused"); return
             }
             val r = posted
+            lastResult = r?.let { "HTTP ${it.code}" } ?: "offline"
+            val retry = network.hone.app.data.CommitQueue.Pure.verdict(r?.code, r?.body.orEmpty()) ==
+                network.hone.app.data.CommitQueue.Pure.Verdict.RETRY
             when {
-                r == null -> { Telemetry.upload(ctx, "summary", false, "offline"); return }
-                r.code == 429 || r.code >= 500 -> { Telemetry.upload(ctx, "summary", false, "HTTP ${r.code}"); return }
+                r == null || retry -> {
+                    failures++
+                    nextTryMs = System.currentTimeMillis() + network.hone.app.data.CommitQueue.Pure.backoffMs(failures)
+                    Telemetry.upload(ctx, "summary", false, r?.let { "HTTP ${it.code} ${it.body.take(100)}" } ?: "offline")
+                    return
+                }
                 else -> {
+                    failures = 0
                     val j = runCatching { JSONObject(r.body) }.getOrNull()
                     if (r.code in 200..299 && j?.optBoolean("accepted") == true) {
                         raws.forEach { store.markSummary(it.first, it.second, System.currentTimeMillis()) }   // every merged raw row

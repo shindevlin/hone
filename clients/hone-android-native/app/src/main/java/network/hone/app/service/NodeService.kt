@@ -90,8 +90,7 @@ class NodeService : Service() {
         network.hone.app.sound.SoundSensing.start(applicationContext)
         // Bring the witness clock seat back after a reboot or app update.
         if (File(dataDir(), "witness_account").exists()) scope.launch {
-            (network.hone.app.data.NodeRepositories.get(applicationContext)
-                as? network.hone.app.data.BridgeNodeRepository)?.ensureStarted()
+            network.hone.app.data.NodeRepositories.get(applicationContext).ensureStarted()
         }
         watchNetwork()
         if (loop?.isActive != true) loop = scope.launch { runLoop() }
@@ -122,6 +121,7 @@ class NodeService : Service() {
                 }
                 val prev = lastTransport
                 lastTransport = t
+                network.hone.app.data.CommitQueue.kick()   // a network is back: send what waited
                 if (prev != null && prev != t) restartSeat("default network $prev -> $t")
             }
         }
@@ -135,8 +135,8 @@ class NodeService : Service() {
         lastSeatRestartMs = now
         scope.launch {
             delay(5_000)   // let the new network settle
+            if (network.hone.app.dist.Dist.STORE) return@launch   // no node on the phone in store builds
             val repo = network.hone.app.data.NodeRepositories.get(applicationContext)
-                as? network.hone.app.data.BridgeNodeRepository ?: return@launch
             Log.i(TAG, "restarting the seat: $why")
             runCatching { repo.stop() }
             delay(1_000)
@@ -183,6 +183,26 @@ class NodeService : Service() {
         runCatching { network.hone.app.birds.BirdChainSubmitter.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "bird chain", it) }
         runCatching { network.hone.app.telemetry.FlipperPublisher.maybeFlush(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "flipper", it) }
         runCatching { network.hone.app.telemetry.DeviceStatus.maybeSend(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "status", it) }
+        // Carried devices (no app open needed): scanner back after Bluetooth/permission changes,
+        // the radio link, the durable commit queue and the opt-in health heartbeat.
+        runCatching { network.hone.app.data.HoneAnnounceScanner.start(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "scan", it) }
+        runCatching { network.hone.app.data.MeshRadio.ensure(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "radio", it) }
+        runCatching { network.hone.app.telemetry.AppHealth.maybeCommit(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "health", it) }
+        runCatching { network.hone.app.data.FixKeys.revealDue(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "reveal", it) }
+        runCatching { network.hone.app.data.BoardRelay.drain(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "board relay", it) }
+        runCatching { network.hone.app.data.CommitQueue.drain(c) }.onFailure { network.hone.app.telemetry.Telemetry.error(c, "queue", it) }
+    }
+
+    /** "Flipper: 14:02 · Radio: connected · Queued: 3": what the carried devices are doing, honestly. */
+    private fun carryLine(): String {
+        val c = applicationContext
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        val flip = network.hone.app.data.HoneAnnounceScanner.devices.value.values.maxOfOrNull { it.lastSeenMs }
+            ?.let { "Flipper: last heard ${fmt.format(java.util.Date(it))}" }
+            ?: if (network.hone.app.data.HoneAnnounceScanner.scanning) "Flipper: listening" else "Flipper: not scanning"
+        val radio = if (network.hone.app.data.MeshRadio.savedAddress(c) == null) null
+            else "Radio: ${network.hone.app.data.MeshRadio.status.link}"
+        return listOfNotNull(flip, radio, "Queued: ${network.hone.app.telemetry.AppHealth.waiting(c)}").joinToString(" · ")
     }
 
     private suspend fun runLoop() {
@@ -229,7 +249,7 @@ class NodeService : Service() {
             publishPublic()
             val avail = capture.availableCount()
             if (sub == null || keystore == null || coordinator == null) {
-                updateNotification("$avail sensors · read-only capture")
+                updateNotification(carryLine())
                 continue
             }
             for (ch in capture.channels.value) {
@@ -284,7 +304,7 @@ class NodeService : Service() {
             network.hone.app.telemetry.Telemetry.sensorAccepted.set(accepted)
             network.hone.app.telemetry.Telemetry.sensorRejected.set(rejected)
             network.hone.app.telemetry.Telemetry.sensorLastError = lastError
-            updateNotification("$avail sensors · $accepted accepted · $rejected rejected")
+            updateNotification("${carryLine()} · $avail sensors · $accepted accepted · $rejected rejected")
         }
     }
 
@@ -328,8 +348,9 @@ class NodeService : Service() {
             // Add the location type only when it is allowed; otherwise run without it
             // (readings are then kept unlocated) rather than failing to start.
             val loc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                (!network.hone.app.dist.Dist.STORE || Recording.on(this))   // store: only while the owner's recording switch is on
+            val base = network.hone.app.dist.Dist.FGS_BASE   // store: connected device, never special use
             val locT = if (loc) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
             // The microphone type only for opted-in background listening; otherwise Android itself
             // silences any capture once HONE is off screen. It can only start while HONE is visible

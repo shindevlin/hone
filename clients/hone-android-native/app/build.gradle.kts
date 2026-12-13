@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 // Emulator-only build: ./gradlew -Pemulator assembleDebug. Adds the x86_64 h3, hone_miner and
 // hone_voiceprint libraries from src/emulator/jniLibs (gitignored, built by tools/build-emu-libs.sh).
 // The release script never passes -Pemulator and refuses any APK holding lib/x86_64/.
@@ -17,8 +19,8 @@ android {
         applicationId = "network.hone.app"   // HONE brand — matches the Rust JNI/uniffi package
         minSdk = 26                            // 8.0+ (foreground services, notification channels)
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.18.8-beta"
+        versionCode = 50
+        versionName = "1.18.14-beta"
         // Commit shown in the signed device status.
         buildConfigField("String", "GIT_COMMIT", "\"" + (runCatching {
             ProcessBuilder("git", "rev-parse", "--short=8", "HEAD").directory(rootDir).start()
@@ -29,6 +31,15 @@ android {
         // Phones: ARM only. x86_64 exists only in emulator builds (-Pemulator), never shipped.
         ndk { abiFilters += if (emulatorBuild) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
         if (emulatorBuild) versionNameSuffix = "-emulator"
+    }
+
+    // Two distributions from one code base (store plan section 7):
+    //  direct: APK from honemesh.net, with the on-phone node, the self-updater and invite rewards (src/direct);
+    //  store:  Google Play (later the App Store), without them (src/store), its own app id; checkStoreApk enforces it.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("direct") { dimension = "dist"; isDefault = true }
+        create("store") { dimension = "dist"; applicationIdSuffix = ".store"; versionNameSuffix = "-store" }
     }
 
     buildTypes {
@@ -175,3 +186,47 @@ val checkNoX86 by tasks.registering {
     }
 }
 tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" || it.name == "assemblePhone" }.configureEach { finalizedBy(checkNoX86) }
+
+// Store builds must never carry the on-phone node (libhone_miner) or its screen, the honemesh.net self-updater, the
+// install-packages permissions, special-use foreground services, exact alarms or the battery-exemption request
+// (Play device and network abuse and FGS policies; Apple 2.4.2 / 3.1.5; store plan section 7). Scans every store
+// APK and bundle: native libraries, manifests and dex, and the merged manifest's foreground service types (only
+// connectedDevice, location and microphone). -PstoreCheckFlavor=direct checks the direct build instead (it must fail);
+// -PstoreCheckDir=<dir under build> checks other packages.
+val storeForbiddenManifest = listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
+    "FOREGROUND_SERVICE_SPECIAL_USE", "PROPERTY_SPECIAL_USE_FGS_SUBTYPE", "SCHEDULE_EXACT_ALARM",
+    "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS")
+val storeForbiddenDex = listOf("hone_miner", "Lnetwork/hone/app/update/", "Lnetwork/hone/app/data/BridgeNodeRepository;",
+    "Lnetwork/hone/app/ui/screens/NodeScreenKt;")
+fun ByteArray.holds(n: ByteArray): Boolean { outer@ for (i in 0..size - n.size) { for (j in n.indices) if (this[i + j] != n[j]) continue@outer; return true }; return false }
+val checkStoreApk by tasks.registering {
+    doLast {
+        val flavor = (project.findProperty("storeCheckFlavor") as String?) ?: "store"
+        val dirs = (project.findProperty("storeCheckDir") as String?)?.let { listOf(it) } ?: listOf("outputs/apk/$flavor", "outputs/bundle")
+        val files = dirs.flatMap { d -> fileTree(layout.buildDirectory.dir(d)) { include("**/*.apk", "**/*store*.aab", "**/*Store*.aab") }.files }
+        val bad = ArrayList<String>()
+        files.forEach { f ->
+            ZipFile(f).use { z ->
+                for (e in z.entries()) {
+                    if (e.name.endsWith("libhone_miner.so")) { bad += "${f.name}: ${e.name}"; continue }
+                    if (!(e.name.endsWith("AndroidManifest.xml") || e.name.endsWith(".dex"))) continue
+                    val b = z.getInputStream(e).readBytes()
+                    for (n in if (e.name.endsWith(".dex")) storeForbiddenDex else storeForbiddenManifest + storeForbiddenDex)
+                        if (b.holds(n.toByteArray(Charsets.UTF_8)) || b.holds(n.toByteArray(Charsets.UTF_16LE))) bad += "${f.name}: ${e.name} holds $n"
+                }
+            }
+        }
+        val allowedFgs = setOf("connectedDevice", "location", "microphone")
+        val manifests = fileTree(layout.buildDirectory.dir("intermediates/merged_manifests")) { include("$flavor*/**/AndroidManifest.xml") }.files
+        manifests.forEach { m ->
+            Regex("""android:name="([^"]+)"[^>]*?android:foregroundServiceType="([^"]+)"""").findAll(m.readText()).forEach { r ->
+                val extra = r.groupValues[2].split("|").filter { it !in allowedFgs }
+                if (extra.isNotEmpty()) bad += "${m.parentFile.name}: service ${r.groupValues[1]} has foreground type ${extra.joinToString("|")}"
+            }
+        }
+        if (manifests.isEmpty() && files.isNotEmpty()) bad += "no merged manifest found to check service types"
+        if (bad.isNotEmpty()) throw GradleException("store build carries direct-only parts: " + bad.joinToString("; "))
+        logger.lifecycle("checkStoreApk: ${files.size} store package(s) clean")
+    }
+}
+tasks.matching { it.name.startsWith("assembleStore") || it.name.startsWith("bundleStore") }.configureEach { finalizedBy(checkStoreApk) }

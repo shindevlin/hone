@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,8 @@ fun SponsorScreen(onBack: () -> Unit) {
     var vouchers by remember { mutableStateOf(ChainGate.Unknown) }
     var free by remember { mutableStateOf<Long?>(null) }
     var backed by remember { mutableStateOf<List<Pair<HoneChain.Position, JSONObject?>>?>(null) }
-    LaunchedEffect(acct) {
+    val kick by network.hone.app.data.ChainFreshness.kicks.collectAsState()
+    LaunchedEffect(acct, kick) {
         withContext(Dispatchers.IO) {
             vouchers = when (HoneChain.vouchersOn()) { true -> ChainGate.Live; false -> ChainGate.Off; null -> ChainGate.Unknown }
             if (acct.isNotEmpty()) {
@@ -71,7 +73,9 @@ fun SponsorScreen(onBack: () -> Unit) {
                 HoneBox {
                     Text("Back a new listener", fontWeight = FontWeight.Bold, color = HoneText)
                     Dim("Lend HONE to someone's listener so it earns from day one. It stays yours and comes back as their own savings grow.")
-                    Mono(free?.let { "${Plain.hone(it)} free to use" } ?: "—", size = 13, bold = false)
+                    Box(Modifier.alpha(network.hone.app.ui.components.chainAlpha())) {
+                        Mono(free?.let { "${Plain.hone(it)} free to use" } ?: "—", size = 13, bold = false) }
+                    network.hone.app.ui.components.ChainFreshLine()
                     InkButton("Back a listener", enabled = acct.isNotEmpty()) { backSheet = true }
                 }
             }

@@ -25,7 +25,7 @@ a{color:var(--accent)}nav{display:flex;gap:16px}
 <h1>Live</h1>
 <p class="dim">Where data is being provided to Hone. Areas are about 250 km² so no home or person can be picked out. Companies with an API key see ~5 km² areas, only where at least three providers are active.</p>
 <div class="row"><label>Show the last <select id="hours"><option value="1">hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
-<label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option></select></label>
+<label>Kind <select id="kind"><option value="all">everything</option><option value="birds">birds</option><option value="listening">listening hours</option><option value="insects">insect hours</option><option value="coverage">coverage</option><option value="flipper">Flipper</option><option value="mesh">mesh radio</option><option value="sensor">other sensors</option></select></label>
 <span class="dim" id="when"></span></div>
 <div id="map"></div>
 <div class="legend dim" id="legend"></div>
@@ -40,7 +40,8 @@ a{color:var(--accent)}nav{display:flex;gap:16px}
 (() => {
 const glow = HoneGlowMap.create("map", {center: [-89.2, 13.7], zoom: 6});
 const KINDS = {birds: ["bird records", "#B8F06A"], listening: ["hours listened", "#7AA2FF"], insects: ["insect hours", "#F4D35E"],
-  coverage: ["coverage reports", "#36D3A0"], flipper: ["Flipper reports", "#FF8A3D"]};
+  coverage: ["coverage reports", "#36D3A0"], flipper: ["Flipper reports", "#FF8A3D"],
+  mesh: ["mesh radio reports", "#C38BFF"], sensor: ["other sensor reports", "#9AA4B2"]};
 let data = null;
 const $ = id => document.getElementById(id), fmt = n => Number(n).toLocaleString(undefined, {maximumFractionDigits: 1});
 const val = (c, k) => k === "all" ? Object.values(c.kinds).reduce((a, b) => a + b, 0) : (c.kinds[k] || 0);

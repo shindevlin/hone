@@ -103,6 +103,31 @@ def chain_sensors(owners=None):
     return [x for x in s if owners is None or x.get("owner") in owners]
 
 
+def _kind(sensor_id):
+    sid = (sensor_id or "").split("/")[-1]
+    return "flipper" if sid.startswith("flipper-") else "mesh" if sid.startswith("mesh-") else "sensor"
+
+
+def _heard_rows(since):
+    """Relayer stamps the node holds (GET /api/sensor/heard/recent): every phone, home bridge and second relayer
+    that heard a device-signed reading, at its public cell and taken time. Rows a phone also posted to
+    /api/flipper/frames (same batch and relayer) are counted once."""
+    try:
+        heard = _node_get(f"/api/sensor/heard/recent?since={int(since * 1000)}").get("heard", [])
+    except Exception:
+        return []
+    with _lock:
+        seen = {(b, g) for b, g in _q("SELECT batch_hash, gw_account FROM flipper_heard WHERE t_min>=?", (int(since // 60),))}
+    out = []
+    for h in heard:
+        if not h.get("cell") or (h.get("batch_hash"), h.get("gw")) in seen:
+            continue
+        t = (h.get("observed_at") or h.get("posted_at") or 0) / 1000
+        if t >= since:
+            out.append((_kind(h.get("sensor_id")), h["cell"], h.get("gw"), t, 1, (h.get("device") or {}).get("id")))
+    return out
+
+
 def live(res=5, hours=24, keyed=False):
     res, hours = int(res), int(hours)
     if res not in ((5, 7) if keyed else (5,)):
@@ -110,7 +135,8 @@ def live(res=5, hours=24, keyed=False):
     if hours not in HOURS:
         raise ValueError(f"hours must be one of {HOURS}")
     cells = {}
-    for kind, cell, acct, _t, amt, _d in _rows(time.time() - hours * 3600):
+    since = time.time() - hours * 3600
+    for kind, cell, acct, _t, amt, _d in _rows(since) + _heard_rows(since):
         c = _coarse(cell, res)
         if not c:
             continue

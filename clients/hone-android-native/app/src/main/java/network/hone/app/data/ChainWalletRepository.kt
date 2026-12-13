@@ -5,7 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,30 +21,39 @@ import java.net.URL
  */
 object ChainHttp {
     const val PUBLIC_BASE = "https://honemesh.net/chain"
+    // Public routes only (Josh, 5 Dec 2026): a phone reaches the chain the way any outside user's
+    // phone does, never through home LAN or tailnet addresses. Only one public node API exists today;
+    // add more public bases here as they come up.
     val NODES = listOf(
         // Public node API (ferryvps, allowlisted): works for anyone, anywhere.
         PUBLIC_BASE,
-        // Home LAN nodes: optional fallbacks for Josh's own devices at home only.
-        "http://192.168.68.72:4242",
-        "http://192.168.68.79:4242",
-        "http://192.168.68.75:4242",
     )
     @Volatile private var preferred = 0
+
+    /** Last answer per route: base -> (HTTP status or 0 = no answer, error text, at ms). For the health report. */
+    val routes = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, String, Long>>()
+    private fun note(base: String, code: Int, err: String) { routes[base] = Triple(code, err.take(160), System.currentTimeMillis()) }
 
     fun get(path: String): String? {
         for (i in NODES.indices) {
             val idx = (preferred + i) % NODES.size
+            var answered = false
             val body = runCatching {
                 val c = URL(NODES[idx] + path).openConnection() as HttpURLConnection
                 c.connectTimeout = 3_000
                 c.readTimeout = 8_000
                 try {
-                    if (c.responseCode !in 200..299) null
+                    val code = c.responseCode
+                    answered = code < 500
+                    if (code !in 200..299) null
                     else c.inputStream.bufferedReader().use { it.readText() }
                 } finally { c.disconnect() }
             }.getOrNull()
+            if (answered) ChainFreshness.ok()
             if (body != null) { preferred = idx; return body }
+            if (answered) return null   // the chain answered (e.g. 404); another node would say the same
         }
+        ChainFreshness.fail()
         return null
     }
 
@@ -66,7 +74,8 @@ object ChainHttp {
                     val stream = if (code in 200..299) c.inputStream else c.errorStream
                     code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
                 } finally { c.disconnect() }
-            }.getOrNull()
+            }.onFailure { note(NODES[idx], 0, "POST $path: ${it.javaClass.simpleName} ${it.message ?: ""}") }.getOrNull()
+            if (res != null) note(NODES[idx], res.first, if (res.first in 200..299) "" else "POST $path: ${res.second}")
             if (res != null && res.first < 500) { preferred = idx; return res }
         }
         return null
@@ -107,9 +116,11 @@ object ChainHttp {
                     val code = c.responseCode
                     code to (if (code in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null)
                 } finally { c.disconnect() }
-            }.getOrNull()
-            if (res != null && res.first < 500) { preferred = idx; return res }
+            }.onFailure { note(NODES[idx], 0, "GET: ${it.javaClass.simpleName} ${it.message ?: ""}") }.getOrNull()
+            if (res != null && res.first >= 500) note(NODES[idx], res.first, "GET: HTTP ${res.first}")
+            if (res != null && res.first < 500) { preferred = idx; ChainFreshness.ok(); return res }
         }
+        ChainFreshness.fail()
         return null
     }
 
@@ -170,6 +181,8 @@ object ChainHttp {
  * sign-request to the owner's wallet.
  */
 class ChainWalletRepository(context: Context) : WalletRepository {
+    init { ChainFreshness.init(context) }
+
     private val account: String = runCatching {
         context.filesDir.resolve("hone-node/witness_account").readText().trim()
     }.getOrDefault("")
@@ -193,7 +206,7 @@ class ChainWalletRepository(context: Context) : WalletRepository {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 while (true) {
                     refresh()
-                    delay(30_000)
+                    ChainFreshness.waitOrRetry(30_000)
                 }
             }
         }
