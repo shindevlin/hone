@@ -25,7 +25,7 @@ and nothing claimed. This is the thing that claims.
     2. claim            RuntimeClaim  (lease = now + 120 epochs)
       |                 -> after activation, an expired lease can be reclaimed;
       |                    until then, previously claimed jobs cannot be reclaimed
-    3. lease            gpu_lease.py run hone-gpu-host --prio <60 + age> -- \
+    3. lease            gpu_lease.py run hone-external-<job_id> --prio 0 -- \
       |                    python -m hone_gpu_host.run_job --job <dir>
     4. run              comfy_workflow | llama_batch | render_command
       |                 (the card is held for the whole runtime, HTTP waits included)
@@ -129,9 +129,8 @@ Everything is environment variables, so a scheduled task needs no arguments:
 | `HONE_GPU_HOST_KEY_FILE` | `%USERPROFILE%\.hone\gpu-host.key` | ed25519 seed (hex) |
 | `HONE_GPU_LEASE_SCRIPT` | `X:\ferry\tools\gpu-lease\gpu_lease.py` | the line |
 | `HONE_GPU_PYTHON` | `X:\Python\python.exe` | interpreter for the line and jobs |
-| `HONE_GPU_TENANT` | `hone-gpu-host` | ticket name in the line |
-| `HONE_GPU_BASE_PRIO` | `60` | starting priority |
-| `HONE_GPU_PRIO_STEP_EPOCHS` | `1` | +1 priority per epoch a job waited (cap 99) |
+| `HONE_GPU_TENANT` | `hone-external` | ticket prefix in the line; each job takes `<tenant>-<job_id>` |
+| `HONE_GPU_BASE_PRIO` | `0` | every job's priority, fixed - see "Priority" below |
 | `HONE_GPU_MAX_WAIT` | unset (wait) | pass `--max-wait` to the line |
 | `HONE_GPU_LEASE_EPOCHS` | `120` | on-chain lease length (30 s epochs) |
 | `HONE_GPU_WORK_DIR` | `X:\ferry\hone-data\gpu-jobs` | job dirs + `runtimes.json` |
@@ -139,6 +138,36 @@ Everything is environment variables, so a scheduled task needs no arguments:
 | `HONE_GPU_JOB_CLASS` | `gpu/` | class prefix this host serves |
 | `HONE_GPU_MAX_ATTEMPTS` | `3` | give up on a job that keeps failing |
 | `HONE_GPU_FS_GATEWAY` | unset | base URL for `fs:<cid>` payloads |
+
+### Priority (Josh's 10 Dec rule)
+
+Hone's own runtime jobs (`gpu/*` on the chain job market) queue-jump ahead of
+every desktop tenant on the shared 3090 line (comfy, music, fructly,
+background) - never aged, never climbing, because 0 is the line's top
+priority and has nowhere lower to go.
+
+The mechanism is `gpu_lease.py`'s own ticket-priority queue, not preemption:
+nothing already holding the card is killed. Two things make the queue-jump
+actually land:
+
+* **`base_prio = 0` beats every desktop tenant's priority.** `priority_for()`
+  in `host.py` always returns `cfg.base_prio`; it no longer ages with wait
+  time the way the host's own tenant used to (base 60, +1 per epoch waited).
+* **Each job takes its own ticket**, `tenant_for()` building
+  `<HONE_GPU_TENANT>-<job_id>` (default prefix `hone-external`), instead of
+  one fixed tenant for the whole host. `waiting_above()`'s yield probe tells
+  the line to exclude its own caller's ticket via `GPU_LEASE_TENANT`; with one
+  shared tenant, a second concurrent job's probe would have excluded the
+  first job's still-queued ticket too, hiding it. Per-job tenants under the
+  same `hone-external*` prefix keep the priority rule matching while keeping
+  each job's own probe honest about the others.
+
+This host cannot itself clamp or exempt priority 0 from the line's own aging
+of *other* tenants' tickets - that logic lives in `gpu_lease.py` on beastly,
+outside this repo. If that script ages a waiting desktop ticket's effective
+priority down to 0, it can tie a freshly-queued external job; confirm the
+line's aging floor/ceiling directly against `gpu_lease.py` if a tie at 0 is
+unacceptable.
 
 ## Tests
 

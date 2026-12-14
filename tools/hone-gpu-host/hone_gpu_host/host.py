@@ -6,9 +6,10 @@ Order of operations for one job (the whole host is one job at a time):
                    urgent is queued, do not claim yet - wait for our turn.
   2. claim         RuntimeClaim for the oldest claimable gpu/* job this host can
                    actually run, with a lease; the node refuses a live lease.
-  3. lease         take the ticket at the job's priority (base 60, climbing one
-                   point per epoch the job has waited) and run the runtime
-                   inside it. Nothing is ever killed to free the card.
+  3. lease         take the ticket at this host's base_prio (0: ahead of every
+                   desktop tenant, per Josh's 10 Dec rule), under a ticket
+                   unique to this job, and run the runtime inside it. Nothing
+                   is ever killed to free the card.
   4. attest        RuntimeAttest with the output commitment and the runtime
                    artifact's sha256, which the node checks against the
                    runtime's manifest_cid.

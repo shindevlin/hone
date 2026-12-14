@@ -53,10 +53,11 @@ def test_claim_lease_attest_in_order(chain, host, registry, trace_path, cfg,
     frame = jobdir / "frame.txt"
     assert frame.read_text() == "rendered:hello-frame"
 
-    # Priority for a fresh job is the documented default.
+    # Every job takes the host's fixed base priority, under its own
+    # per-job ticket (Josh's 10 Dec rule: queue-jump, never aged).
     lease = _events(trace_path, "lease_start")[0]
-    assert lease["prio"] == 60
-    assert lease["tenant"] == cfg.tenant
+    assert lease["prio"] == cfg.base_prio
+    assert lease["tenant"] == f"{cfg.tenant}-job-1"
 
 
 def test_log_has_no_payload_and_no_key(chain, host, registry, cfg, host_account, signer):
@@ -70,7 +71,7 @@ def test_log_has_no_payload_and_no_key(chain, host, registry, cfg, host_account,
 
 
 def test_yields_between_jobs_when_a_more_urgent_ticket_waits(
-        chain, host, registry, trace_path, lease_control, host_account):
+        chain, host, registry, trace_path, lease_control, host_account, cfg):
     _setup(chain, registry, "job-1", enqueued_epoch=chain.epoch - 10)
     _setup(chain, registry, "job-2", enqueued_epoch=chain.epoch - 5)
 
@@ -82,8 +83,8 @@ def test_yields_between_jobs_when_a_more_urgent_ticket_waits(
     assert chain.jobs["job-2"]["status"] == "queued"
     assert [e for e in _events(trace_path, "claim") if e["job_id"] == "job-2"] == []
     yields = _events(trace_path, "waiting")
-    # job-2 is 5 epochs old, so its ticket climbs one point per epoch: 60 + 5.
-    assert yields and yields[-1]["than"] == 65
+    # Fixed base priority, never aged: job-2's age (5 epochs) does not change it.
+    assert yields and yields[-1]["than"] == cfg.base_prio
 
     lease_control.write_text(json.dumps({"waiting": 0, "no_turn": False}), encoding="utf-8")
     assert host.work_once() is True
@@ -155,10 +156,15 @@ def test_manifest_mismatch_is_caught_before_the_gpu_is_taken(chain, host, regist
     assert "runtime_manifest_mismatch" in cfg.log_file.read_text(encoding="utf-8")
 
 
-def test_priority_climbs_with_wait(host):
-    assert host.priority_for({"age_epochs": 0}) == 60
-    assert host.priority_for({"age_epochs": 20}) == 80
-    assert host.priority_for({"age_epochs": 500}) == 99
+def test_priority_is_the_fixed_base_prio_never_aged(host):
+    assert host.priority_for({"age_epochs": 0}) == host.cfg.base_prio
+    assert host.priority_for({"age_epochs": 20}) == host.cfg.base_prio
+    assert host.priority_for({"age_epochs": 500}) == host.cfg.base_prio
+
+
+def test_tenant_for_is_per_job_under_the_configured_prefix(host):
+    assert host.tenant_for({"job_id": "job-7"}) == f"{host.cfg.tenant}-job-7"
+    assert host.tenant_for({"job_id": "a/weird id!"}) == f"{host.cfg.tenant}-a-weird-id-"
 
 
 def test_artifact_digest_is_what_gets_attested(registry):
