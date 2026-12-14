@@ -79,6 +79,10 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
     var sel by remember { mutableStateOf<Pin?>(null) }
     var town by remember { mutableStateOf<String?>(null) }
     var energy by remember { mutableIntStateOf(0) }
+    val saver = remember { network.hone.app.ui.map.GlowMap.isSaver(ctx) }
+    var mapRef by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+    var glow by remember { mutableStateOf<network.hone.app.ui.map.GlowMap?>(null) }
+    var glowItems by remember { mutableStateOf<List<network.hone.app.ui.map.GlowMap.Item>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         val since = System.currentTimeMillis() - 24 * 3600_000L
@@ -101,20 +105,18 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
             map.uiSettings.isAttributionEnabled = true
             map.uiSettings.isLogoEnabled = false
             map.uiSettings.isRotateGesturesEnabled = false
-            map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(DARK_STYLE)) { style ->
-                val hexes = JSONArray()
+            map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(network.hone.app.ui.map.GlowMap.STYLE)) { style ->
+                // Glow first, so the bird pins and your dot sit on top of it.
+                val g = network.hone.app.ui.map.GlowMap(style, saver)
+                val items = ArrayList<network.hone.app.ui.map.GlowMap.Item>()
                 if (community != null) for (i in 0 until community.length()) {
-                    val ring = network.hone.app.sightings.Cells.boundary(community.getJSONObject(i).getString("cell")) ?: continue
-                    val coords = JSONArray().apply { ring.forEach { (la, lo) -> put(JSONArray().put(lo).put(la)) }; put(JSONArray().put(ring[0].second).put(ring[0].first)) }
-                    hexes.put(JSONObject().put("type", "Feature").put("properties", JSONObject())
-                        .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(coords))))
+                    val c = community.getJSONObject(i)
+                    val ring = network.hone.app.sightings.Cells.boundary(c.getString("cell")) ?: continue
+                    items += network.hone.app.ui.map.GlowMap.Item(ring.sumOf { it.first } / ring.size, ring.sumOf { it.second } / ring.size,
+                        c.optInt("sightings", 1).toDouble(), "#B8F06A", ring)
                 }
-                style.addSource(org.maplibre.android.style.sources.GeoJsonSource("spots",
-                    JSONObject().put("type", "FeatureCollection").put("features", hexes).toString()))
-                style.addLayer(org.maplibre.android.style.layers.FillLayer("spots-fill", "spots").withProperties(
-                    org.maplibre.android.style.layers.PropertyFactory.fillColor("#B8F06A"),
-                    org.maplibre.android.style.layers.PropertyFactory.fillOpacity(0.10f),
-                    org.maplibre.android.style.layers.PropertyFactory.fillOutlineColor("#2A3A32")))
+                p.forEach { pin -> items += network.hone.app.ui.map.GlowMap.Item(pin.lat, pin.lon, pin.n.toDouble(),
+                    if (pin.rare) "#FFD36B" else "#B8F06A", label = pin.name) }
                 val feats = JSONArray()
                 p.forEachIndexed { i, pin ->
                     feats.put(JSONObject().put("type", "Feature")
@@ -132,14 +134,7 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
                         org.maplibre.android.style.expressions.Expression.switchCase(rareExpr,
                             org.maplibre.android.style.expressions.Expression.literal("#FFD36B"),
                             org.maplibre.android.style.expressions.Expression.literal("#B8F06A")))))
-                style.addLayer(org.maplibre.android.style.layers.SymbolLayer("bird-name", "birds").withProperties(
-                    org.maplibre.android.style.layers.PropertyFactory.textField(org.maplibre.android.style.expressions.Expression.get("name")),
-                    org.maplibre.android.style.layers.PropertyFactory.textSize(12f),
-                    org.maplibre.android.style.layers.PropertyFactory.textColor("#F2F6EE"),
-                    org.maplibre.android.style.layers.PropertyFactory.textHaloColor("#0B1310"),
-                    org.maplibre.android.style.layers.PropertyFactory.textHaloWidth(1.5f),
-                    org.maplibre.android.style.layers.PropertyFactory.textOffset(arrayOf(0f, 1.6f)),
-                    org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap(false)))
+                // Bird names float above the map as upright labels (GlowOverlay), full size when tilted.
                 if (fix != null) {
                     style.addSource(org.maplibre.android.style.sources.GeoJsonSource("me",
                         JSONObject().put("type", "Point").put("coordinates", JSONArray().put(fix.longitude).put(fix.latitude)).toString()))
@@ -156,10 +151,14 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
                 val target = fix?.let { org.maplibre.android.geometry.LatLng(it.latitude, it.longitude) }
                     ?: p.firstOrNull()?.let { org.maplibre.android.geometry.LatLng(it.lat, it.lon) }
                     ?: org.maplibre.android.geometry.LatLng(13.7, -89.2)
-                map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, if (fix != null || p.isNotEmpty()) 14.5 else 7.0))
+                map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                    org.maplibre.android.camera.CameraPosition.Builder().target(target).zoom(if (fix != null || p.isNotEmpty()) 14.5 else 7.0)
+                        .tilt(if (saver) 0.0 else 45.0).build()))
+                g.setData(map, items)
+                glow = g; glowItems = items; mapRef = map
                 map.addOnMapClickListener { ll ->
                     val pt = map.projection.toScreenLocation(ll)
-                    val f = map.queryRenderedFeatures(android.graphics.RectF(pt.x - 30, pt.y - 30, pt.x + 30, pt.y + 30), "bird-ring", "bird-name").firstOrNull()
+                    val f = map.queryRenderedFeatures(android.graphics.RectF(pt.x - 30, pt.y - 30, pt.x + 30, pt.y + 30), "bird-ring").firstOrNull()
                     sel = f?.getNumberProperty("i")?.toInt()?.let { p.getOrNull(it) }
                     true
                 }
@@ -169,6 +168,7 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.ui.viewinterop.AndroidView({ mapView }, Modifier.fillMaxSize())
+        network.hone.app.ui.map.GlowOverlay(mapRef, glow, glowItems, saver, Modifier.fillMaxSize(), buttonTop = 64.dp)
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(town?.let { androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_map_near, it) } ?: androidx.compose.ui.res.stringResource(network.hone.app.R.string.orn_map_your_area))
             Spacer(Modifier.weight(1f))
@@ -204,8 +204,6 @@ fun OrnigoMapScreen(onListen: (String?) -> Unit, onSpots: () -> Unit = {}) {
         }
     }
 }
-
-private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 
 @Composable
 private fun Chip(text: String, color: androidx.compose.ui.graphics.Color = OrnInk) {
