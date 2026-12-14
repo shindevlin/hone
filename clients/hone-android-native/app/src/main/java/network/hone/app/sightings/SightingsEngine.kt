@@ -770,6 +770,23 @@ object SightingsEngine {
         return code
     }
 
+    /** The Wi-Fi network this phone is connected to now (name to BSSID), or null. */
+    @Suppress("DEPRECATION")
+    fun connectedRouter(ctx: Context): Pair<String, String>? {
+        val wi = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).connectionInfo ?: return null
+        val b = wi.bssid?.takeIf { it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" } ?: return null
+        return wi.ssid.orEmpty().trim('"').ifEmpty { "this Wi-Fi" } to b
+    }
+
+    // ponytail: being connected is the proof (a cafe's Wi-Fi could be claimed too); the SSID-code proof stays in beginRouterRegistration if that matters.
+    /** Marks the router this phone is connected to as the owner's own. */
+    fun registerConnectedRouter(ctx: Context, bssid: String): Boolean = runCatching {
+        val tag = hmac8(privKey(ctx), macBytes(bssid))
+        store?.registerRouter(tag, "router ${tag.take(4)}") ?: return false
+        Log.i(TAG, "own router registered (connected)")
+        true
+    }.getOrDefault(false)
+
     fun bandOf(mhz: Int): String? = when (mhz) {
         in 2400..2500 -> "2g"
         in 4900..5899 -> "5g"

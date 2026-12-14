@@ -29,7 +29,8 @@ import network.hone.app.ui.theme.HoneTextFaint
 @Composable
 fun CoverageCard(c: LiveCoverage, onFindMy: () -> Unit) {
     val ctx = LocalContext.current
-    var routerCode by remember { mutableStateOf<String?>(null) }
+    var routerAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var routerNote by remember { mutableStateOf<String?>(null) }
     val bgLoc = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     Column(
         Modifier.fillMaxWidth()
@@ -70,12 +71,25 @@ fun CoverageCard(c: LiveCoverage, onFindMy: () -> Unit) {
             "${if (c.seedDerived) "from hide key" else "provisional"} · summaries ${c.summariesStored} (${c.summariesQueued} queued)",
             style = line, color = HoneTextFaint)
         c.issues.forEach { Text(it, style = line, color = MaterialTheme.colorScheme.error) }
-        (routerCode ?: c.routerPending)?.let {
+        c.routerPending?.let {
             Text("Router check: put \"$it\" in your router's network name for a few minutes.", style = line, color = HoneGreen)
         }
         Row {
             TextButton(onClick = onFindMy) { Text("Find my things") }
-            TextButton(onClick = { routerCode = SightingsEngine.beginRouterRegistration() }) { Text("Add my router") }
+            TextButton(onClick = {
+                routerAsk = SightingsEngine.connectedRouter(ctx)
+                routerNote = if (routerAsk == null) "Connect this phone to your router's Wi-Fi, then tap Add my router again." else null
+            }) { Text("Add my router") }
+        }
+        routerNote?.let { Text(it, style = line, color = HoneTextDim) }
+        routerAsk?.let { (name, bssid) ->
+            AlertDialog(onDismissRequest = { routerAsk = null },
+                title = { Text("Is \"$name\" your router?") },
+                text = { Text("This phone is connected to it now. Hone will count it as yours.") },
+                confirmButton = { TextButton(onClick = {
+                    routerNote = if (SightingsEngine.registerConnectedRouter(ctx, bssid)) "\"$name\" is now your router." else "Could not add it. Try again in a minute."
+                    routerAsk = null }) { Text("Yes, it's mine") } },
+                dismissButton = { TextButton(onClick = { routerAsk = null }) { Text("Cancel") } })
         }
         if (c.issues.any { it.startsWith("location only") } && Build.VERSION.SDK_INT >= 29) {
             TextButton(onClick = {
