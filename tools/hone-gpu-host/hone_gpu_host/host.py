@@ -6,10 +6,9 @@ Order of operations for one job (the whole host is one job at a time):
                    urgent is queued, do not claim yet - wait for our turn.
   2. claim         RuntimeClaim for the oldest claimable gpu/* job this host can
                    actually run, with a lease; the node refuses a live lease.
-  3. lease         take the ticket at this host's base_prio (0: ahead of every
-                   desktop tenant, per Josh's 10 Dec rule), under a ticket
-                   unique to this job, and run the runtime inside it. Nothing
-                   is ever killed to free the card.
+  3. lease         request this host's base_prio (default 0), under a ticket
+                   unique to this job, and run the runtime inside it. The
+                   scheduler determines ordering and whether work yields.
   4. attest        RuntimeAttest with the output commitment and the runtime
                    artifact's sha256, which the node checks against the
                    runtime's manifest_cid.
@@ -25,7 +24,7 @@ from __future__ import annotations
 
 import json
 import os
-import re
+import hashlib
 import threading
 import time
 from pathlib import Path
@@ -141,19 +140,16 @@ class Host:
     # ── choosing work ────────────────────────────────────────────────────────
 
     def priority_for(self, job: dict) -> int:
-        """Every job this host runs is an external Hone inference job on the
-        shared 3090 line; it always takes `base_prio` (0: first, ahead of a
-        person's desktop tenants), never aged, since 0 has nowhere lower to
-        climb to."""
+        """Request the configured priority regardless of the job age."""
         return int(self.cfg.base_prio)
 
     def tenant_for(self, job: dict) -> str:
         """A ticket name unique to this job, under the `hone-external*` prefix
-        the line's priority rule matches. Per-job (not one fixed tenant for the
+        for scheduler matching. Per-job (not one fixed tenant for the
         whole host) so `waiting_above`'s GPU_LEASE_TENANT exclusion for one job
         never swallows another job's ticket as "someone else waiting"."""
-        safe = re.sub(r"[^A-Za-z0-9_.-]", "-", str(job["job_id"]))[:80]
-        return f"{self.cfg.tenant}-{safe}"
+        digest = hashlib.sha256(str(job["job_id"]).encode("utf-8")).hexdigest()
+        return f"{self.cfg.tenant}-{digest}"
 
     def next_job(self) -> dict | None:
         listing = self.client.jobs(status="queued,claimed",

@@ -48,10 +48,9 @@ class Config:
     #
     # Josh's 10 Dec rule: Hone's own runtime jobs (gpu/* on the chain job market -
     # as opposed to a person's desktop tenants: comfy, music, fructly, background)
-    # queue-jump ahead of everyone else on the shared line. `tenant` is the prefix
-    # the line's own priority rule matches (`hone-external*`); each job gets its
-    # own ticket (`tenant_for()` in host.py) so a waiting probe from one job never
-    # counts another job's ticket as "someone else".
+    # request priority 0 on the shared line. The actual scheduler determines
+    # ordering. Each job has a separate ticket so the waiting probe excludes
+    # only that ticket.
     lease_python: str = field(default_factory=default_python)
     lease_script: str = field(default_factory=default_lease_script)
     tenant: str = "hone-external"

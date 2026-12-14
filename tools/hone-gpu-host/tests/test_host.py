@@ -57,7 +57,7 @@ def test_claim_lease_attest_in_order(chain, host, registry, trace_path, cfg,
     # per-job ticket (Josh's 10 Dec rule: queue-jump, never aged).
     lease = _events(trace_path, "lease_start")[0]
     assert lease["prio"] == cfg.base_prio
-    assert lease["tenant"] == f"{cfg.tenant}-job-1"
+    assert lease["tenant"] == host.tenant_for({"job_id": "job-1"})
 
 
 def test_log_has_no_payload_and_no_key(chain, host, registry, cfg, host_account, signer):
@@ -163,8 +163,11 @@ def test_priority_is_the_fixed_base_prio_never_aged(host):
 
 
 def test_tenant_for_is_per_job_under_the_configured_prefix(host):
-    assert host.tenant_for({"job_id": "job-7"}) == f"{host.cfg.tenant}-job-7"
-    assert host.tenant_for({"job_id": "a/weird id!"}) == f"{host.cfg.tenant}-a-weird-id-"
+    first = host.tenant_for({"job_id": "a/b"})
+    assert first.startswith(f"{host.cfg.tenant}-")
+    assert first == host.tenant_for({"job_id": "a/b"})
+    assert first != host.tenant_for({"job_id": "a-b"})
+    assert host.tenant_for({"job_id": "a" * 81 + "x"}) != host.tenant_for({"job_id": "a" * 81 + "y"})
 
 
 def test_artifact_digest_is_what_gets_attested(registry):
