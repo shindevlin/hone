@@ -45,11 +45,17 @@ class Config:
     key_file: Path = field(default_factory=lambda: Path.home() / ".hone" / "gpu-host.key")
 
     # the 3090 line
+    #
+    # Josh's 10 Dec rule: Hone's own runtime jobs (gpu/* on the chain job market -
+    # as opposed to a person's desktop tenants: comfy, music, fructly, background)
+    # queue-jump ahead of everyone else on the shared line. `tenant` is the prefix
+    # the line's own priority rule matches (`hone-external*`); each job gets its
+    # own ticket (`tenant_for()` in host.py) so a waiting probe from one job never
+    # counts another job's ticket as "someone else".
     lease_python: str = field(default_factory=default_python)
     lease_script: str = field(default_factory=default_lease_script)
-    tenant: str = "hone-gpu-host"
-    base_prio: int = 60
-    prio_step_epochs: int = 1          # +1 priority per epoch a job has waited
+    tenant: str = "hone-external"
+    base_prio: int = 0
     max_wait: float | None = None      # None = wait for the card (never give up)
     lease_epochs: int = 120            # on-chain lease length, renewed while working
     lease_renew_secs: float = 10.0     # how often the renew thread looks at the lease
@@ -96,7 +102,6 @@ class Config:
             cfg.key_file = Path(os.environ["HONE_GPU_HOST_KEY_FILE"])
         cfg.tenant = os.environ.get("HONE_GPU_TENANT", cfg.tenant)
         cfg.base_prio = int(os.environ.get("HONE_GPU_BASE_PRIO", cfg.base_prio))
-        cfg.prio_step_epochs = int(os.environ.get("HONE_GPU_PRIO_STEP_EPOCHS", cfg.prio_step_epochs))
         if os.environ.get("HONE_GPU_MAX_WAIT"):
             cfg.max_wait = float(os.environ["HONE_GPU_MAX_WAIT"])
         cfg.lease_epochs = int(os.environ.get("HONE_GPU_LEASE_EPOCHS", cfg.lease_epochs))

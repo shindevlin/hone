@@ -62,15 +62,17 @@ class GpuLine:
             )
         return json.loads(proc.stdout or "{}")
 
-    def waiting_above(self, prio: int) -> bool:
+    def waiting_above(self, prio: int, tenant: str | None = None) -> bool:
         """True when someone more urgent than `prio` is waiting for the card.
 
         The real script keeps its own ticket out of the count by reading
-        GPU_LEASE_TENANT, so we pass our tenant. Any failure is treated as "no
+        GPU_LEASE_TENANT, so we pass the tenant this ticket will use (callers
+        running per-job tenants must pass the same one `run()` will take below,
+        or the probe excludes the wrong ticket). Any failure is treated as "no
         one is waiting": refusing to take work because the line is unreadable
         would starve the card, and the `run` call itself still queues properly.
         """
-        env = dict(os.environ, GPU_LEASE_TENANT=self.tenant)
+        env = dict(os.environ, GPU_LEASE_TENANT=tenant or self.tenant)
         try:
             proc = self._exec(
                 [self.python, self.script, "waiting", "--than", str(int(prio))],
@@ -90,19 +92,22 @@ class GpuLine:
 
     # ── taking the card ──────────────────────────────────────────────────────
 
-    def run(self, argv: list, prio: int, marker_name: str, timeout: float | None = None) -> LeaseRun:
-        """Take a ticket at `prio`, run `argv` holding the card, give it back."""
+    def run(self, argv: list, prio: int, marker_name: str, timeout: float | None = None,
+            tenant: str | None = None) -> LeaseRun:
+        """Take a ticket at `prio` under `tenant` (default: `self.tenant`), run
+        `argv` holding the card, give it back."""
+        tenant = tenant or self.tenant
         marker = self._marker_path(marker_name)
         try:
             marker.unlink()
         except FileNotFoundError:
             pass
         wrapper = [sys.executable, "-m", "hone_gpu_host.lease_exec", str(marker)] + list(argv)
-        cmd = [self.python, self.script, "run", self.tenant, "--prio", str(int(prio))]
+        cmd = [self.python, self.script, "run", tenant, "--prio", str(int(prio))]
         if self.max_wait is not None:
             cmd += ["--max-wait", str(self.max_wait)]
         cmd += ["--"] + wrapper
-        self.log("lease_requested", prio=prio, tenant=self.tenant, marker=marker.name)
+        self.log("lease_requested", prio=prio, tenant=tenant, marker=marker.name)
         proc = self._exec(cmd, timeout=timeout)
         record = self._read_marker(marker)
         self.log("lease_finished", prio=prio, returncode=proc.returncode,

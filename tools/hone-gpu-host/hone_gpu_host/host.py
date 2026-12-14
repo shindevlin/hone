@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -139,10 +140,19 @@ class Host:
     # ── choosing work ────────────────────────────────────────────────────────
 
     def priority_for(self, job: dict) -> int:
-        """Base 60, climbing with how long the job has waited, capped at 99."""
-        age = int(job.get("age_epochs") or 0)
-        step = max(1, int(self.cfg.prio_step_epochs or 1))
-        return min(99, int(self.cfg.base_prio) + age // step)
+        """Every job this host runs is an external Hone inference job on the
+        shared 3090 line; it always takes `base_prio` (0: first, ahead of a
+        person's desktop tenants), never aged, since 0 has nowhere lower to
+        climb to."""
+        return int(self.cfg.base_prio)
+
+    def tenant_for(self, job: dict) -> str:
+        """A ticket name unique to this job, under the `hone-external*` prefix
+        the line's priority rule matches. Per-job (not one fixed tenant for the
+        whole host) so `waiting_above`'s GPU_LEASE_TENANT exclusion for one job
+        never swallows another job's ticket as "someone else waiting"."""
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "-", str(job["job_id"]))[:80]
+        return f"{self.cfg.tenant}-{safe}"
 
     def next_job(self) -> dict | None:
         listing = self.client.jobs(status="queued,claimed",
@@ -233,12 +243,13 @@ class Host:
         (jobdir / "spec.json").write_text(json.dumps(spec_file, indent=2), encoding="utf-8")
 
         prio = self.priority_for(job)
+        tenant = self.tenant_for(job)
         watch = LeaseWatch(self, job, lease).start()
         started = time.time()
         try:
             outcome = self.line.run(
                 [self._python(), "-m", "hone_gpu_host.run_job", "--job", str(jobdir)],
-                prio=prio, marker_name=lease["lease_id"],
+                prio=prio, marker_name=lease["lease_id"], tenant=tenant,
             )
         finally:
             watch.stop()
@@ -252,7 +263,7 @@ class Host:
                 "no turn in the 3090 line" if not outcome.ran else outcome.stderr[-300:]
             ) or "no result written"
         self.log("job_finished", job_id=job["job_id"], runtime_id=job["runtime_id"],
-                 job_class=job.get("job_class"), prio=prio, duration_ms=duration_ms,
+                 job_class=job.get("job_class"), prio=prio, tenant=tenant, duration_ms=duration_ms,
                  ran=outcome.ran, lease_ok=not watch.lost.is_set(),
                  commitment=(result or {}).get("commitment"), error=error)
         return {"result": result, "ran": outcome.ran, "lost": watch.lost.is_set(),
@@ -317,7 +328,7 @@ class Host:
         # Nothing is killed: if a more urgent ticket is waiting, hold off and let
         # the line drain first. Any earlier job has already finished and released.
         prio = self.priority_for(job)
-        if self.line.waiting_above(prio):
+        if self.line.waiting_above(prio, tenant=self.tenant_for(job)):
             self.log("yielded", job_id=job["job_id"], prio=prio,
                      waiting_for="a more urgent ticket")
             return False
