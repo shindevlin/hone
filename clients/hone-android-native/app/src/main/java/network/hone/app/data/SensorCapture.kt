@@ -97,7 +97,7 @@ class SensorCapture(private val ctx: Context) : SensorEventListener, LocationLis
             if (id !in channels) continue
             sm.getDefaultSensor(type)?.let { sm.registerListener(this, it, 1_000_000, BATCH_US) }
         }
-        if ("gnss" in channels && hasLocationPermission()) {
+        if ("gnss" in channels && hasLocationPermission() && network.hone.app.sightings.SensorSwitches.on(ctx, network.hone.app.sightings.SensorSwitches.LOCATION)) {
             try {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 60_000L, 25f, this)
             } catch (_: SecurityException) { }
@@ -109,7 +109,7 @@ class SensorCapture(private val ctx: Context) : SensorEventListener, LocationLis
         for ((_, type, _) in onboard) {
             sm.getDefaultSensor(type)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         }
-        if (hasLocationPermission()) {
+        if (hasLocationPermission() && network.hone.app.sightings.SensorSwitches.on(ctx, network.hone.app.sightings.SensorSwitches.LOCATION)) {
             try {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10_000L, 5f, this)
             } catch (_: SecurityException) { /* permission race; UI re-requests */ }

@@ -381,7 +381,7 @@ fun AddCameraFlow(onDone: () -> Unit) {
             BigButton(stringResource(R.string.fr_continue)) { step = "privacy" }
         }
         "privacy" -> {
-            Body(if (mic) network.hone.app.sound.SoundSensing.NOTICE else stringResource(R.string.fr_privacy))
+            Body(if (mic) network.hone.app.sound.SoundSensing.notice(ctx) else stringResource(R.string.fr_privacy))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(tick, { tick = it }); Text(stringResource(R.string.fr_rules_tick), style = MaterialTheme.typography.bodyMedium)
             }
