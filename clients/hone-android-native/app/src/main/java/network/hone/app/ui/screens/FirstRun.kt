@@ -103,7 +103,7 @@ fun AccountFlow(onSignedIn: () -> Unit, onSkip: () -> Unit, onImportKey: () -> U
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth())
         if (mode == "signup") {
-            OutlinedTextField(ref, { ref = it.trim() }, label = { Text(stringResource(R.string.ob_invite_code)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (!network.hone.app.dist.Dist.STORE) OutlinedTextField(ref, { ref = it.trim() }, label = { Text(stringResource(R.string.ob_invite_code)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.Top) {
                 Checkbox(tick, { tick = it })
                 Text(consent, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))

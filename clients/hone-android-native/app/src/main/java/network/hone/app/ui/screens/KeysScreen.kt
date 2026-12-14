@@ -82,7 +82,7 @@ fun KeysScreen(onBack: () -> Unit, onFindMy: () -> Unit, onNode: () -> Unit, vm:
             ExpertRow("Device keys", "role keys · seat key · sensor ids", if (owned == 0) "This phone" else "${owned + 1} devices",
                 detail = "One key per device. This phone: ${Telemetry.deviceId(ctx)}.")
             HorizontalDivider(color = HoneOutline)
-            ExpertRow("This phone's helper", "node · bootstrap peers · rounds 30 s", if (s.running) "Connected" else "Stopped",
+            if (!network.hone.app.dist.Dist.STORE) ExpertRow("This phone's helper", "node · bootstrap peers · rounds 30 s", if (s.running) "Connected" else "Stopped",
                 if (s.running) HoneGreen else HoneAmber,
                 detail = "Talking to ${s.peers} devices" + (s.epoch?.let { " · round %,d".format(it.toLong()) } ?: "") + (s.seat?.let { " · seat $it" } ?: "") + ".") {
                 LineButton("Node details") { onNode() }

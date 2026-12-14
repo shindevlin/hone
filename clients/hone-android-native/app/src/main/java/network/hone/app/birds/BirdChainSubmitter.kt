@@ -26,7 +26,6 @@ object BirdChainSubmitter {
     private const val ROUND_MS = 15 * 60_000L
     private const val PACE_MS = 2_000L
     private const val MAX_ENTRIES = 40
-    private const val CHAIN_URL = CoverageSubmitter.CHAIN_URL
     private const val ROWS_URL = "${BirdsSync.BASE}/chain_rows"
     /** Rows older than this earn no claim on chain; the first round starts here. */
     private const val START_BACK_WINDOWS = 7 * 96L
@@ -105,7 +104,7 @@ object BirdChainSubmitter {
             val out = network.hone.app.data.DeviceSync.engine(ctx).submit(sensorId) { seq, prev ->
                 val msg = SensorSummaryWire.message("hone", sensorId, owner, "", e.cell, e.window, e.metrics, seq, prev)
                 val body = SensorSummaryWire.body(sensorId, owner, "", e.cell, e.window, e.metrics, Canonical.hex(Canonical.sign(seed, msg)), seq, prev)
-                val r = Telemetry.post(CHAIN_URL, body)
+                val r = CoverageSubmitter.postChain(body)
                 posted = r
                 network.hone.app.data.DeviceSyncEngine.Post(r?.code ?: 0, r?.body ?: "")
             }

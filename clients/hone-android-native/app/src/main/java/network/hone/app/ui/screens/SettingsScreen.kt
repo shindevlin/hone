@@ -101,23 +101,31 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
             }
         }
 
-        Section("Updates") {
-            val up = network.hone.app.update.AppUpdate
-            var auto by remember { mutableStateOf(up.auto(ctx)) }
+        Section("Relay") {
+            val sc = network.hone.app.data.HoneAnnounceScanner
+            var nearby by remember { mutableStateOf(sc.relayNearby(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Install updates automatically", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(auto, { auto = it; up.setAuto(ctx, it) })
+                Text("Relay nearby Hone devices", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(nearby, { nearby = it; sc.setRelayNearby(ctx, it) })
             }
-            Text(when {
-                !auto -> "You'll get a notification and tap Install."
-                up.silentPossible(ctx) -> "On Wi-Fi, HONE installs new versions itself, only when they're signed with the same key as this app."
-                android.os.Build.VERSION.SDK_INT < 31 -> "This Android version needs a tap for each update."
-                else -> "Allow HONE to install apps once, then updates install themselves."
-            }, style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
-            if (auto && android.os.Build.VERSION.SDK_INT >= 31 && !up.canInstall(ctx))
-                OutlinedButton({ up.openInstallPermission(ctx) }) { Text("Allow installs from HONE") }
-            up.lastStatus(ctx)?.let { Text("Last update: $it", style = MaterialTheme.typography.labelSmall, color = HoneTextFaint) }
+            Text("Carries readings that other people's Hone Flippers have already signed to the chain, checked against " +
+                "their key on chain, never re-signed. This phone adds when and where it heard them (your exact spot " +
+                "stays hidden for 24 h, and always at home). Your own devices are always relayed.",
+                style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
         }
+
+        Section("Health report") {
+            var health by remember { mutableStateOf(network.hone.app.telemetry.AppHealth.chainOn(ctx)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Post a health heartbeat to the chain", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(health, { health = it; network.hone.app.telemetry.AppHealth.setChainOn(ctx, it) })
+            }
+            Text("Every 15 minutes: app version, Flipper and radio links, queued readings and the last upload errors. " +
+                "No location, no messages, no keys. Lets us see from afar why something isn't recording.",
+                style = MaterialTheme.typography.labelSmall, color = HoneTextDim)
+        }
+
+        network.hone.app.dist.Dist.updateSettings?.let { Section("Updates", it) }   // direct (APK) builds only
 
         FlipperDevicesCard(onOpen = { onOpen("flipper") }, title = "Your devices")
 
@@ -171,7 +179,9 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
         }
 
         if (advanced) Section("Submit to chain") {
-            Text("Each checked sensor commits signed readings every 30 s. Location is never submitted.",
+            Text("Each checked sensor commits signed readings every 30 s. The GPS sensor itself is never submitted. " +
+                "Every reading this phone relays or makes carries when it was taken, which device heard it and where: " +
+                "the public sees only the grid cell; the exact spot is encrypted and opens 24 h later, never inside your home zone (1 km around Home).",
                 style = MaterialTheme.typography.labelSmall, color = HoneTextFaint)
             CHANNELS.forEach { (id, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

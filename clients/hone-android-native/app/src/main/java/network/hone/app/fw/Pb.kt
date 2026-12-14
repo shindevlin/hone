@@ -13,10 +13,14 @@ object Pb {
         fun bytes(f: Int, v: ByteArray): W { tag(f, 2); varint(v.size.toLong()); o.write(v); return this }
         fun str(f: Int, v: String): W = if (v.isEmpty()) this else bytes(f, v.toByteArray(Charsets.UTF_8))
         fun msg(f: Int, m: W): W = bytes(f, m.toBytes())
+        /** Always written, even when zero (a oneof member). */
+        fun uAlways(f: Int, v: Long): W { tag(f, 0); varint(v); return this }
+        /** fixed32 / sfixed32 / float bits, little-endian; skipped when zero like [u]. */
+        fun fx32(f: Int, v: Long): W { if (v != 0L) { tag(f, 5); for (k in 0 until 4) o.write(((v ushr (8 * k)) and 0xFF).toInt()) }; return this }
         fun toBytes(): ByteArray = o.toByteArray()
     }
 
-    /** Field number -> list of values (Long for varints, ByteArray for length-delimited). */
+    /** Field number -> list of values (Long for varints and fixed32/64 as unsigned little-endian bits, ByteArray for length-delimited). */
     fun read(b: ByteArray): Map<Int, List<Any>> {
         val out = LinkedHashMap<Int, MutableList<Any>>()
         var i = 0
@@ -26,8 +30,8 @@ object Pb {
             val v: Any = when ((t and 7).toInt()) {
                 0 -> vr()
                 2 -> { val n = vr().toInt(); b.copyOfRange(i, i + n).also { i += n } }
-                1 -> { i += 8; 0L }
-                5 -> { i += 4; 0L }
+                1 -> { var r = 0L; for (k in 0 until 8) r = r or ((b[i + k].toLong() and 0xFF) shl (8 * k)); i += 8; r }
+                5 -> { var r = 0L; for (k in 0 until 4) r = r or ((b[i + k].toLong() and 0xFF) shl (8 * k)); i += 4; r }
                 else -> error("unsupported wire type")
             }
             out.getOrPut(f) { ArrayList() }.add(v)

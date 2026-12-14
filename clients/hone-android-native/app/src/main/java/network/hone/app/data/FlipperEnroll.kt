@@ -77,6 +77,7 @@ object FlipperEnroll {
                 if (r == null || !r.accepted) { out.add("$sid: register refused ${r?.status ?: "offline"} ${r?.body?.take(120) ?: ""}"); continue }
             }
             val r = runCatching { client.enrollDevice(sid, owner, pk, sign) }.getOrNull()
+            if (r != null && r.accepted) BoardRelay.fresh(ctx, sid)
             out.add(if (r != null && r.accepted) "$sid: enrolled (lands at the next seal)" else "$sid: key refused ${r?.status ?: "offline"} ${r?.body?.take(120) ?: ""}")
         }
         return out
@@ -88,7 +89,8 @@ object FlipperEnroll {
      * another owner's key is never touched. Returns true when something was submitted.
      */
     fun enrollRawIfMissing(ctx: Context, sid: String, owner: String, type: String, devicePubkeyHex: String): Boolean {
-        val (code, _) = ChainHttp.getWithCode("/api/sensor/$sid") ?: return false
+        // ids like "josh/mesh-1ba689b0-phone" carry a slash: encode it so it stays one path segment
+        val (code, _) = ChainHttp.getWithCode("/api/sensor/" + java.net.URLEncoder.encode(sid, "UTF-8")) ?: return false
         if (code != 404) return false
         val seed = RoleKeys.get(ctx, "posting") ?: return false
         if (network.hone.app.telemetry.Telemetry.postingState(ctx, owner) == "mismatch") return false
@@ -99,6 +101,7 @@ object FlipperEnroll {
             .put("location", JSONObject.NULL).put("metadata", JSONObject().put("device", "phone")).put("signature", sig)
         val r = runCatching { transport.post("/api/sensor/register", body.toString()) }.getOrNull()
         if (r == null || !r.accepted) return false
-        return runCatching { SensorCommitClient("hone", transport).enrollDevice(sid, owner, devicePubkeyHex, sign) }.getOrNull()?.accepted == true
+        return (runCatching { SensorCommitClient("hone", transport).enrollDevice(sid, owner, devicePubkeyHex, sign) }.getOrNull()?.accepted == true)
+            .also { if (it) BoardRelay.fresh(ctx, sid) }
     }
 }
