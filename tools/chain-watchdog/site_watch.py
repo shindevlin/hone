@@ -10,7 +10,7 @@ import concurrent.futures as cf, re, socket, ssl, time
 import urllib.error, urllib.request
 from urllib.parse import urljoin, urlsplit
 
-DEFAULTS = {"hosts": [], "crawl": [], "crawl_s": 600, "crawl_max": 200, "crawl_budget_s": 25, "timeout_s": 10,
+DEFAULTS = {"hosts": [], "crawl": [], "crawl_s": 600, "crawl_max": 200, "crawl_budget_s": 45, "timeout_s": 10,
             "cert_days": 14, "ca_file": None,  # a CA bundle; needed on Windows, whose own store can hold expired roots
              "controls": [["1.1.1.1", 443], ["8.8.8.8", 443], ["9.9.9.9", 443]]}
 MAX_BODY = 2 * 1024 * 1024
@@ -46,9 +46,11 @@ def fetch(url, timeout):
             return e.code, e.headers, b""
         with r:
             body = b""
-            while chunk := r.read1(65536):
+            # Enough of a download to know it is there; all of anything we read links from.
+            most = MAX_BODY if re.search("text|script|json", r.headers.get("Content-Type") or "") else 4096
+            while chunk := r.read1(min(65536, most)):
                 body += chunk
-                if len(body) > MAX_BODY:
+                if len(body) >= most:
                     break
                 if time.monotonic() > end:
                     return 0, {}, b""
@@ -95,15 +97,16 @@ def crawl(starts, get, cfg):
     todo, bad = list(starts), {}
 
     def twice(url):  # one blip is not a broken link
+        time.sleep(0.2)  # about 5 a second in all: the server drops connections after a burst
         reply = get(url, min(5, cfg["timeout_s"]))
         if reply[0] >= 400 and reply[0] not in (401, 405) or reply[0] <= 0:
-            time.sleep(0.5)
+            time.sleep(2)
             reply = get(url, min(5, cfg["timeout_s"]))
         return url, reply
-    with cf.ThreadPoolExecutor(8) as ex:
+    with cf.ThreadPoolExecutor(3) as ex:
         while todo and time.monotonic() < end:
-            replies = list(ex.map(twice, todo[:16]))  # small batches: hanging pages cannot overrun the budget by much
-            todo = todo[16:]
+            replies = list(ex.map(twice, todo[:9]))  # small batches: hanging pages cannot overrun the budget by much
+            todo = todo[9:]
             for url, (status, headers, body) in replies:
                 if status >= 400 or status <= 0:
                     if status in (401, 405):
@@ -122,6 +125,11 @@ def crawl(starts, get, cfg):
                         # A script's call is needed by the page that loads the script.
                         needed_by[target] = needed_by[url] if kind != "text/html" and 200 <= status < 300 else url
                         todo.append(target)
+    silent = [u for u, (status, _) in bad.items() if status == 0]
+    if len(silent) > 3:  # the server is refusing us, not broken in that many places: no verdict on these
+        for u in silent:
+            del bad[u]
+        return bad, False
     return bad, not todo
 
 

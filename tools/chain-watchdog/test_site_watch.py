@@ -90,6 +90,12 @@ class SiteWatch(unittest.TestCase):
         _, res = self.web.poll(600)
         self.assertTrue(res["link:x.test/api/sensors"][0])
 
+    def test_a_server_refusing_the_crawler_breaks_nothing(self):
+        for i in range(6):
+            self.web.pages[f"{B}/p{i}"] = (0, {}, b"")
+        self.web.pages[B + "/a"] = (200, HTML, "".join(f'<a href="/p{i}">x</a>' for i in range(6)).encode())
+        self.assertEqual(self.polls(15), [])
+
 
 if __name__ == "__main__":
     unittest.main()
