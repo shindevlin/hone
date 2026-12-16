@@ -1,0 +1,17 @@
+# System unit. Set up like hone-watchdog.service (same user, env file and state folder), with its own
+# config: /etc/hone-watchdog/site.json, from site.example.json.
+# Undo: systemctl disable --now hone-site-watch.timer && rm /etc/systemd/system/hone-site-watch.*
+[Unit]
+Description=HONE website watch (one poll)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=CHANGE-ME-ferry-user
+EnvironmentFile=/etc/hone-watchdog/env
+# Overrides HEARTBEAT_URL: this watch needs its own outside check.
+EnvironmentFile=/etc/hone-watchdog/site.env
+ExecStart=/usr/bin/python3 ${HONE_WATCHDOG_DIR}/watchdog.py --config /etc/hone-watchdog/site.json
+TimeoutStartSec=120
+Nice=5
+MemoryMax=128M

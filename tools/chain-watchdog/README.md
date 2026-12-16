@@ -45,3 +45,20 @@ with it, the finality alert also says which voter stopped signing.
   user that runs `ferry`: `python X:\...\watchdog.py --config <config.json>` with the env vars
   set for that task (or WSL with systemd and the same unit).
 - Set `HEARTBEAT_URL` on both: one outside check per machine, grace about 5 minutes.
+
+## Website watch
+
+`site_watch.py` uses the same alerts for the website. Give it its own config (`site.example.json`), env file
+(`site.env`, holding only its own `HEARTBEAT_URL`) and timer (`hone-site-watch.*`):
+
+    python3 watchdog.py --config site.json --dry-run --polls 2
+
+- Every minute: each host in `hosts` answers with the right status and text. Two bad polls of three is urgent.
+- Every 10 minutes: follow our own links, scripts and literal GET calls from `crawl`, and report each one that
+  fails and the page that needs it. Also certificates with under 14 days left, and private files being served.
+- If the watcher's own internet is down it says so and does not blame the site.
+- On Windows set `ca_file` to a CA bundle: Windows' own store can hold expired roots, and then every host looks down.
+- Not covered: calls whose address is built at run time, POST calls, and pages that only fail inside a browser.
+- Add a subdomain to `hosts` when it goes live. A name with no DNS does not belong there.
+
+The weekly security review is `adversary-review.md`.

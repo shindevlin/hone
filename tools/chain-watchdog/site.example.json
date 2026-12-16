@@ -1,0 +1,13 @@
+{
+  "name": "grouchly-site",
+  "site": {
+    "hosts": [
+      {"url": "https://honemesh.net/", "contains": "hone"},
+      {"url": "https://www.honemesh.net/", "status": 301, "location": "https://honemesh.net"},
+      {"url": "https://birderlands.honemesh.net/"},
+      {"name": "honemesh.net/chain", "url": "https://honemesh.net/chain/api/node/info", "contains": "\"epoch\""}
+    ],
+    "crawl": ["https://honemesh.net/", "https://honemesh.net/app", "https://honemesh.net/dashboard", "https://honemesh.net/map"]
+  },
+  "state_file": "/var/lib/hone-watchdog/site-state.json"
+}

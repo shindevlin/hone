@@ -18,8 +18,11 @@ Alerts only on change, plus a reminder every remind_hours. Stdlib only; secrets 
 import argparse, concurrent.futures as cf, json, math, os, re, socket, subprocess, sys, threading, time
 import urllib.request
 
+import site_watch
+
 DEFAULTS = {
     "name": socket.gethostname(),
+    "site": None,                    # website checks, see site_watch.py; give them their own config and timer
     "nodes": [],                     # [{"name","api","ssh_host"?,"ssh_port"?,"local"?}] use IPs, not names
     "timeout_s": 4,                  # whole request, connect to last byte (worst poll ~45 s, under the 55 s kill)
     "head_stuck_s": 150,             # newest block unchanged this long (5 epochs)
@@ -482,6 +485,12 @@ def log(msg):
 # ---------- main ----------
 
 def evaluate(cfg, state, now, get, probe):
+    if cfg["site"]:
+        res = site_watch.judge(cfg["site"], state, now, probe=probe)
+        for key, (bad, level, text) in sorted(res.items()):
+            if bad:
+                log(f"{key}: {text}")
+        return res, step(cfg, state, res, now)
     obs, extra = observe(cfg, get, probe)
     for o in obs:
         log(f"node {o['name']}: " + (f"newest {o['head']} settled {o['applied']}" if o["ok"]
@@ -544,8 +553,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     with open(a.config, encoding="utf-8") as f:
         cfg = {**DEFAULTS, **json.load(f)}
-    if not cfg["nodes"]:
-        sys.exit("config has no nodes")
+    if bool(cfg["nodes"]) == bool(cfg["site"]):
+        sys.exit("config needs either nodes or site")
     if not os.path.isabs(cfg["state_file"]):
         cfg["state_file"] = os.path.join(os.path.dirname(os.path.abspath(a.config)), cfg["state_file"])
     snooze_file = cfg["state_file"] + ".snooze"
