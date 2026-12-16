@@ -654,15 +654,15 @@ async fn get_account_history(
     let before_epoch: u64 = params.get("before_epoch").and_then(|v| v.parse().ok())
         .unwrap_or(u64::MAX);
 
+    // Newest first, reading only as many rows as asked for.
     let prefix = format!("txhist:{}:", account);
-    let mut entries: Vec<serde_json::Value> = s.chain.store
-        .state_scan_prefix(&prefix)
+    let entries: Vec<serde_json::Value> = s.chain.store
+        .state_scan_prefix_back(&prefix, &format!("{prefix}{before_epoch:016x}"), limit)
         .into_iter()
         .filter_map(|(key, val)| {
             // Key format: txhist:{account}:{epoch:016x}:{role}:{hash}
             let epoch_hex = key.split(':').nth(2)?;
             let epoch = u64::from_str_radix(epoch_hex, 16).ok()?;
-            if epoch >= before_epoch { return None; }
             let mut rec: serde_json::Value = serde_json::from_slice(&val).ok()?;
             rec["_epoch"] = serde_json::json!(epoch);
             let role = key.split(':').nth(3).unwrap_or("").to_owned();
@@ -670,10 +670,6 @@ async fn get_account_history(
             Some(rec)
         })
         .collect();
-
-    // Sort descending by epoch (most recent first).
-    entries.sort_by(|a, b| b["_epoch"].as_u64().unwrap_or(0).cmp(&a["_epoch"].as_u64().unwrap_or(0)));
-    entries.truncate(limit);
 
     Ok(Json(serde_json::json!({
         "account": account,
@@ -1411,7 +1407,11 @@ async fn get_net_peers() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "count": peers.len(), "unverified": unverified, "peers": peers }))
 }
 
-async fn get_node_info(State(s): State<AppState>) -> Json<serde_json::Value> {
+async fn get_node_info(
+    State(s): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Json<serde_json::Value> {
     let account  = std::env::var("HONE_ACCOUNT").unwrap_or_default();
     let chain_id = std::env::var("HONE_CHAIN_ID").unwrap_or_else(|_| "hone".to_owned());
     let is_clock  = std::env::var("HONE_CLOCK").map(|v| v == "true" || v == "1").unwrap_or(false);
@@ -1444,7 +1444,7 @@ async fn get_node_info(State(s): State<AppState>) -> Json<serde_json::Value> {
     let has_gpu  = s.capabilities.has_gpu;
     let disk_gb  = s.capabilities.disk_gb;
     let onion    = s.onion_address.as_ref().clone();
-    Json(serde_json::json!({
+    let mut info = serde_json::json!({
         "account":        account,
         "chain_id":       chain_id,
         "epoch":          epoch,
@@ -1457,11 +1457,15 @@ async fn get_node_info(State(s): State<AppState>) -> Json<serde_json::Value> {
         "disk_gb":        disk_gb,
         "model":          model,
         "version":        env!("CARGO_PKG_VERSION"),
-        "hw_fingerprint": hw_fingerprint,
-        "hw_summary":     hw_summary,
         "model_healer":   model_healer,
-        "onion_address":  onion,
-    }))
+    });
+    // What machine this is, and its hidden address, are for its operator only.
+    if direct_local(&addr, &headers) {
+        info["hw_fingerprint"] = serde_json::json!(hw_fingerprint);
+        info["hw_summary"] = serde_json::json!(hw_summary);
+        info["onion_address"] = serde_json::json!(onion);
+    }
+    Json(info)
 }
 
 // ── Integration manifest ────────────────────────────────────────────────────
@@ -1595,10 +1599,11 @@ struct NodeConfigPatch {
 async fn patch_node_config(
     State(s): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<NodeConfigPatch>,
 ) -> axum::response::Response {
     // Operator-only: changes this node's runtime config (e.g. active model).
-    if let Err(resp) = local_only(&addr) {
+    if let Err(resp) = local_only(&addr, &headers) {
         return resp;
     }
     if let Some(model) = body.model {
@@ -2294,9 +2299,10 @@ async fn get_setcert_halt(State(s): State<AppState>) -> Json<serde_json::Value> 
 async fn post_setcert_unavailable(
     State(s): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(b): Json<serde_json::Value>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    if !addr.ip().is_loopback() {
+    if !direct_local(&addr, &headers) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "localhost only" })));
     }
     let Some(epoch) = b["epoch"].as_u64() else {
@@ -3429,23 +3435,19 @@ async fn get_explorer_transactions(
     let before_epoch: u64 = params.get("before_epoch").and_then(|v| v.parse().ok())
         .unwrap_or(u64::MAX);
 
-    let mut txns: Vec<serde_json::Value> = s.chain.store
-        .state_scan_prefix("txglobal:")
+    let txns: Vec<serde_json::Value> = s.chain.store
+        .state_scan_prefix_back("txglobal:", &format!("txglobal:{before_epoch:016x}"), limit)
         .into_iter()
         .filter_map(|(key, val)| {
             // Key: txglobal:{epoch:016x}:{hash_prefix}
             let epoch_hex = key.split(':').nth(1)?;
             let epoch = u64::from_str_radix(epoch_hex, 16).ok()?;
-            if epoch >= before_epoch { return None; }
             let mut rec: serde_json::Value = serde_json::from_slice(&val).ok()?;
             rec["_epoch"] = serde_json::json!(epoch);
             rec["_ts"]    = serde_json::json!(epoch_timestamp_ms(epoch));
             Some(rec)
         })
         .collect();
-
-    txns.sort_by(|a, b| b["_epoch"].as_u64().unwrap_or(0).cmp(&a["_epoch"].as_u64().unwrap_or(0)));
-    txns.truncate(limit);
 
     Json(serde_json::json!({
         "transactions": txns,
@@ -7240,9 +7242,10 @@ async fn post_testnet_toggle(
 async fn post_node_role_self_stake(
     State(s): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(b): Json<serde_json::Value>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    if !addr.ip().is_loopback() {
+    if !direct_local(&addr, &headers) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error": "loopback only"})));
     }
     let Some(sk) = s.signing_key.as_ref().as_ref() else {
@@ -7428,12 +7431,13 @@ struct PurchaseConfigBody {
 async fn post_purchase_config(
     State(s): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(b): Json<PurchaseConfigBody>,
 ) -> axum::response::Response {
     // Operator-only: sets the OTC desk's receiving address, price, and enabled
     // state. A remote party must NEVER be able to point the payout address at
     // themselves — local access required.
-    if let Err(resp) = local_only(&addr) {
+    if let Err(resp) = local_only(&addr, &headers) {
         return resp;
     }
     let existing = s.chain.store.state_get(PURCHASE_CONFIG_KEY)
@@ -8353,12 +8357,34 @@ fn bearer_account(headers: &HeaderMap, s: &AppState) -> Result<String, axum::res
     }
 }
 
+/// True only for a program on this machine, or this node's own page opened through a loopback name:
+/// not proxied, the Host is a loopback name (a rebound DNS name is not), and a browser's Origin, when
+/// there is one, is that same host.
+fn direct_local(addr: &SocketAddr, headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).map(|v| v.to_str().unwrap_or("?"));
+    if !addr.ip().is_loopback()
+        || ["x-forwarded-for", "x-real-ip", "forwarded", "via"].iter().any(|h| headers.contains_key(*h))
+    {
+        return false;
+    }
+    let Some(host) = text("host") else { return false };
+    let name = match host.rsplit_once(':') {
+        Some((n, port)) if port.bytes().all(|b| b.is_ascii_digit()) => n,
+        _ => host,
+    };
+    matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+        && text("origin").map_or(true, |o| o.strip_prefix("http://") == Some(host))
+}
+
 /// Guard for OPERATOR-only endpoints (node/purchase config): the request must
 /// originate from the local machine (loopback). These mutate the node
 /// operator's own configuration and are not user/account actions, so they must
 /// never be callable by a remote party. Returns an error response if not local.
-fn local_only(addr: &SocketAddr) -> Result<(), axum::response::Response> {
-    if addr.ip().is_loopback() {
+///
+/// A loopback address alone proves little: a reverse proxy on this machine connects from it, and so
+/// does any web page open in the operator's browser. See `direct_local`.
+fn local_only(addr: &SocketAddr, headers: &HeaderMap) -> Result<(), axum::response::Response> {
+    if direct_local(addr, headers) {
         Ok(())
     } else {
         Err((StatusCode::FORBIDDEN, Json(serde_json::json!({
@@ -11503,6 +11529,25 @@ pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
 #[cfg(test)]
 mod partition_tests {
     use super::*;
+
+    #[test]
+    fn operator_routes_refuse_proxied_requests_and_other_websites() {
+        let ok = |ip: &str, hs: &[(&'static str, &str)]| {
+            let mut h = HeaderMap::new();
+            for (k, v) in hs { h.insert(*k, v.parse().unwrap()); }
+            direct_local(&format!("{ip}:5000").parse().unwrap(), &h)
+        };
+        let host = ("host", "localhost:4242");
+        assert!(ok("127.0.0.1", &[host]));
+        assert!(ok("127.0.0.1", &[("host", "127.0.0.1:4242"), ("origin", "http://127.0.0.1:4242")]));
+        assert!(ok("[::1]", &[("host", "[::1]:4242")]));
+        assert!(!ok("100.90.146.17", &[host]));                                   // another machine
+        assert!(!ok("127.0.0.1", &[host, ("x-forwarded-for", "1.2.3.4")]));       // proxied
+        assert!(!ok("127.0.0.1", &[host, ("origin", "https://evil.example")]));   // another website
+        assert!(!ok("127.0.0.1", &[host, ("origin", "null")]));
+        assert!(!ok("127.0.0.1", &[("host", "evil.example:4242"), ("origin", "http://evil.example:4242")])); // DNS rebinding
+        assert!(!ok("127.0.0.1", &[]));
+    }
     use crate::chain::Chain;
     use crate::contracts::ContractEngine;
     use ed25519_dalek::{SigningKey, Signer};
