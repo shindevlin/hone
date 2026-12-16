@@ -43,6 +43,7 @@ mod clock;
 mod config;
 mod mem_profile;
 mod usefulness;
+mod earnings;
 #[cfg(test)]
 mod trust_golden;
 mod sign_guard;

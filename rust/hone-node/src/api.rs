@@ -132,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/balances/:account", get(get_all_balances))
         .route("/api/account/:account", get(get_account))
         .route("/api/account/:account/history", get(get_account_history))
+        .route("/api/account/:account/earnings", get(get_account_earnings))
         .route("/api/block/:epoch", get(get_block))
         .route("/api/latest", get(get_latest))
         .route("/api/sync/snapshot", get(get_sync_snapshot))
@@ -680,6 +681,26 @@ async fn get_account_history(
         "count": entries.len(),
         "entries": entries,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct EarningsQuery { #[serde(default)] days: Option<u64> }
+
+/// GET /api/account/:account/earnings?days=N (1 to 30, default 30) — pay for the last 24 hours,
+/// 7 and 30 days, split by machine and kind of work, phone clock seats included. Read-only.
+async fn get_account_earnings(
+    State(s): State<AppState>,
+    Path(account): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<EarningsQuery>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if s.chain.store.get_account(&account).ok().flatten().is_none() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let days = q.days.unwrap_or(crate::earnings::MAX_DAYS);
+    // A 30-day scan is too long for an async worker thread.
+    tokio::task::spawn_blocking(move || {
+        crate::earnings::view(&s.chain.store, &account, s.chain.current_epoch(), days)
+    }).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // ── Hard-mode chain linking ───────────────────────────────────────────────────

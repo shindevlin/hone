@@ -51,7 +51,8 @@
     ['devices', '/explorer#sensors', p => p.startsWith('/explorer') && location.hash.startsWith('#sensor')],
     ['live map', '/live', p => p.startsWith('/live') || p.startsWith('/map')],
     ['data', '/data', p => p.startsWith('/data') || p.startsWith('/provide')],
-    ['run a node', '/run-a-node', p => p.startsWith('/run') || p.startsWith('/setup') || p.startsWith('/node')],
+    ['dashboard', '/dashboard', p => p.startsWith('/dashboard')],
+    ['run a node', '/run-a-node', p => p.startsWith('/run') || p.startsWith('/setup')],
   ];
   const path = location.pathname.replace(/\.html$/, '');
   const nav = document.createElement('nav');
