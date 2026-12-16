@@ -26,7 +26,7 @@ class PhoneStorageTest {
         val chunk = Base64.getEncoder().encodeToString(PhoneStorage.Pure.chunks(seg)[i])
         assertEquals(v.getString("chunk_b64"), chunk)
         assertEquals(v.getString("message"), PhoneStorage.Pure.message("hone", v.getString("node_id"), v.getLong("window"),
-            v.getLong("cap_bytes"), v.getLong("segment"), i.toLong(), chunk, PhoneStorage.Pure.path(seg, i), listOf(v.getJSONObject("receipt"))))
+            v.getLong("cap_bytes"), v.getLong("segment"), i.toLong(), chunk, PhoneStorage.Pure.path(seg, i), listOf(v.getJSONObject("seen")), v.getLong("epoch")))
     }
 
     @Test fun capAndFreeSpaceAreRespected() {
@@ -35,5 +35,23 @@ class PhoneStorageTest {
         assertTrue(PhoneStorage.Pure.fits(0, 250_000, cap, 50_000_000_000))
         assertFalse(PhoneStorage.Pure.fits(cap - 1, 250_000, cap, 50_000_000_000))
         assertFalse(PhoneStorage.Pure.fits(0, 250_000, cap, PhoneStorage.KEEP_FREE))
+    }
+
+    @Test fun spaceIsGivenBackWhenOverTheCapOrShortOfRoom() {
+        val held = listOf("3" to 10L, "1" to 10L, "2" to 10L)
+        val room = PhoneStorage.KEEP_FREE
+        assertEquals(emptyList<String>(), PhoneStorage.Pure.evict(held, 30, room))
+        assertEquals(listOf("1"), PhoneStorage.Pure.evict(held, 25, room))
+        assertEquals(listOf("1", "2"), PhoneStorage.Pure.evict(held, 30, room - 11))
+        assertEquals(listOf("1", "2", "3"), PhoneStorage.Pure.evict(held, 30, 0))
+    }
+
+    @Test fun aBadConnectionNoteIsDropped() {
+        val node = v.getString("node_id"); val w = v.getLong("window")
+        val good = v.getJSONObject("seen")
+        fun with(k: String, x: Any) = JSONObject(good.toString()).put(k, x)
+        assertNotNull(PhoneStorage.Pure.seen(good, node, w))
+        for (bad in listOf(null, JSONObject(), with("sig", "zz"), with("tag", "A".repeat(32)), with("node", "x"), with("window", w + 1)))
+            assertNull(PhoneStorage.Pure.seen(bad, node, w))
     }
 }
