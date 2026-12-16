@@ -238,6 +238,9 @@ object PhoneStorage {
             if (err == null) p(c).edit().putLong("last_ok", System.currentTimeMillis()).apply()
         }
 
+        // Not asked anything: check in once a day, or the chain forgets which connection this phone is on.
+        if ((ch == null || info.optBoolean("passed")) && !info.optBoolean("noted", true) && !info.isNull("seen") && !stop()) submit(a, cap)
+
         if (mine != null) {
             val want = mine.map { name(it.getLong("seg")) }.toSet()
             pieces(c).filter { it.name !in want }.forEach { it.delete() }
