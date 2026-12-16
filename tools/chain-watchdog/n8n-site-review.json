@@ -1,0 +1,103 @@
+{
+  "name": "HONE website weekly review (Mon 06:00 UTC)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * 1"
+            }
+          ]
+        }
+      },
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "command": "set -a; . /etc/hone-watchdog/env || exit 3; . /etc/hone-watchdog/site.env || exit 3; set +a; timeout 600 python3 \"$HONE_WATCHDOG_DIR/site_review.py\" probe"
+      },
+      "name": "Outside check",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "command": "set -a; . /etc/hone-watchdog/env || exit 3; . /etc/hone-watchdog/site.env || exit 3; set +a; timeout 260 python3 \"$HONE_WATCHDOG_DIR/site_review.py\" review"
+      },
+      "name": "Attacker review (LLM, off)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "command": "set -a; . /etc/hone-watchdog/env || exit 3; . /etc/hone-watchdog/site.env || exit 3; set +a; timeout 60 python3 \"$HONE_WATCHDOG_DIR/site_review.py\" report"
+      },
+      "name": "Report and alert",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Outside check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outside check": {
+      "main": [
+        [
+          {
+            "node": "Attacker review (LLM, off)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attacker review (LLM, off)": {
+      "main": [
+        [
+          {
+            "node": "Report and alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "executionTimeout": 1000
+  },
+  "active": false
+}

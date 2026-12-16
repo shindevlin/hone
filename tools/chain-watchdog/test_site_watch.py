@@ -83,6 +83,16 @@ class SiteWatch(unittest.TestCase):
         self.web.pages[B + "/.git/HEAD"] = (200, HTML, b"<html>friendly 200 page</html>")
         self.assertEqual(sorted(self.polls(2)), [("cert:x.test", "ALERT", "act"), ("exposed:x.test/.env", "ALERT", "urgent")])
 
+    def test_old_settled_block_on_the_public_node(self):
+        host = {"url": B + "/healer", "settled_max_min": 30}
+        def said(epochs_ago, halted=False):
+            done = int((s.time.time() - s.GENESIS_S) / s.EPOCH_S) - epochs_ago
+            return s.host_ok(host, (200, {}, ('{"applying":{"applied_upto":%d,"halted":%s}}' % (done, str(halted).lower())).encode()))
+        self.assertIsNone(said(14))  # normal: about 7 minutes
+        self.assertIn("minutes old", said(100))
+        self.assertIn("halted", said(1, True))
+        self.assertIn("without", s.host_ok(host, (200, {}, b"<html>")))
+
     def test_unfinished_crawl_does_not_clear_a_known_break(self):
         self.web.pages.pop(B + "/api/sensors")
         self.polls(2)

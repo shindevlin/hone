@@ -55,10 +55,22 @@ with it, the finality alert also says which voter stopped signing.
 
 - Every minute: each host in `hosts` answers with the right status and text. Two bad polls of three is urgent.
 - Every 10 minutes: follow our own links, scripts and literal GET calls from `crawl`, and report each one that
-  fails and the page that needs it. Also certificates with under 14 days left, and private files being served.
+  fails and the page that needs it. Also certificates with under 21 days left, and private files being served.
 - If the watcher's own internet is down it says so and does not blame the site.
 - On Windows set `ca_file` to a CA bundle: Windows' own store can hold expired roots, and then every host looks down.
 - Not covered: calls whose address is built at run time, POST calls, and pages that only fail inside a browser.
 - Add a subdomain to `hosts` when it goes live. A name with no DNS does not belong there.
 
-The weekly security review is `adversary-review.md`.
+- The public node's chain is down when its newest settled block is over 30 minutes old (normal is about 7).
+- Alerts go out on the second bad poll of three and again on recovery, and `HEARTBEAT_URL` in `site.env` (start from
+  `site.env.example`) is the outside check that notices when this machine itself dies.
+
+Install with the systemd timer, or import `n8n-site-watch.json`. Use one of them, not both: they share a state file.
+Undo: disable the timer, or deactivate the workflow.
+
+## Weekly review
+
+`n8n-site-review.json` (Mondays 06:00 UTC) runs `site_review.py`: headers, old TLS, blocked chain routes, open ports, DNS and
+mail records, and names that appeared. It compares with last week, writes a report and alerts only on something new. Its LLM
+step is disabled and needs `SITE_REVIEW_LLM_URL` and `SITE_REVIEW_LLM_KEY`; it sees only those findings, not the code. The full
+review, by an agent that reads the repo, is `adversary-review.md`: Ferryman gives that order to an agent each week.

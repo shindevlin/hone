@@ -6,15 +6,16 @@ Every crawl_s:   follow the site's own links and scripts, and the data calls wri
                  (cert:<host>, act); private files being served (exposed:<path>, urgent).
 Only GETs, only to the hosts in the config. Text taken from the site is cleaned before it is sent.
 """
-import concurrent.futures as cf, re, socket, ssl, time
+import concurrent.futures as cf, json, re, socket, ssl, time
 import urllib.error, urllib.request
 from urllib.parse import urljoin, urlsplit
 
 DEFAULTS = {"hosts": [], "crawl": [], "crawl_s": 600, "crawl_max": 200, "crawl_budget_s": 45, "timeout_s": 10,
-            "cert_days": 14, "ca_file": None,  # a CA bundle; needed on Windows, whose own store can hold expired roots
+            "cert_days": 21, "ca_file": None,  # a CA bundle; needed on Windows, whose own store can hold expired roots
              "controls": [["1.1.1.1", 443], ["8.8.8.8", 443], ["9.9.9.9", 443]]}
 MAX_BODY = 2 * 1024 * 1024
 MAX_KEYS = 30
+GENESIS_S, EPOCH_S = 1783191600, 30  # the chain's first block and block time, to turn a height into an age
 LINK = re.compile(r"""(?:href|src)\s*=\s*["']([^"'#\s${]+)""", re.I)
 # A GET whose whole address is a literal: get("/api/x"), fetch('/public/y', { cache: ...
 CALL = re.compile(r"""\b(?:\w*[fF]etch\w*|get\w*|api\w*|load\w*)\(\s*["'`](/(?:api|public|chain|v1|node)/[^"'`$\s]*)["'`]\s*(?:\)|,\s*\{\s*cache)""")
@@ -86,6 +87,16 @@ def host_ok(h, reply):
         return "answers, but the page is not the right one"
     if h.get("location") and not (headers.get("Location") or "").startswith(h["location"]):
         return "redirects to the wrong place"
+    if h.get("settled_max_min"):  # /api/chain/healer: is the public node's chain still settling?
+        try:
+            a = json.loads(body)["applying"]
+            age = (time.time() - GENESIS_S - int(a["applied_upto"]) * EPOCH_S) / 60
+        except (ValueError, KeyError, TypeError):
+            return "answers, but without a settled height"
+        if a.get("halted") is True:
+            return "says the chain is halted"
+        if age > h["settled_max_min"]:
+            return f"has a newest settled block {int(age)} minutes old"
     return None
 
 

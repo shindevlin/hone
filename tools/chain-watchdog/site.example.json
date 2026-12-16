@@ -4,10 +4,34 @@
     "hosts": [
       {"url": "https://honemesh.net/", "contains": "hone"},
       {"url": "https://www.honemesh.net/", "status": 301, "location": "https://honemesh.net"},
-      {"url": "https://birderlands.honemesh.net/"},
-      {"name": "honemesh.net/chain", "url": "https://honemesh.net/chain/api/node/info", "contains": "\"epoch\""}
+      {"url": "https://birderlands.honemesh.net/", "contains": "Birderlands"},
+      {"url": "https://fieldwork.honemesh.net/", "contains": "Fieldwork"},
+      {"name": "honemesh.net/chain", "url": "https://honemesh.net/chain/api/chain/healer", "settled_max_min": 30},
+      {"name": "honemesh.net/api/birds", "url": "https://honemesh.net/api/birds/health", "contains": "\"ok\": true"},
+      {"name": "honemesh.net/api/raw", "url": "https://honemesh.net/api/raw/schema", "contains": "hone.raw"},
+      {"name": "honemesh.net/listener/mcp", "url": "https://honemesh.net/listener/mcp", "status": 405},
+      {"name": "honemesh.net/app", "url": "https://honemesh.net/app/version.json", "contains": "versionCode"}
     ],
-    "crawl": ["https://honemesh.net/", "https://honemesh.net/app", "https://honemesh.net/dashboard", "https://honemesh.net/map"]
+    "crawl": [
+      "https://honemesh.net/",
+      "https://honemesh.net/app",
+      "https://honemesh.net/app/",
+      "https://honemesh.net/dashboard",
+      "https://honemesh.net/map",
+      "https://honemesh.net/live",
+      "https://honemesh.net/join",
+      "https://honemesh.net/join-node",
+      "https://honemesh.net/me",
+      "https://honemesh.net/install",
+      "https://honemesh.net/install.sh",
+      "https://honemesh.net/install-node.sh",
+      "https://honemesh.net/download",
+      "https://honemesh.net/ornigo/",
+      "https://honemesh.net/explorer",
+      "https://birderlands.honemesh.net/",
+      "https://birderlands.honemesh.net/live",
+      "https://fieldwork.honemesh.net/"
+    ]
   },
   "state_file": "/var/lib/hone-watchdog/site-state.json"
 }
