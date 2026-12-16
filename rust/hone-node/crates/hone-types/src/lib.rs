@@ -187,10 +187,14 @@ pub const USEFULNESS_SCORING_EPOCH: u64 = 354_420; // PROPOSED (scoring + deferr
 pub const NAME_NFT_MIGRATION_EPOCH: u64 = 352_000;
 
 /// Storage pays for proven useful work only (storage_useful.rs, Josh 2026-12-16): chain
-/// history anchored by every node, random challenges, scarce pieces worth more, signed
-/// receipts for data served. From here STORAGE_HEARTBEAT and PHONE_STORAGE_PROOF are refused.
+/// history anchored by every node, random challenges, scarce pieces worth more, one copy per
+/// owner and per internet connection. From here STORAGE_HEARTBEAT and PHONE_STORAGE_PROOF are refused.
 /// Consensus-critical. Use a multiple of 120. Off until Josh signs off an epoch.
 pub const STORAGE_USEFUL_EPOCH: u64 = u64::MAX;
+/// Whose word counts on which connection a storage node uses (StorageSeen). Fixed on purpose:
+/// anyone can register a clock, and registrations do not reach every node at the same moment.
+/// Follow the voter list once that is kept on chain.
+pub const STORAGE_OBSERVERS: &[&str] = &["josh", "natoshisakamoto", "shindevlin"];
 
 /// Referral-backed sensor seats (SENSOR_SEAT_REGISTER / TRANSFER / SET, role `sensor`
 /// delegation, autostake, payback). Off until Josh signs off an epoch.

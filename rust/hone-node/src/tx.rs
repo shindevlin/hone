@@ -84,6 +84,7 @@ fn has_delegation(chain: &Chain, from: &str, delegate: &str, capability: &str, c
 /// verifies against ANY of the signer's registered keys, and lets anything with a
 /// delegation through. The seal-time check is authoritative.
 pub fn precheck_submission(chain: &Chain, entry: &LedgerEntry, sig_hex: Option<&str>) -> Result<()> {
+    if !crate::storage_useful::admissible(chain, entry) { bail!("STORAGE_PROOF is not active yet"); }
     match entry {
         LedgerEntry::SensorDataCommit { sensor_id, owner, .. } =>
             return check_sensor_signature(chain, sensor_id, owner, entry, sig_hex),
@@ -2664,6 +2665,7 @@ fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
         LedgerEntry::InferenceJobBid     { epoch, .. }      => Some(*epoch),
         LedgerEntry::CoverageReport      { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSummary       { epoch, .. }      => Some(*epoch),
+        LedgerEntry::StorageProof        { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatRegister  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatTransfer  { epoch, .. }      => Some(*epoch),
         LedgerEntry::SensorSeatSet       { epoch, .. }      => Some(*epoch),
@@ -3754,9 +3756,9 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "nonce": nonce,
             }),
         // `data` binds every proof field, in this order, so a phone can build it by hand.
-        LedgerEntry::StorageProof { node_id, window, cap_bytes, segment, index, chunk_b64, path, receipts, signed_by, .. } => {
-            let rc: Vec<String> = receipts.iter().map(|r| format!("{},{},{},{},{}", r.server, r.requester, r.window, r.bytes, r.sig)).collect();
-            let data = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(format!("{chunk_b64}|{}|{}", path.join(","), rc.join(";"))));
+        LedgerEntry::StorageProof { node_id, window, cap_bytes, segment, index, chunk_b64, path, seen, epoch, signed_by } => {
+            let sn: Vec<String> = seen.iter().map(|r| format!("{},{},{},{},{}", r.observer, r.node, r.window, r.tag, r.sig)).collect();
+            let data = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(format!("{chunk_b64}|{}|{}", path.join(","), sn.join(";"))));
             serde_json::json!({
                 "chain_id": chain_id,
                 "type": "STORAGE_PROOF",
@@ -3766,6 +3768,8 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "segment": segment,
                 "index": index,
                 "data": data,
+                // Signed, so an old join or leave cannot be sent again as a new entry.
+                "epoch": epoch,
                 "signed_by": signed_by,
             })
         }

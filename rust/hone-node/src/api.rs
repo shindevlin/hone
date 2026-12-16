@@ -521,7 +521,6 @@ pub fn router(state: AppState) -> Router {
         // ── HONE-FS Hive external replicas ──────────────────────────────────
         .route("/api/storage/useful/:node", get(get_storage_useful))
         .route("/api/storage/segment/:seg", get(get_storage_segment).post(post_storage_segment))
-        .route("/api/storage/receipt", post(post_storage_receipt))
         .route("/api/storage/proof", post(post_storage_proof))
         .route("/api/storage/hive-replica/commit", post(post_hive_replica_commit))
         .route("/api/storage/hive-replica/verify", post(post_hive_replica_verify))
@@ -4833,63 +4832,113 @@ fn post_typed(s: &AppState, ty: &str, mut b: serde_json::Value) -> Json<serde_js
     }
 }
 
+/// This node's address as the outside sees it, asked of the public API once an hour. None when
+/// that is off or unreachable; devices at home then look like another place.
+async fn own_ip() -> Option<std::net::IpAddr> {
+    static LAST: parking_lot::Mutex<Option<(Instant, Option<std::net::IpAddr>)>> = parking_lot::Mutex::new(None);
+    {
+        let mut l = LAST.lock();
+        if let Some((at, ip)) = *l { if at.elapsed().as_secs() < 3600 { return ip; } }
+        // Before asking: the question may come straight back to this node.
+        let old = l.and_then(|x| x.1);
+        *l = Some((Instant::now(), old));
+    }
+    let base = crate::setcert_node::body_http_sources(&[]).into_iter().next()?;
+    let ask = async {
+        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build().ok()?;
+        let v: serde_json::Value = http.get(format!("{base}/api/storage/useful/whoami")).send().await.ok()?.json().await.ok()?;
+        v["your_ip"].as_str()?.parse().ok()
+    };
+    let ip: Option<std::net::IpAddr> = ask.await;
+    if ip.is_some() { *LAST.lock() = Some((Instant::now(), ip)); }
+    LAST.lock().and_then(|x| x.1)
+}
+
+/// The caller's address. Behind a proxy it is in the header named by HONE_CLIENT_IP_HEADER,
+/// believed only when the proxy itself connects from a private address. Unset: the proxy's own
+/// address counts, which puts every caller on one connection (never too many copies).
+fn client_ip(peer: std::net::IpAddr, headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    let private = match peer.to_canonical() {
+        std::net::IpAddr::V4(a) => a.is_private() || a.is_loopback() || (a.octets()[0] == 100 && (64..128).contains(&a.octets()[1])),
+        std::net::IpAddr::V6(a) => a.is_loopback() || a.segments()[0] & 0xfe00 == 0xfc00,
+    };
+    let name = std::env::var("HONE_CLIENT_IP_HEADER").unwrap_or_default();
+    if private && !name.is_empty() {
+        if let Some(v) = headers.get(name.as_str()) { return v.to_str().ok()?.trim().parse().ok(); }
+    }
+    Some(peer)
+}
+
+/// At most this many storage calls read disk at once; the rest wait.
+static STORAGE_READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
 /// GET /api/storage/useful/:node — what this node or phone must hold and answer now
-/// (storage_useful.rs). `wanted` lists pieces this server is missing: POST them back.
+/// (storage_useful.rs), and which connection it was seen on. `wanted` lists pieces this server
+/// is missing: POST them back.
 async fn get_storage_useful(
     State(s): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     axum::extract::Path(node): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
     use crate::storage_useful as u;
-    let next = crate::setcert_apply::applied_upto(&s.chain) + 1;
-    let w = next / u::WINDOW;
-    let win = u::window(&s.chain, w);
-    let me = s.node_account.as_str();
-    let wanted: Vec<u64> = win.as_ref().map(|x| u::my_segments(&s.chain, x, me).iter()
-        .map(|g| g.seg).filter(|g| !u::on_disk(*g)).take(8).collect()).unwrap_or_default();
-    Json(serde_json::json!({
-        "active": u::active(next), "activation_epoch": u::activation(), "window": w,
-        "epochs_left": u::WINDOW - next % u::WINDOW,
-        "enrolled_cap_bytes": u::enrolled(&s.chain, &node), "stake": u::stake(&s.chain, &node), "min_stake": u::MIN_STAKE,
-        "segments": win.as_ref().map(|x| u::my_segments(&s.chain, x, &node)).unwrap_or_default(),
-        "challenge": win.as_ref().and_then(|x| u::challenge(&s.chain, x, &node)),
-        "passed": u::passed(&s.chain, w, &node), "server": me, "wanted": wanted,
-    }))
+    let from = client_ip(addr.ip(), &headers);
+    // A phone on this node's own network comes in from outside, under the network's own
+    // address: that is the same place as this node, not another one.
+    let home = own_ip().await;
+    let ip = from.filter(|i| home.map_or(true, |h| !crate::storage_useful::same_net(*i, h)));
+    let _slot = STORAGE_READS.acquire().await;
+    tokio::task::spawn_blocking(move || {
+        let next = crate::setcert_apply::applied_upto(&s.chain) + 1;
+        let w = next / u::WINDOW;
+        let win = u::window(&s.chain, w);
+        let me = s.node_account.as_str();
+        let seen = (u::active(next) && node.len() <= 128)
+            .then(|| u::see(&s.chain.chain_id, me, &node, ip, w, crate::local_submit::sign_bytes)).flatten();
+        let wanted: Vec<u64> = win.as_ref().map(|x| u::my_segments(&s.chain, x, me).iter()
+            .map(|g| g.seg).filter(|g| !u::on_disk(*g)).take(8).collect()).unwrap_or_default();
+        Json(serde_json::json!({
+            "active": u::active(next), "activation_epoch": u::activation(), "window": w,
+            "epochs_left": u::WINDOW - next % u::WINDOW, "epoch": s.chain.current_epoch(), "seen": seen,
+            "noted": u::noted(&s.chain, &node, w), "your_ip": from.map(|i| i.to_string()),
+            "enrolled_cap_bytes": u::enrolled(&s.chain, &node), "stake": u::stake(&s.chain, &node), "min_stake": u::MIN_STAKE,
+            // null (no window record here) is not the same as an empty list: a phone deletes by it.
+            "segments": win.as_ref().map(|x| u::my_segments(&s.chain, x, &node)),
+            "challenge": win.as_ref().and_then(|x| x.calls.get(&node)),
+            "group": win.as_ref().and_then(|x| u::group_of(x, &node)),
+            "passed": u::passed(&s.chain, w, &node), "server": me, "wanted": wanted,
+        }))
+    }).await.unwrap_or_else(|_| Json(serde_json::json!({ "error": "internal" })))
 }
 
 /// GET /api/storage/segment/:seg — one hour of certified chain history, as JSON lines.
 async fn get_storage_segment(State(s): State<AppState>, axum::extract::Path(seg): axum::extract::Path<u64>) -> axum::response::Response {
-    match crate::storage_useful::load(&s.chain, seg) {
-        Some(b) => ([("content-type", "application/x-ndjson".to_owned()), ("x-hone-node", s.node_account.to_string())], b).into_response(),
+    let _slot = STORAGE_READS.acquire().await;
+    match tokio::task::spawn_blocking(move || crate::storage_useful::load(&s.chain, seg)).await.ok().flatten() {
+        Some(b) => ([("content-type", "application/x-ndjson")], b).into_response(),
         None => (StatusCode::NOT_FOUND, "segment not held here").into_response(),
     }
 }
 
-/// POST /api/storage/segment/:seg?from=<node> — give this server a piece it is missing (a
-/// phone cannot be dialled, so it pushes). Checked against the anchored root; returns a receipt.
+/// POST /api/storage/segment/:seg — give this server a piece it is missing (a phone cannot be
+/// dialled, so it pushes). Checked against the anchored root.
 async fn post_storage_segment(
     State(s): State<AppState>,
     axum::extract::Path(seg): axum::extract::Path<u64>,
-    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
     body: axum::body::Bytes,
 ) -> Json<serde_json::Value> {
     use crate::storage_useful as u;
-    let w = (crate::setcert_apply::applied_upto(&s.chain) + 1) / u::WINDOW;
-    let me = s.node_account.as_str();
-    let wanted = !u::on_disk(seg) && u::window(&s.chain, w).is_some_and(|x| u::assigned(&x, seg, me));
-    if !wanted { return Json(serde_json::json!({ "accepted": false, "error": "not wanted here" })); }
-    match u::save(&s.chain, seg, &body) {
-        Ok(()) => Json(serde_json::json!({ "accepted": true, "receipt":
-            crate::storage::receipt(&s.chain, me, q.get("from").map(String::as_str).unwrap_or(""), w, body.len() as u64) })),
-        Err(e) => Json(serde_json::json!({ "accepted": false, "error": e.to_string() })),
-    }
-}
-
-/// POST /api/storage/receipt — a peer confirms what this node served it.
-async fn post_storage_receipt(State(s): State<AppState>, Json(r): Json<hone_types::StorageReceipt>) -> Json<serde_json::Value> {
-    match crate::storage::accept_receipt(&s.chain, &s.node_account, r) {
-        Ok(()) => Json(serde_json::json!({ "accepted": true })),
-        Err(e) => Json(serde_json::json!({ "accepted": false, "error": e.to_string() })),
-    }
+    let _slot = STORAGE_READS.acquire().await;
+    let r = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let w = (crate::setcert_apply::applied_upto(&s.chain) + 1) / u::WINDOW;
+        let wanted = !u::on_disk(seg) && u::window(&s.chain, w).is_some_and(|x| u::assigned(&x, seg, &s.node_account));
+        anyhow::ensure!(wanted, "not wanted here");
+        u::save(&s.chain, seg, &body)
+    }).await.unwrap_or_else(|e| Err(e.into()));
+    Json(match r {
+        Ok(()) => serde_json::json!({ "accepted": true }),
+        Err(e) => serde_json::json!({ "accepted": false, "error": e.to_string() }),
+    })
 }
 
 /// POST /api/storage/proof — STORAGE_PROOF fields plus `signature` (join, leave or answer).

@@ -36,12 +36,13 @@
  "segment": 9998,
  "index": 2,
  "chunk_b64": "w6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpIn1dfQo=",
- "receipt": {
-  "server": "josh@abababababababababababababababababababababababababababababababab",
-  "requester": "shindevlin",
-  "window": 9999,
-  "bytes": 4096,
+ "epoch": 1200020,
+ "seen": {
+  "observer": "natoshisakamoto",
+  "node": "josh@abababababababababababababababababababababababababababababababab",
+  "window": 10000,
+  "tag": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
   "sig": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
  },
- "message": "{\"chain_id\":\"hone\",\"type\":\"STORAGE_PROOF\",\"node_id\":\"josh@abababababababababababababababababababababababababababababababab\",\"window\":10000,\"cap_bytes\":10000000000,\"segment\":9998,\"index\":2,\"data\":\"d0c8d05a61deb0bce0a2aee4b38fabbc53eb85060bfacf4719852e9e396cabbd\",\"signed_by\":\"josh@abababababababababababababababababababababababababababababababab\"}"
+ "message": "{\"chain_id\":\"hone\",\"type\":\"STORAGE_PROOF\",\"node_id\":\"josh@abababababababababababababababababababababababababababababababab\",\"window\":10000,\"cap_bytes\":10000000000,\"segment\":9998,\"index\":2,\"data\":\"12159efde181ec3a8649291e3ae4cb85e4a619056b145530263ca720f1e555cc\",\"epoch\":1200020,\"signed_by\":\"josh@abababababababababababababababababababababababababababababababab\"}"
 }

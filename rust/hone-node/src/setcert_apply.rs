@@ -534,8 +534,14 @@ pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
     keep_set(chain, t, &set);
     let _ = chain.store.state_set(&format!("{CERT_PREFIX}{t:016x}"), &serde_json::to_vec(cert).unwrap_or_default());
     if t > epoch_sync::KEEP_EPOCHS { let _ = chain.store.state_delete(&format!("{CERT_PREFIX}{:016x}", t - epoch_sync::KEEP_EPOCHS)); }
-    if crate::storage_useful::active(t) { crate::storage_useful::on_certified(chain, t, &cert.content.hash(), set.iter().map(|(e, _)| e)); }
+    let history: Vec<LedgerEntry> = if crate::storage_useful::active(t) { set.iter().map(|(e, _)| e.clone()).collect() } else { vec![] };
     let applied = epoch_sync::apply_set(chain, t, set, Some(t));
+    if crate::storage_useful::active(t) {
+        // Only what applied (and paid its fee) becomes history. Asked of the permanent marker,
+        // not of `applied`: after a crash half-way, the re-run reports those as already done.
+        crate::storage_useful::on_certified(chain, t, &cert.content.hash(), history.iter()
+            .filter(|e| chain.store.state_get(&format!("entry_applied:{}", e.hash())).is_some()));
+    }
     for h in &un { chain.record_entry_result(h, t, Some("unavailable: no node held this certified body (quorum unavailability certificate)".into())); }
     UNAVAIL.lock().unwrap().remove(&t);
     for h in &cert.content.hashes { let _ = chain.store.state_delete(&format!("{VB_PREFIX}{h}")); }
@@ -950,7 +956,9 @@ mod tests {
                 assert_eq!(crate::storage_useful::segment(c, s).as_ref(), Some(&want));
                 assert_eq!(crate::storage_useful::load(c, s).unwrap().len() as u64, want.bytes);
             }
+            assert!(want.bytes > 120 * 100, "the transfers are in it");
         }
+        for w in 8..11 { assert!(crate::storage_useful::window(&nodes[0], w).is_some() && (1..3).all(|i| crate::storage_useful::window(&nodes[i], w) == crate::storage_useful::window(&nodes[0], w)), "window {w}"); }
         crate::storage_useful::TEST_EPOCH.with(|c| c.set(None));
         TEST_EPOCH.with(|c| c.set(None));
     }

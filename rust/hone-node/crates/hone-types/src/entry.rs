@@ -107,13 +107,15 @@ pub struct MerkleRangeProof {
     pub proof_nodes: Vec<String>,
 }
 
-/// "`server` gave me `bytes` of chain history in `window`", signed by the requester's node key.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct StorageReceipt {
-    pub server: String,
-    pub requester: String,
+/// A voter's signed word that `node` reached it over the connection behind `tag`. The tag is
+/// made with a key that changes daily and never leaves the observer: equal tags mean the same
+/// connection, and nothing on chain leads back to an address.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StorageSeen {
+    pub observer: String,
+    pub node: String,
     pub window: u64,
-    pub bytes: u64,
+    pub tag: String,
     pub sig: String,
 }
 
@@ -1160,7 +1162,7 @@ pub enum LedgerEntry {
         #[serde(default)]
         path: Vec<String>,
         #[serde(default)]
-        receipts: Vec<StorageReceipt>,
+        seen: Vec<StorageSeen>,
         epoch: Epoch,
         signed_by: AccountId,
     },

@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::path::Path;
 use tracing::{info, warn};
-use hone_types::{LedgerEntry, StorageReceipt, EPOCH_MS};
+use hone_types::{LedgerEntry, EPOCH_MS};
 
 use crate::chain::Chain;
 use crate::net::NetCmd;
@@ -82,80 +81,69 @@ async fn useful_tick(chain: &Arc<Chain>, me: &str, cmd_tx: &tokio::sync::mpsc::S
     let slot = at % 10 == 5 && at < useful::WINDOW - 10;
     let mut entry = LedgerEntry::StorageProof {
         node_id: me.into(), window: w, cap_bytes: cap, segment: 0, index: 0, chunk_b64: String::new(),
-        path: vec![], receipts: vec![], epoch: chain.current_epoch(), signed_by: me.into(),
+        path: vec![], seen: vec![], epoch: chain.current_epoch(), signed_by: me.into(),
     };
     if useful::enrolled(chain, me).is_none() {
-        if slot { crate::local_submit::submit_own(chain, cmd_tx, &entry).await?; }
+        if slot {
+            if let LedgerEntry::StorageProof { seen, .. } = &mut entry { *seen = ask_seen(me, http, peers, w).await; }
+            crate::local_submit::submit_own(chain, cmd_tx, &entry).await?;
+        }
         return Ok(());
     }
     let Some(win) = useful::window(chain, w) else { return Ok(()) };
     let mut fetched = 0;
-    for s in useful::my_segments(chain, &win, me) {
-        if useful::on_disk(s.seg) { continue; }
+    let mut missing: Vec<_> = useful::my_segments(chain, &win, me).into_iter().filter(|s| !useful::on_disk(s.seg)).collect();
+    // Start somewhere else each time, so pieces no peer has cannot block the others.
+    if !missing.is_empty() { let n = missing.len(); missing.rotate_left(next as usize % n); }
+    for s in missing {
         if let Some(b) = useful::load(chain, s.seg) { useful::save(chain, s.seg, &b)?; continue; }
         if fetched == 4 { break; }
         fetched += 1;
-        fetch(chain, me, http, peers, s.seg, w).await;
+        fetch(chain, http, peers, s.seg).await;
     }
-    if !slot || useful::passed(chain, w, me) { return Ok(()); }
-    let Some(c) = useful::challenge(chain, &win, me) else { return Ok(()) };
+    if !slot { return Ok(()); }
+    let Some(c) = win.calls.get(me).filter(|_| !useful::passed(chain, w, me)) else {
+        if !useful::noted(chain, me, w) {   // the daily check-in: same entry as joining
+            let notes = ask_seen(me, http, peers, w).await;
+            if notes.is_empty() { return Ok(()); }
+            if let LedgerEntry::StorageProof { seen, .. } = &mut entry { *seen = notes; }
+            crate::local_submit::submit_own(chain, cmd_tx, &entry).await?;
+        }
+        return Ok(());
+    };
     let bytes = useful::load(chain, c.segment).ok_or_else(|| anyhow::anyhow!("challenged on segment {} but do not hold it", c.segment))?;
     let (chunk, proof) = useful::answer(&bytes, c.index).ok_or_else(|| anyhow::anyhow!("no chunk {}", c.index))?;
-    if let LedgerEntry::StorageProof { segment, index, chunk_b64, path, receipts, .. } = &mut entry {
+    if let LedgerEntry::StorageProof { segment, index, chunk_b64, path, seen, .. } = &mut entry {
+        *seen = ask_seen(me, http, peers, w).await;
         (*segment, *index, *chunk_b64, *path) = (c.segment, c.index, chunk, proof);
-        *receipts = RECEIPTS.lock().unwrap().values().filter(|r| r.window + 1 == w).take(useful::MAX_RECEIPTS).cloned().collect();
     }
     crate::local_submit::submit_own(chain, cmd_tx, &entry).await?;
     info!("storage: answered window {w}: segment {} chunk {}/{} ({} bytes held)", c.segment, c.index, c.chunks, c.held);
     Ok(())
 }
 
-/// Get a piece from the first peer that has it, and thank that peer with a receipt.
-async fn fetch(chain: &Chain, me: &str, http: &reqwest::Client, peers: &[String], s: u64, w: u64) {
+/// Ask peers which connection they see this node on (storage_useful::see).
+async fn ask_seen(me: &str, http: &reqwest::Client, peers: &[String], w: u64) -> Vec<hone_types::StorageSeen> {
+    let mut out: Vec<hone_types::StorageSeen> = vec![];
+    for p in peers {
+        if out.len() == useful::MAX_SEEN { break; }
+        let Ok(r) = http.get(format!("{p}/api/storage/useful/{me}")).send().await else { continue };
+        let Ok(v) = r.json::<serde_json::Value>().await else { continue };
+        let Ok(s) = serde_json::from_value::<hone_types::StorageSeen>(v["seen"].clone()) else { continue };
+        if s.window == w && s.node == me && !out.iter().any(|o| o.observer == s.observer) { out.push(s); }
+    }
+    out
+}
+
+/// Get a piece from the first peer that has it.
+async fn fetch(chain: &Chain, http: &reqwest::Client, peers: &[String], s: u64) {
     for p in peers {
         let Ok(r) = http.get(format!("{p}/api/storage/segment/{s}")).send().await else { continue };
         if !r.status().is_success() { continue; }
-        let server = r.headers().get("x-hone-node").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
         let Ok(b) = r.bytes().await else { continue };
-        if let Err(e) = useful::save(chain, s, &b) { warn!("storage: {p}: {e}"); continue; }
-        if let Some(rc) = receipt(chain, me, &server, w, b.len() as u64) {
-            let _ = http.post(format!("{p}/api/storage/receipt")).json(&rc).send().await;
-        }
-        return;
+        match useful::save(chain, s, &b) { Ok(()) => return, Err(e) => warn!("storage: {p}: {e}") }
     }
     warn!("storage: no peer has segment {s}");
-}
-
-/// Receipts peers gave this node, newest total per (requester, window).
-static RECEIPTS: Mutex<BTreeMap<(String, u64), StorageReceipt>> = Mutex::new(BTreeMap::new());
-/// Bytes this node got from each server per window (a receipt carries the running total).
-static GOT: Mutex<BTreeMap<(String, u64), u64>> = Mutex::new(BTreeMap::new());
-
-/// Sign "server gave me this many bytes in window w", running total.
-pub fn receipt(chain: &Chain, me: &str, server: &str, w: u64, bytes: u64) -> Option<StorageReceipt> {
-    if server.is_empty() || useful::owner_of(server) == useful::owner_of(me) { return None; }
-    let total = {
-        let mut g = GOT.lock().unwrap();
-        g.retain(|(_, x), _| x + 2 > w);
-        let t = g.entry((server.to_owned(), w)).or_default();
-        *t += bytes;
-        *t
-    };
-    let mut r = StorageReceipt { server: server.into(), requester: me.into(), window: w, bytes: total, sig: String::new() };
-    r.sig = crate::local_submit::sign_bytes(useful::receipt_message(&chain.chain_id, &r).as_bytes())?;
-    Some(r)
-}
-
-/// Keep a receipt a peer sent, if it is for this node and checks out.
-pub fn accept_receipt(chain: &Chain, me: &str, r: StorageReceipt) -> anyhow::Result<()> {
-    anyhow::ensure!(r.server == me, "receipt is for '{}'", r.server);
-    let win = useful::window(chain, r.window).ok_or_else(|| anyhow::anyhow!("unknown window"))?;
-    anyhow::ensure!(useful::receipt_ok(chain, &win, &r), "receipt does not verify");
-    let mut m = RECEIPTS.lock().unwrap();
-    m.retain(|(_, x), _| x + 2 > r.window);
-    let k = (r.requester.clone(), r.window);
-    if m.get(&k).map_or(true, |o| o.bytes < r.bytes) { m.insert(k, r); }
-    Ok(())
 }
 
 fn dir_size_bytes(path: &Path) -> u64 {

@@ -659,6 +659,7 @@ impl Chain {
     /// Returns false and drops the entry silently if the same entry (same serialized bytes)
     /// was already admitted this epoch — protects against replayed gossip messages.
     pub fn push_pending(&self, entry: LedgerEntry, sig: Option<String>) -> bool {
+        if !crate::storage_useful::admissible(self, &entry) { return false; }
         let bytes = serde_json::to_vec(&entry).unwrap_or_default();
         let mut h = Sha256::new();
         h.update(&bytes);
@@ -2353,6 +2354,7 @@ impl Chain {
                     "cannot unstake {} hunits: only {} staked on '{}' role '{}'",
                     amount, current, node, role
                 );
+                if role == "storage" { crate::storage_useful::check_unstake(self, node, *amount)?; }
                 let remaining = current - amount;
                 if remaining == 0 {
                     self.store.state_delete(&key)?;
