@@ -41,8 +41,8 @@
   "observer": "natoshisakamoto",
   "node": "josh@abababababababababababababababababababababababababababababababab",
   "window": 10000,
-  "tag": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+  "tag": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
   "sig": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
  },
- "message": "{\"chain_id\":\"hone\",\"type\":\"STORAGE_PROOF\",\"node_id\":\"josh@abababababababababababababababababababababababababababababababab\",\"window\":10000,\"cap_bytes\":10000000000,\"segment\":9998,\"index\":2,\"data\":\"12159efde181ec3a8649291e3ae4cb85e4a619056b145530263ca720f1e555cc\",\"epoch\":1200020,\"signed_by\":\"josh@abababababababababababababababababababababababababababababababab\"}"
+ "message": "{\"chain_id\":\"hone\",\"type\":\"STORAGE_PROOF\",\"node_id\":\"josh@abababababababababababababababababababababababababababababababab\",\"window\":10000,\"cap_bytes\":10000000000,\"segment\":9998,\"index\":2,\"data\":\"d51c9e59c29097faef7f7966776285d5693851ed43b124fbf2b304941e0a5082\",\"epoch\":1200020,\"signed_by\":\"josh@abababababababababababababababababababababababababababababababab\"}"
 }

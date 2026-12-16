@@ -51,7 +51,7 @@ class PhoneStorageTest {
         val good = v.getJSONObject("seen")
         fun with(k: String, x: Any) = JSONObject(good.toString()).put(k, x)
         assertNotNull(PhoneStorage.Pure.seen(good, node, w))
-        for (bad in listOf(null, JSONObject(), with("sig", "zz"), with("tag", "A".repeat(32)), with("node", "x"), with("window", w + 1)))
+        for (bad in listOf(null, JSONObject(), with("sig", "zz"), with("tag", "A".repeat(96)), with("node", "x"), with("window", w + 1)))
             assertNull(PhoneStorage.Pure.seen(bad, node, w))
     }
 }

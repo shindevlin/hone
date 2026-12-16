@@ -84,7 +84,7 @@ object PhoneStorage {
         /** A server's word about which connection it saw, rebuilt from checked fields, or null: a bad one must never spoil a proof. */
         fun seen(r: JSONObject?, node: String, window: Long): JSONObject? = runCatching {
             JSONObject().put("observer", r!!.getString("observer")).put("node", node).put("window", window)
-                .put("tag", hexOf(r.getString("tag"), 32)!!).put("sig", hexOf(r.getString("sig"), 128)!!)
+                .put("tag", hexOf(r.getString("tag"), 96)!!).put("sig", hexOf(r.getString("sig"), 128)!!)
                 .takeIf { r.getString("node") == node && r.getLong("window") == window }
         }.getOrNull()
 
