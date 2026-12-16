@@ -739,8 +739,12 @@ pub fn validate_and_apply(
             if !crate::storage_useful::active(*epoch) {
                 bail!("StorageProof is not active before epoch {}", crate::storage_useful::activation());
             }
-            if signed_by != node_id { bail!("StorageProof: signed_by must equal node_id"); }
+            // The owner may take a lost or wiped device off the list; else its stake stays locked.
+            let owner_leaves = matches!(entry, LedgerEntry::StorageProof { cap_bytes: 0, chunk_b64, .. } if chunk_b64.is_empty())
+                && signed_by == crate::storage_useful::owner_of(node_id);
+            if signed_by != node_id && !owner_leaves { bail!("StorageProof: signed_by must equal node_id"); }
             match hone_types::parse_device_clock_id(node_id) {
+                Some(_) if owner_leaves => check_signature(chain, signed_by, entry, sig_hex, "active")?,
                 Some((owner, _)) => {
                     require_key(chain, owner)?;
                     if !seat_key_signed(chain, node_id, entry, sig_hex) {
@@ -749,7 +753,9 @@ pub fn validate_and_apply(
                 }
                 None => {
                     require_key(chain, node_id)?;
-                    check_node_signature(chain, signed_by, entry, sig_hex)?;
+                    // Not check_node_signature: a new clock key spreads by gossip, so nodes
+                    // could disagree on it. A node signs with its account's posting key.
+                    check_signature(chain, signed_by, entry, sig_hex, "posting")?;
                 }
             }
             chain.apply_entry(entry)?;

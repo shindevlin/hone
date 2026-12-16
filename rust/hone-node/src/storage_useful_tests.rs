@@ -292,15 +292,21 @@ fn connection_groups_cannot_be_dodged_or_forced() {
     let of = |v: Vec<(&str, Nets)>| groups(&v.into_iter().map(|(n, m)| (n.to_string(), 1, m)).collect::<Vec<_>>(), 9);
     let count = |v| of(v).len();
     // Two accounts behind one connection; then one of them shows only another observer's tag.
-    assert_eq!(count(vec![("a", net(&[(9, OBS, "t1")])), ("b", net(&[(9, OBS, "t1")])), ("c", net(&[(9, OBS, "t2")]))]), 2);
-    assert_eq!(count(vec![("a", net(&[(9, OBS, "t1")])), ("b", net(&[(9, "shindevlin", "t9")])), ("c", net(&[(9, OBS, "t2")])), ("d", net(&[]))]), 3, "unseen ones share one group");
+    assert_eq!(count(vec![("a", net(&[(7, OBS, "t1")])), ("b", net(&[(7, OBS, "t1")])), ("c", net(&[(7, OBS, "t2")]))]), 2);
+    assert_eq!(count(vec![("a", net(&[(7, OBS, "t1")])), ("b", net(&[(7, "shindevlin", "t9")])), ("c", net(&[(7, OBS, "t2")])), ("d", net(&[]))]), 3, "unseen ones share one group");
     // The observer's own devices and its own network are one place.
-    assert_eq!(count(vec![(OBS, net(&[])), ("b", net(&[(9, OBS, LOCAL_TAG)])), ("c", net(&[(9, OBS, "t2")]))]), 2);
+    assert_eq!(count(vec![(OBS, net(&[])), ("b", net(&[(7, OBS, LOCAL_TAG)])), ("c", net(&[(7, OBS, "t2")]))]), 2);
     // One owner in two places stays one copy and does not tie the two places together.
-    let g = of(vec![("eve@1", net(&[(9, OBS, "t1")])), ("eve@2", net(&[(9, OBS, "t2")])), ("a", net(&[(9, OBS, "t1")])), ("b", net(&[(9, OBS, "t2")]))]);
+    let g = of(vec![("eve@1", net(&[(7, OBS, "t1")])), ("eve@2", net(&[(7, OBS, "t2")])), ("a", net(&[(7, OBS, "t1")])), ("b", net(&[(7, OBS, "t2")]))]);
     assert_eq!(g.len(), if hone_types::parse_device_clock_id("eve@1").is_some() { 2 } else { 2 });
-    // Yesterday's tag still ties a house together while today's are coming in.
-    assert_eq!(count(vec![("a", net(&[(8, OBS, "t1"), (9, OBS, "n1")])), ("b", net(&[(8, OBS, "t1")]))]), 1);
+    // Checked in on different days, still one house.
+    assert_eq!(count(vec![("a", net(&[(7, OBS, "t1"), (8, OBS, "t2"), (9, OBS, "t3")])), ("b", net(&[(5, OBS, "s1"), (6, OBS, "s2"), (7, OBS, "t1")]))]), 1);
+    // An observer that stopped today is not used tomorrow; a device unseen does not cost its owner the seen one.
+    let gone = groups(&[("a", "1"), ("b", "2"), ("c", "3")].map(|(o, t)| (o.to_string(), 1, net(&[(6, "josh", t), (7, OBS, t), (8, OBS, t)]))), 9);
+    assert_eq!(gone.len(), 3);
+    let (pc, lost) = (seat("ann", 1), seat("ann", 2));
+    let g = of(vec![(&pc, net(&[(7, OBS, "t1")])), (&lost, net(&[])), ("x", net(&[]))]);
+    assert_eq!(g.values().map(|d| d.len()).collect::<Vec<_>>(), vec![2, 1]);
 
     // Only a trusted observer, run by someone else, about this node, for this window.
     let n = Net::new(Some(G));
@@ -312,14 +318,15 @@ fn connection_groups_cannot_be_dodged_or_forced() {
     assert!(!ok(see("hone-test", OBS, "ann", ip, W0, signs(91)), "ann"), "wrong key");
     assert!(!ok(see("hone-test", "mallory", "ann", ip, W0, signs(90)), "ann"), "not an observer");
     assert!(see("hone-test", OBS, &seat(OBS, 5), ip, W0, signs(90)).is_none(), "no word about its own devices");
-    assert!(!ok(good.map(|mut s| { s.tag = "ab".repeat(16); s }), "ann"), "altered tag");
+    assert!(!ok(good.map(|mut s| { s.tag = "ab".repeat(48); s }), "ann"), "altered tag");
     // Same house (IPv6 hands out many addresses), another house, home networks, next day.
     let tag = |ip: &str, w: u64| see("hone-test", OBS, "ann", ip.parse().ok(), w, signs(90)).unwrap().tag;
     assert_eq!(tag("2001:db8:1:2::5", W0), tag("2001:db8:1:2:ffff::9", W0));
     assert_eq!(tag("8.8.8.8", W0), tag("::ffff:8.8.8.8", W0));
     assert_ne!(tag("8.8.8.8", W0), tag("8.8.8.9", W0));
     assert_ne!(tag("8.8.8.8", W0), tag("8.8.8.8", W0 + NET_PERIOD));
-    for local in ["192.168.1.4", "100.90.1.2", "127.0.0.1", "10.0.0.1", "fd00::1", "nonsense"] { assert_eq!(tag(local, W0), LOCAL_TAG); }
+    assert_eq!(tag("8.8.8.8", W0)[32..], tag("8.8.8.8", W0 + NET_PERIOD)[..64], "notes of different days still match");
+    for local in ["192.168.1.4", "100.90.1.2", "127.0.0.1", "10.0.0.1", "fd00::1", "nonsense"] { assert_eq!(tag(local, W0), LOCAL_TAG.repeat(3)); }
 }
 
 #[test]
@@ -448,4 +455,29 @@ fn old_and_new_pay_compared() {
     assert_eq!(off[3], 0.0);
     let all = new(30.0, 4, 0);
     assert!((all[0] - all[2]).abs() < 0.01, "a phone and a home server earn the same for the same pieces");
+}
+
+#[test]
+fn a_lost_phone_can_be_taken_off_and_strangers_stake_does_not_count() {
+    let (n, a, _) = two();
+    let by = |who: &str, k: u8, cap: u64, t: u64| {
+        let mut e = proof(&a, W0 + 1, cap, t);
+        if let LedgerEntry::StorageProof { signed_by, .. } = &mut e { *signed_by = who.into(); }
+        n.send(&e, k, t)
+    };
+    let t = at(W0 + 1);
+    assert!(by("ann", 2, 0, t).is_err(), "someone else");
+    assert!(by("josh", 2, 0, t).is_err(), "wrong key");
+    assert!(by("josh", 1, 5, t).is_err(), "the owner's key only takes it off");
+    by("josh", 1, 0, t).unwrap();
+    assert_eq!(enrolled(&n.c, &a), None);
+
+    // Ann backs josh's own node: that neither qualifies it nor gets locked.
+    n.c.store.state_set("role_stake:storage:josh:ann", &serde_json::to_vec(&serde_json::json!({ "node": "josh", "amount": MIN_STAKE })).unwrap()).unwrap();
+    assert_eq!(stake(&n.c, "josh"), 0);
+
+    // A join cannot carry a load of text for everybody to keep.
+    let mut e = proof(&seat("ann", 12), W0 + 1, 1 << 30, t);
+    if let LedgerEntry::StorageProof { path, .. } = &mut e { path.push("x".repeat(100)); }
+    assert!(n.send(&e, 12, t).unwrap_err().to_string().contains("no proof"));
 }

@@ -128,12 +128,11 @@ fn segments(chain: &Chain) -> Vec<Seg> {
     chain.store.state_scan_prefix("stor:seg:").into_iter().filter_map(|(_, v)| serde_json::from_slice(&v).ok()).collect()
 }
 
-/// Account names may contain ':', so the prefix alone would also find the stake of `node:x`.
+/// What the owner set aside for this device. Other people's stake neither counts nor gets locked.
+/// Names may contain ':', so two rows can share a key; the row says which node it is for.
 pub fn stake(chain: &Chain, node: &str) -> u64 {
-    chain.store.state_scan_prefix(&format!("role_stake:storage:{node}:")).into_iter()
-        .filter_map(|(_, v)| serde_json::from_slice::<serde_json::Value>(&v).ok())
-        .filter(|v| v["node"] == node).filter_map(|v| v["amount"].as_u64())
-        .fold(0, u64::saturating_add)
+    get::<serde_json::Value>(chain, &format!("role_stake:storage:{node}:{}", owner_of(node)))
+        .filter(|v| v["node"] == node).and_then(|v| v["amount"].as_u64()).unwrap_or(0)
 }
 pub fn staked(chain: &Chain, node: &str) -> bool { stake(chain, node) >= MIN_STAKE }
 /// Is `node`'s storage stake still needed, so `amount` may not be taken out?
@@ -242,7 +241,7 @@ fn open_window(chain: &Chain, w: u64, a: &Acc) -> Result<()> {
 
 // ── Connections ───────────────────────────────────────────────────────────────
 
-/// day -> observer -> tag, the last two days
+/// day -> observer -> tag, the last three days
 type Nets = BTreeMap<u64, BTreeMap<String, String>>;
 
 pub fn seen_message(chain_id: &str, s: &StorageSeen) -> String {
@@ -266,15 +265,22 @@ fn net_of(ip: std::net::IpAddr) -> Option<Vec<u8>> {
 
 pub fn same_net(a: std::net::IpAddr, b: std::net::IpAddr) -> bool { net_of(a).is_some() && net_of(a) == net_of(b) }
 
+/// The days a note covers, oldest first.
+fn days(w: u64) -> [u64; 3] { let d = w / NET_PERIOD; [d.saturating_sub(2), d.saturating_sub(1), d] }
+
 /// Observer side: say which connection `node` came in on. `secret` signs with this node's key;
 /// the day's tag key is derived from a signature that is never published.
 pub fn see(chain_id: &str, me: &str, node: &str, ip: Option<std::net::IpAddr>, w: u64, secret: impl Fn(&[u8]) -> Option<String>) -> Option<StorageSeen> {
     if owner_of(me) == owner_of(node) { return None; }
     let tag = match ip.and_then(net_of) {
-        None => LOCAL_TAG.to_owned(),
+        None => LOCAL_TAG.repeat(3),
         Some(net) => {
-            let day_key = Sha256::digest(secret(format!("hone-storage-net-key:{chain_id}:{}", w / NET_PERIOD).as_bytes())?);
-            hex::encode(&Sha256::new().chain_update(day_key).chain_update(&net).finalize()[..16])
+            let mut t = String::new();
+            for d in days(w) {
+                let day_key = Sha256::digest(secret(format!("hone-storage-net-key:{chain_id}:{d}").as_bytes())?);
+                t += &hex::encode(&Sha256::new().chain_update(day_key).chain_update(&net).finalize()[..16]);
+            }
+            t
         }
     };
     let mut s = StorageSeen { observer: me.into(), node: node.into(), window: w, tag, sig: String::new() };
@@ -287,17 +293,19 @@ fn note_seen(chain: &Chain, node: &str, seen: &[StorageSeen], w: u64, old: &serd
     let mut net: Nets = serde_json::from_value(old.clone()).unwrap_or_default();
     for s in seen {
         if s.node == node && (s.window == w || s.window + 1 == w) && owner_of(&s.observer) != owner_of(node)
-            && s.tag.len() == 32 && s.tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && s.tag.len() == 96 && s.tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
             && signed_by_observer(chain, &s.observer, &seen_message(&chain.chain_id, s), &s.sig) {
-            net.entry(s.window / NET_PERIOD).or_default().insert(s.observer.clone(), s.tag.clone());
+            for (i, d) in days(s.window).into_iter().enumerate() {
+                net.entry(d).or_default().insert(s.observer.clone(), s.tag[i * 32..(i + 1) * 32].to_owned());
+            }
         }
     }
-    net.retain(|d, _| d + 1 >= w / NET_PERIOD);
+    net.retain(|d, _| d + 2 >= w / NET_PERIOD);
     net
 }
 
-/// Has an observer's word on this node's connection been recorded today? Without one for two
-/// days it counts as unseen, so a device that was not asked anything checks in once a day.
+/// Has an observer's word on this node's connection been recorded today? Without one for
+/// two days it counts as unseen, so a device that was not asked anything checks in once a day.
 pub fn noted(chain: &Chain, node: &str, w: u64) -> bool {
     get::<serde_json::Value>(chain, &node_key(node))
         .and_then(|v| serde_json::from_value::<Nets>(v["net"].clone()).ok())
@@ -311,22 +319,26 @@ pub fn noted(chain: &Chain, node: &str, w: u64) -> bool {
 /// saw the most owners. Whoever it did not see shares a single group, so hiding from it, or
 /// spreading devices over observers, gives everyone who tries it one copy between them. An owner never ties two connections
 /// together, so nobody can drag strangers into one group.
+///
+/// Compared are the tags of the day before yesterday: every note of the last three days holds
+/// that one, so devices that check in on different days still match, and a missed day is fine.
 fn groups(nodes: &[(String, u64, Nets)], day: u64) -> BTreeMap<String, BTreeMap<String, u64>> {
     let mut by_obs: BTreeMap<&str, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    let day = day.saturating_sub(2);
     for (n, _, net) in nodes {
-        for o in net.values().flat_map(|m| m.keys()) { by_obs.entry(o).or_default().insert(owner_of(n)); }
+        for o in net.get(&day).into_iter().flat_map(|m| m.keys()) { by_obs.entry(o).or_default().insert(owner_of(n)); }
     }
     let main = by_obs.iter().max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(a.0))).map(|(o, _)| *o).unwrap_or("");
-    // Yesterday's tag first: then nobody changes label while today's tags are still coming in.
     let place = |n: &str, net: &Nets| -> String {
         if owner_of(n) == owner_of(main) { return LOCAL_TAG.into(); }
-        [day.saturating_sub(1), day].iter().find_map(|d| net.get(d)?.get(main).cloned()).unwrap_or_default()
+        net.get(&day).and_then(|m| m.get(main)).cloned().unwrap_or_default()
     };
     let mut votes: BTreeMap<&str, BTreeMap<String, u64>> = BTreeMap::new();
     for (n, _, net) in nodes { *votes.entry(owner_of(n)).or_default().entry(place(n, net)).or_default() += 1; }
     let mut owners: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for (o, v) in &votes {
-        let best = v.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).unwrap().0;
+        // An unseen device does not pull its owner's seen ones along.
+        let best = v.iter().max_by(|a, b| (!a.0.is_empty(), a.1).cmp(&(!b.0.is_empty(), b.1)).then(b.0.cmp(a.0))).unwrap().0;
         owners.entry(best.clone()).or_default().push(o);
     }
     // Named after its first owner, not the tag: tags change daily and pieces must stay put.
@@ -443,7 +455,9 @@ pub fn apply(chain: &Chain, entry: &LedgerEntry, t: u64) -> Result<()> {
     ensure!(active(t), "storage proofs are not active before epoch {}", activation());
     ensure!(staked(chain, node_id), "'{node_id}' needs {MIN_STAKE} hunits staked on the storage role");
     ensure!(*w == t / WINDOW, "proof is for window {w}, this is window {}", t / WINDOW);
-    ensure!(seen.len() <= MAX_SEEN, "at most {MAX_SEEN} connection notes");
+    ensure!(seen.len() <= MAX_SEEN && seen.iter().all(|s| s.observer.len().max(s.node.len()) <= 256 && s.tag.len() == 96 && s.sig.len() == 128),
+        "at most {MAX_SEEN} well-formed connection notes");
+    ensure!(!chunk_b64.is_empty() || path.is_empty(), "a join or leave carries no proof");
     let known: Option<serde_json::Value> = get(chain, &node_key(node_id));
     let net = note_seen(chain, node_id, seen, *w, known.as_ref().map_or(&serde_json::Value::Null, |v| &v["net"]));
     if chunk_b64.is_empty() {

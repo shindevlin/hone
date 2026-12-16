@@ -493,6 +493,8 @@ pub fn serve_bodies(chain: &Chain, hashes: &[String], tip: u64) -> Vec<serde_jso
     out
 }
 
+const BEGUN_KEY: &str = "setcert_begun";
+
 /// Apply the final cert of `applied_upto + 1`. Err(missing hashes) if any body is absent.
 pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
     let t = cert.epoch;
@@ -535,7 +537,18 @@ pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
     let _ = chain.store.state_set(&format!("{CERT_PREFIX}{t:016x}"), &serde_json::to_vec(cert).unwrap_or_default());
     if t > epoch_sync::KEEP_EPOCHS { let _ = chain.store.state_delete(&format!("{CERT_PREFIX}{:016x}", t - epoch_sync::KEEP_EPOCHS)); }
     let history: Vec<LedgerEntry> = if crate::storage_useful::active(t) { set.iter().map(|(e, _)| e.clone()).collect() } else { vec![] };
+    // Set before, cleared after: still there means this epoch was cut off half-way last time.
+    let cut_off = !history.is_empty() && chain.store.state_get(BEGUN_KEY).is_some_and(|b| b == t.to_le_bytes());
+    if !history.is_empty() { let _ = chain.store.state_set(BEGUN_KEY, &t.to_le_bytes()); }
     let applied = epoch_sync::apply_set(chain, t, set, Some(t));
+    if cut_off {
+        // ponytail: an entry's effect, fee and marker are separate writes (chain-wide, older than
+        // this). Cut off between them, the entry now fails as a repeat and this node's balances
+        // and history roots differ. Say so; one write batch per entry would end it.
+        for h in history.iter().map(|e| e.hash()).filter(|h| chain.store.state_get(&format!("entry_applied:{h}")).is_none()) {
+            tracing::error!("[setcert] epoch {t} was cut off half-way and {h} failed on the second try: compare this node's state_root and storage pieces with a healthy node, reseed if they differ");
+        }
+    }
     if crate::storage_useful::active(t) {
         // Only what applied (and paid its fee) becomes history. Asked of the permanent marker,
         // not of `applied`: after a crash half-way, the re-run reports those as already done.

@@ -43,6 +43,9 @@ def start(n, genesis=None, ts=None):
         HONE_BOOTSTRAP_PEERS=",".join(f"/ip4/127.0.0.1/tcp/{port(m) + 1}" for m in NODES if m != n),
         HONE_CLIENT_IP_HEADER="x-real-ip", HONE_GENESIS_TIMESTAMP=str(ts or 1))
     if genesis: env["HONE_GENESIS_FILE"] = genesis
+    mid = f"{DIR}/{n}.machine-id"   # three machines: a node refuses to share one with another account
+    open(mid, "w").write(H(n.encode()).hex()[:32])
+    env["TRIAL_MACHINE_ID"] = mid
     return subprocess.Popen([BIN], env=env, stdout=open(f"{d}/run.log", "ab"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=d)
 
 class Phone:

@@ -14,11 +14,11 @@ sed -i 's/STORAGE_USEFUL_EPOCH: u64 = u64::MAX/STORAGE_USEFUL_EPOCH: u64 = 373_2
 sed -i 's/^const EPOCH_MS: u64 = 30_000/const EPOCH_MS: u64 = 2_000/' src/clock.rs
 sed -i 's|saturating_sub(gossip_genesis_ts) / 30_000|saturating_sub(gossip_genesis_ts) / 2_000|' src/main.rs
 sed -i 's/CLOCK_BOOTSTRAP_GRACE_END_EPOCH: u64 = 250_000/CLOCK_BOOTSTRAP_GRACE_END_EPOCH: u64 = 999_999/' crates/hone-types/src/lib.rs
-grep -q 'STORAGE_USEFUL_EPOCH: u64 = 373_200' crates/hone-types/src/lib.rs
+sed -i 's|read_to_string("/etc/machine-id")|read_to_string(std::env::var("TRIAL_MACHINE_ID").unwrap_or_default())|' src/hardware.rs
+grep -q TRIAL_MACHINE_ID src/hardware.rs; grep -q 'STORAGE_USEFUL_EPOCH: u64 = 373_200' crates/hone-types/src/lib.rs
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$W/target} cargo build -j8 --bin hone-node
 BIN=${CARGO_TARGET_DIR:-$W/target}/debug/hone-node; cp "$BIN" "$W/hone-node"
-head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$W/machine-id"
 cp "$SRC/tools/storage-trial/rig.py" "$W/rig.py"
-exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$W" "$W" \
-  --ro-bind "$W/machine-id" /etc/machine-id --unshare-net --unshare-user --unshare-pid --die-with-parent \
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$W" "$W" \
+  --unshare-net --unshare-user --unshare-pid --die-with-parent \
   python3 "$W/rig.py" "$W/hone-node" "$W/run" "$N"

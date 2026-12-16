@@ -108,8 +108,9 @@ pub struct MerkleRangeProof {
 }
 
 /// A voter's signed word that `node` reached it over the connection behind `tag`. The tag is
-/// made with a key that changes daily and never leaves the observer: equal tags mean the same
-/// connection, and nothing on chain leads back to an address.
+/// three 32-digit tags for the day before yesterday, yesterday and today, each made with that
+/// day's key, which never leaves the observer: equal tags mean the same connection, and
+/// nothing on chain leads back to an address.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StorageSeen {
     pub observer: String,

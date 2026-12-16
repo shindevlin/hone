@@ -2354,7 +2354,7 @@ impl Chain {
                     "cannot unstake {} hunits: only {} staked on '{}' role '{}'",
                     amount, current, node, role
                 );
-                if role == "storage" { crate::storage_useful::check_unstake(self, node, *amount)?; }
+                if role == "storage" && staker == crate::storage_useful::owner_of(node) { crate::storage_useful::check_unstake(self, node, *amount)?; }
                 let remaining = current - amount;
                 if remaining == 0 {
                     self.store.state_delete(&key)?;
