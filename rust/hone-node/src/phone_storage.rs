@@ -39,6 +39,8 @@ pub fn apply_proof(
     bytes_proven: u64,
     epoch: u64,
 ) -> Result<()> {
+    // It pays for a hash the phone makes up itself; storage_useful.rs replaces it.
+    anyhow::ensure!(!crate::storage_useful::active(epoch), "phone storage proofs ended: use STORAGE_PROOF");
     anyhow::ensure!(bytes_proven > 0, "bytes_proven must be positive");
 
     let used_key = proof_used_key(proof_hash);

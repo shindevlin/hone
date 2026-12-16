@@ -186,6 +186,12 @@ pub const USEFULNESS_SCORING_EPOCH: u64 = 354_420; // PROPOSED (scoring + deferr
 
 pub const NAME_NFT_MIGRATION_EPOCH: u64 = 352_000;
 
+/// Storage pays for proven useful work only (storage_useful.rs, Josh 2026-12-16): chain
+/// history anchored by every node, random challenges, scarce pieces worth more, signed
+/// receipts for data served. From here STORAGE_HEARTBEAT and PHONE_STORAGE_PROOF are refused.
+/// Consensus-critical. Use a multiple of 120. Off until Josh signs off an epoch.
+pub const STORAGE_USEFUL_EPOCH: u64 = u64::MAX;
+
 /// Referral-backed sensor seats (SENSOR_SEAT_REGISTER / TRANSFER / SET, role `sensor`
 /// delegation, autostake, payback). Off until Josh signs off an epoch.
 pub const SENSOR_SEATS_EPOCH: u64 = 355_140; // Josh 2026-11-04 18:44 "turn on sponsorships"

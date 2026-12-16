@@ -46,6 +46,7 @@ fn entry_fee_payer(entry: &LedgerEntry) -> Option<String> {
         // A device seat's summaries are paid by its owner (the seat holds no balance).
         LedgerEntry::SensorSummary { owner, .. } => Some(crate::usefulness::owner_of(owner)),
         LedgerEntry::BirdObserve { seat, .. } => Some(crate::usefulness::owner_of(seat)),
+        LedgerEntry::StorageProof { node_id, .. } => Some(crate::storage_useful::owner_of(node_id).to_owned()),
         LedgerEntry::BirdMerge { seat, .. } | LedgerEntry::BirdSplit { seat, .. } => Some(crate::usefulness::owner_of(seat)),
         _ => serde_json::to_value(entry).ok()
                 .and_then(|v| v["signed_by"].as_str().map(str::to_owned)),
@@ -177,6 +178,7 @@ thread_local! {
 /// Admission (not consensus): may entries signed by this seat enter the pending pool?
 fn seat_admitted(chain: &Chain, seat: &str, owner: &str) -> bool {
     seat_staked(chain, seat, owner) || crate::sensor_seat::backed(chain, seat)
+        || (crate::storage_useful::active(chain.current_epoch()) && crate::storage_useful::staked(chain, seat))
 }
 
 /// A device seat holds a role stake (clock or decide) placed by its owner.
@@ -727,8 +729,28 @@ pub fn validate_and_apply(
         // StorageHeartbeat reward is attributed to `node_id` (storage_beat:… →
         // StorageReward). (Also gated by verify_storage_proof, but bind anyway.)
         LedgerEntry::StorageHeartbeat { node_id, signed_by, .. } => {
+            if crate::storage_useful::active(entry.epoch()) { bail!("StorageHeartbeat ended: storage pays for proven pieces (STORAGE_PROOF)"); }
             if signed_by != node_id { bail!("StorageHeartbeat: signed_by must equal node_id"); }
             check_node_signature(chain, signed_by, entry, sig_hex)?;
+            chain.apply_entry(entry)?;
+        }
+        LedgerEntry::StorageProof { node_id, signed_by, epoch, .. } => {
+            if !crate::storage_useful::active(*epoch) {
+                bail!("StorageProof is not active before epoch {}", crate::storage_useful::activation());
+            }
+            if signed_by != node_id { bail!("StorageProof: signed_by must equal node_id"); }
+            match hone_types::parse_device_clock_id(node_id) {
+                Some((owner, _)) => {
+                    require_key(chain, owner)?;
+                    if !seat_key_signed(chain, node_id, entry, sig_hex) {
+                        bail!("StorageProof signature does not verify under seat key '{}'", node_id);
+                    }
+                }
+                None => {
+                    require_key(chain, node_id)?;
+                    check_node_signature(chain, signed_by, entry, sig_hex)?;
+                }
+            }
             chain.apply_entry(entry)?;
         }
         // Commerce: seller owns the store/product.
@@ -1571,7 +1593,8 @@ pub fn validate_and_apply(
             if let Some((owner, _)) = hone_types::parse_device_clock_id(node) {
                 let seat_decide = role.as_str() == "decide" && *epoch >= decide_device_seats_epoch();
                 let seat_sensor = role.as_str() == "sensor" && crate::sensor_seat::get(chain, node).is_some();
-                if role.as_str() != "clock" && !seat_decide && !seat_sensor {
+                let seat_storage = role.as_str() == "storage" && crate::storage_useful::active(*epoch);
+                if role.as_str() != "clock" && !seat_decide && !seat_sensor && !seat_storage {
                     bail!("device ids ('{}') are only valid for the clock role (decide from epoch {})",
                         node, decide_device_seats_epoch());
                 }
@@ -3730,6 +3753,22 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "amount": amount,
                 "nonce": nonce,
             }),
+        // `data` binds every proof field, in this order, so a phone can build it by hand.
+        LedgerEntry::StorageProof { node_id, window, cap_bytes, segment, index, chunk_b64, path, receipts, signed_by, .. } => {
+            let rc: Vec<String> = receipts.iter().map(|r| format!("{},{},{},{},{}", r.server, r.requester, r.window, r.bytes, r.sig)).collect();
+            let data = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(format!("{chunk_b64}|{}|{}", path.join(","), rc.join(";"))));
+            serde_json::json!({
+                "chain_id": chain_id,
+                "type": "STORAGE_PROOF",
+                "node_id": node_id,
+                "window": window,
+                "cap_bytes": cap_bytes,
+                "segment": segment,
+                "index": index,
+                "data": data,
+                "signed_by": signed_by,
+            })
+        }
         LedgerEntry::NodeRoleUnstake { node, role, staker, amount, nonce, .. } =>
             serde_json::json!({
                 "chain_id": chain_id,

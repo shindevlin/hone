@@ -74,6 +74,7 @@ mod reserved_names;
 mod sensor;
 mod services;
 mod storage;
+mod storage_useful;
 mod worker;
 mod net;
 mod sim;
@@ -1603,8 +1604,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         let genesis_ts  = cfg.genesis_timestamp.unwrap_or(0);
         let cmd_storage = net_handle.cmd_tx.clone();
         let git_queries = git_serve_queries.clone();
+        let peers = setcert_node::body_http_sources(&epoch_sync::peers(&cfg.bootstrap_peers));
         tokio::spawn(async move {
-            storage::run_storage_node(chain_ref, account, data_dir, genesis_ts, cmd_storage, git_queries).await;
+            storage::run_storage_node(chain_ref, account, data_dir, genesis_ts, cmd_storage, git_queries, peers).await;
         });
     }
 
@@ -3217,7 +3219,9 @@ activity pool starved (sealing clock-node count too high for era budget)",
     // Storage: score = bytes_proven + query_bonus (up to 2× for active query traffic).
     // Nodes that include a valid Merkle range proof earn full score (T4-1, D10).
     // Nodes without a proof earn STORAGE_PROOF_NO_PROOF_BPS (20%) of normal score.
-    let storage_nodes: Vec<(String, u64)> = chain.store.state_scan_prefix(&format!("storage_beat:{}:", epoch))
+    // From STORAGE_USEFUL_EPOCH: proven pieces of history only (storage_useful.rs).
+    let useful = storage_useful::active(epoch).then(|| storage_useful::scores(chain, epoch));
+    let storage_nodes: Vec<(String, u64)> = if let Some((s, _, _)) = &useful { s.clone() } else { chain.store.state_scan_prefix(&format!("storage_beat:{}:", epoch))
         .into_iter()
         .filter_map(|(_, v)| {
             let j = serde_json::from_slice::<serde_json::Value>(&v).ok()?;
@@ -3239,7 +3243,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
             };
             let tier_mul = match effective_tier { 3 => 5, 2 => 2, _ => 1 };
             Some((j["node_id"].as_str()?.to_owned(), score.saturating_mul(tier_mul)))
-        }).collect();
+        }).collect() };
 
     // Sensors: type-aware sensor_score() per individual sensor, then grouped by owner.
     // Sensors with a registered location earn a 1.3× boost (T4-3, SENSOR_LOCATION_BOOST_BPS).
@@ -3433,7 +3437,10 @@ activity pool starved (sealing clock-node count too high for era budget)",
             .min(ACTIVITY_RATIO_DENOM as u128) as u64
     };
     let util_inference = norm(inference_total, CALIBRATION_INFERENCE);
-    let util_storage   = norm(storage_total,   CALIBRATION_STORAGE);
+    let util_storage   = match &useful {
+        Some((_, held, full)) => norm(*held, *full),
+        None => norm(storage_total, CALIBRATION_STORAGE),
+    };
     let util_sensor    = norm(sensor_total,     CALIBRATION_SENSOR);
     let util_verify    = norm(verify_total,     CALIBRATION_VERIFIER);
     let util_service   = norm(service_total,    CALIBRATION_SERVICE);

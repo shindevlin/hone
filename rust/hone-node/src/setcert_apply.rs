@@ -534,6 +534,7 @@ pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
     keep_set(chain, t, &set);
     let _ = chain.store.state_set(&format!("{CERT_PREFIX}{t:016x}"), &serde_json::to_vec(cert).unwrap_or_default());
     if t > epoch_sync::KEEP_EPOCHS { let _ = chain.store.state_delete(&format!("{CERT_PREFIX}{:016x}", t - epoch_sync::KEEP_EPOCHS)); }
+    if crate::storage_useful::active(t) { crate::storage_useful::on_certified(chain, t, &cert.content.hash(), set.iter().map(|(e, _)| e)); }
     let applied = epoch_sync::apply_set(chain, t, set, Some(t));
     for h in &un { chain.record_entry_result(h, t, Some("unavailable: no node held this certified body (quorum unavailability certificate)".into())); }
     UNAVAIL.lock().unwrap().remove(&t);
@@ -768,6 +769,7 @@ mod tests {
     fn total_partition_730_epoch_backlog_catch_up_and_restart() {
         let act = 500u64;
         TEST_EPOCH.with(|c| c.set(Some(act)));
+        crate::storage_useful::TEST_EPOCH.with(|c| c.set(Some(600)));
         let d = D_TEST;
         let voters = vec!["josh".to_string(), "natoshisakamoto".to_string(), "shindevlin".to_string()];
         let sk_a = SigningKey::from_bytes(&[0x61; 32]);
@@ -940,6 +942,16 @@ mod tests {
             }
             assert_eq!(epoch_sync::last_committed(c), applied_upto(c), "records follow in order");
         }
+        // Storage: every node anchored the same hours of history, the restarted one included,
+        // and can hand out the bytes behind each root.
+        for s in 5..10 {
+            let want = crate::storage_useful::segment(&nodes[0], s).unwrap();
+            for c in &nodes {
+                assert_eq!(crate::storage_useful::segment(c, s).as_ref(), Some(&want));
+                assert_eq!(crate::storage_useful::load(c, s).unwrap().len() as u64, want.bytes);
+            }
+        }
+        crate::storage_useful::TEST_EPOCH.with(|c| c.set(None));
         TEST_EPOCH.with(|c| c.set(None));
     }
 

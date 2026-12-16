@@ -107,6 +107,16 @@ pub struct MerkleRangeProof {
     pub proof_nodes: Vec<String>,
 }
 
+/// "`server` gave me `bytes` of chain history in `window`", signed by the requester's node key.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StorageReceipt {
+    pub server: String,
+    pub requester: String,
+    pub window: u64,
+    pub bytes: u64,
+    pub sig: String,
+}
+
 /// Oracle reveal record — supplied in OracleFeedFinalize to prove committed values.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OracleReveal {
@@ -1131,6 +1141,27 @@ pub enum LedgerEntry {
         /// Tier is self-reported and verified against bytes_proven at reward time.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tier: Option<u8>,
+        signed_by: AccountId,
+    },
+    /// Answer to this window's storage challenge (storage_useful.rs): one chunk of an
+    /// assigned piece of chain history and its Merkle path to the root every node computed.
+    /// With an empty `chunk_b64` it only offers space (`cap_bytes`), or leaves (cap 0).
+    StorageProof {
+        /// A node account, or a device seat `owner@<pubkey>` (a phone).
+        node_id: AccountId,
+        window: u64,
+        cap_bytes: u64,
+        #[serde(default)]
+        segment: u64,
+        #[serde(default)]
+        index: u64,
+        #[serde(default)]
+        chunk_b64: String,
+        #[serde(default)]
+        path: Vec<String>,
+        #[serde(default)]
+        receipts: Vec<StorageReceipt>,
+        epoch: Epoch,
         signed_by: AccountId,
     },
     /// Storage node records a HONE-FS replica written to Hive custom_json.
@@ -3060,6 +3091,7 @@ impl LedgerEntry {
             Self::DeviceYieldUnstake { epoch, .. } => *epoch,
             Self::GatewayHeartbeat { epoch, .. } => *epoch,
             Self::StorageHeartbeat { epoch, .. } => *epoch,
+            Self::StorageProof { epoch, .. } => *epoch,
             Self::HiveReplicaCommit { epoch, .. } => *epoch,
             Self::HiveReplicaVerify { epoch, .. } => *epoch,
             Self::ServiceHeartbeat { epoch, .. } => *epoch,
@@ -3313,6 +3345,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
 
         // ── Heavy (5): multi-party coordination + significant indexing ─────────
         LedgerEntry::StorageHeartbeat { .. }
+        | LedgerEntry::StorageProof { .. }
         | LedgerEntry::HiveReplicaCommit { .. }
         | LedgerEntry::HiveReplicaVerify { .. }
         | LedgerEntry::InferenceJobPost { .. }

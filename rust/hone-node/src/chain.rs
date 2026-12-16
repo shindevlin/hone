@@ -1829,6 +1829,10 @@ impl Chain {
                         "tier": tier.unwrap_or(1),
                     })).unwrap_or_default());
             }
+            LedgerEntry::StorageProof { .. } => {
+                let t = crate::tx::AsOfEpoch::get().unwrap_or_else(|| self.current_epoch());
+                crate::storage_useful::apply(self, entry, t)?;
+            }
             LedgerEntry::HiveReplicaCommit { node_id, epoch, .. } => {
                 self.touch_alive(node_id, *epoch);
                 self.ensure_account(node_id, *epoch)?;
