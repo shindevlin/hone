@@ -196,7 +196,7 @@ tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" || i
 val storeForbiddenManifest = listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
     "FOREGROUND_SERVICE_SPECIAL_USE", "PROPERTY_SPECIAL_USE_FGS_SUBTYPE", "SCHEDULE_EXACT_ALARM",
     "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS")
-val storeForbiddenDex = listOf("hone_miner", "Lnetwork/hone/app/update/", "Lnetwork/hone/app/data/BridgeNodeRepository;",
+val storeForbiddenDex = listOf("hone_miner", "Lnetwork/hone/app/update/", "Lnetwork/hone/app/storage/", "Lnetwork/hone/app/data/BridgeNodeRepository;",
     "Lnetwork/hone/app/ui/screens/NodeScreenKt;")
 fun ByteArray.holds(n: ByteArray): Boolean { outer@ for (i in 0..size - n.size) { for (j in n.indices) if (this[i + j] != n[j]) continue@outer; return true }; return false }
 val checkStoreApk by tasks.registering {

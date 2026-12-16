@@ -23,6 +23,7 @@ object Dist {
     fun nodeRepository(ctx: Context): NodeRepository = PublicNodeRepository
     @Composable fun UpdateBanner() {}
     val updateSettings: (@Composable ColumnScope.() -> Unit)? = null
+    val storageSettings: (@Composable ColumnScope.() -> Unit)? = null
     /** No node on the phone and no node wording: a read-only view of the public network instead. */
     const val NODE_LABEL = "Network"
     @Composable fun NodeTab() = network.hone.app.ui.screens.NetworkScreen()

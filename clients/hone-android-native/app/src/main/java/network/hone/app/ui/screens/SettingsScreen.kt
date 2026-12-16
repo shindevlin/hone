@@ -126,6 +126,7 @@ fun SettingsScreen(simple: Boolean = false, onOpen: (String) -> Unit = {}, onSig
         }
 
         network.hone.app.dist.Dist.updateSettings?.let { Section("Updates", it) }   // direct (APK) builds only
+        network.hone.app.dist.Dist.storageSettings?.let { Section("Storage", it) }   // direct (APK) builds only
 
         FlipperDevicesCard(onOpen = { onOpen("flipper") }, title = "Your devices")
 
