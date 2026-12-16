@@ -1,9 +1,9 @@
 //! Puts the miner (hone-node) on this computer as a background service, and says how it is doing.
 //! The miner runs without this app. The app never makes, reads or stores a key.
 //!
-//! The service is installed switched OFF. hone-node started under a username makes a new wallet and
-//! signs as that account, so it may only start once the owner has approved this computer, and hone
-//! has no way to do that yet (see "what the node needs" in the README).
+//! hone-node runs as a device of the account (HONE_DEVICE_OF): it has a device key of its own and
+//! never the account's. The service is installed switched OFF; link.rs switches it on once the owner
+//! has approved this computer.
 use serde::{Deserialize, Serialize};
 use std::{fs, net::TcpStream, path::{Path, PathBuf}, process::Command, time::Duration};
 
@@ -21,13 +21,15 @@ pub struct Installed {
 
 #[derive(Serialize)]
 pub struct Status {
-    installed: Option<Installed>,
-    running: bool,
+    pub installed: Option<Installed>,
+    pub running: bool,
     /// hone runs here already, put there by something else. The app leaves it alone.
     other: bool,
 }
 
 fn dir() -> PathBuf { hone_license::default_data_dir().join("miner") }
+
+pub fn bin() -> PathBuf { dir().join(format!("hone-node{}", std::env::consts::EXE_SUFFIX)) }
 
 fn installed(dir: &Path) -> Option<Installed> {
     serde_json::from_slice(&fs::read(dir.join("miner.json")).ok()?).ok()
@@ -55,15 +57,17 @@ fn valid_name(n: &str) -> bool {
         && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Every role keeps time too. The node would otherwise switch roles on by what it finds, so all three are set.
-fn env(account: &str, role: Role) -> [(&'static str, String); 5] {
-    [("HONE_ACCOUNT", account.into()), ("HONE_CHAIN_ID", "hone".into()), ("HONE_CLOCK", "true".into()),
-     ("HONE_MINER", (role == Role::Inference).to_string()), ("HONE_STORAGE", (role == Role::Storage).to_string())]
+fn env(account: &str) -> [(&'static str, String); 2] {
+    [("HONE_DEVICE_OF", account.into()), ("HONE_CHAIN_ID", "hone".into())]
 }
 
 pub async fn install(account: &str, role: Role) -> Result<(), String> {
     if !valid_name(account) {
         return Err("badName".into());
+    }
+    // The chain lets a linked device keep time, nothing else yet.
+    if role != Role::Clock {
+        return Err("later".into());
     }
     let s = status();
     if s.other || s.installed.is_some() {
@@ -73,13 +77,13 @@ pub async fn install(account: &str, role: Role) -> Result<(), String> {
     let dir = dir();
     let put = || -> Result<(), String> {
         fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-        let bin = dir.join(format!("hone-node{}", std::env::consts::EXE_SUFFIX));
+        let bin = bin();
         fs::write(&bin, &release.bytes).map_err(|e| format!("could not write {}: {e}", bin.display()))?;
         #[cfg(unix)] {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         }
-        register(&dir, &bin, &env(account, role))?;
+        register(&dir, &bin, &env(account))?;
         let record = Installed { account: account.into(), role, version: release.version.clone(), sha256: release.sha256.clone() };
         fs::write(dir.join("miner.json"), serde_json::to_vec_pretty(&record).unwrap()).map_err(|e| e.to_string())
     };
@@ -102,9 +106,11 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 #[allow(dead_code)]
 fn unit(bin: &Path, env: &[(&str, String)]) -> String {
-    let bin = bin.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$");
+    let quoted = |p: &Path| p.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%");
+    // Only ExecStart expands "$".
+    let (bin, data) = (quoted(bin).replace('$', "$$"), quoted(bin.parent().and_then(Path::parent).unwrap_or(bin)));
     let env: String = env.iter().map(|(k, v)| format!("Environment=\"{k}={v}\"\n")).collect();
-    format!("[Unit]\nDescription=hone miner\nAfter=network-online.target\n\n[Service]\nExecStart=\"{bin}\"\n{env}\
+    format!("[Unit]\nDescription=hone miner\nAfter=network-online.target\n\n[Service]\nExecStart=\"{bin}\"\n{env}Environment=\"HONE_DATA_DIR={data}\"\n\
              Restart=on-failure\nRestartSec=5\n# 3: hone's license is not accepted\nRestartPreventExitStatus=3\n\n\
              [Install]\nWantedBy=default.target\n")
 }
@@ -121,6 +127,12 @@ fn register(_dir: &Path, bin: &Path, env: &[(&str, String)]) -> Result<(), Strin
     run(Command::new("systemctl").args(["--user", "daemon-reload"]))
 }
 
+/// Starts it now and at every login. Doing it twice changes nothing.
+#[cfg(target_os = "linux")]
+pub fn switch_on() -> Result<(), String> {
+    run(Command::new("systemctl").args(["--user", "enable", "--now", "hone-miner.service"]))
+}
+
 // ---------- macOS: a launch agent, written but not loaded ----------
 
 #[allow(dead_code)]
@@ -130,8 +142,9 @@ fn plist(bin: &Path, env: &[(&str, String)]) -> String {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
              \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>net.hone.miner</string>\
              <key>Disabled</key><true/><key>ProgramArguments</key><array><string>{}</string></array>\
-             <key>EnvironmentVariables</key><dict>{env}</dict><key>RunAtLoad</key><true/>\
-             <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict></dict></plist>\n", xml(&bin.display().to_string()))
+             <key>EnvironmentVariables</key><dict>{env}<key>HONE_DATA_DIR</key><string>{}</string></dict><key>RunAtLoad</key><true/>\
+             <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict></dict></plist>\n",
+             xml(&bin.display().to_string()), xml(&bin.parent().and_then(Path::parent).unwrap_or(bin).display().to_string()))
 }
 
 #[cfg(target_os = "macos")]
@@ -145,6 +158,18 @@ fn register(_dir: &Path, bin: &Path, env: &[(&str, String)]) -> Result<(), Strin
     fs::write(agents.join("net.hone.miner.plist"), plist(bin, env)).map_err(|e| e.to_string())
 }
 
+/// Starts it now and at every login. Doing it twice changes nothing.
+#[cfg(target_os = "macos")]
+pub fn switch_on() -> Result<(), String> {
+    let id = Command::new("id").arg("-u").output().map_err(|e| e.to_string())?;
+    let user = format!("gui/{}", String::from_utf8_lossy(&id.stdout).trim());
+    let home = std::env::var_os("HOME").ok_or("there is no home folder")?;
+    run(Command::new("launchctl").args(["enable", &format!("{user}/net.hone.miner")]))?;
+    // Fails when it is loaded already; kickstart tells whether it is there.
+    let _ = run(Command::new("launchctl").args(["bootstrap", &user]).arg(Path::new(&home).join("Library/LaunchAgents/net.hone.miner.plist")));
+    run(Command::new("launchctl").args(["kickstart", &format!("{user}/net.hone.miner")]))
+}
+
 // ---------- Windows: a scheduled task for this user, disabled ----------
 // Not a Windows service: that needs administrator rights and a hone-node that talks to the service
 // manager. The bird listener runs the same way.
@@ -153,7 +178,7 @@ fn register(_dir: &Path, bin: &Path, env: &[(&str, String)]) -> Result<(), Strin
 #[allow(dead_code)]
 fn script(env: &[(&str, String)]) -> String {
     let env: String = env.iter().map(|(k, v)| format!("set \"{k}={v}\"\r\n")).collect();
-    format!("@echo off\r\n{env}\"%~dp0hone-node.exe\"\r\n")
+    format!("@echo off\r\n{env}set \"HONE_DATA_DIR=%~dp0..\"\r\n\"%~dp0hone-node.exe\"\r\n")
 }
 
 #[allow(dead_code)]
@@ -188,6 +213,13 @@ fn register(dir: &Path, _bin: &Path, env: &[(&str, String)]) -> Result<(), Strin
     run(Command::new("schtasks").args(["/Create", "/TN", "HONE miner", "/XML"]).arg(&file))
 }
 
+/// Starts it now and at every login. Doing it twice changes nothing.
+#[cfg(target_os = "windows")]
+pub fn switch_on() -> Result<(), String> {
+    run(Command::new("schtasks").args(["/Change", "/TN", "HONE miner", "/ENABLE"]))?;
+    run(Command::new("schtasks").args(["/Run", "/TN", "HONE miner"]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,12 +231,14 @@ mod tests {
     }
 
     #[test]
-    fn service_files_set_the_role_never_a_key_and_start_switched_off() {
-        let env = env("josh", Role::Storage);
+    fn service_files_run_a_device_of_the_account_never_hold_a_key_and_start_switched_off() {
+        let env = env("josh");
         let files = [unit(Path::new("/home/a b/100%/hone-node"), &env), plist(Path::new("/Users/a&b/hone-node"), &env), script(&env), task(Path::new("C:\\Users\\a&b"), "PC\\a&b")];
         for f in &files { assert!(!f.contains("KEY="), "{f}"); assert!(!f.contains("POSTING"), "{f}"); }
-        for f in &files[..3] { for v in ["HONE_STORAGE", "HONE_MINER", "josh"] { assert!(f.contains(v), "{v} in {f}"); } }
-        assert!(files[0].contains("ExecStart=\"/home/a b/100%%/hone-node\"") && files[0].contains("HONE_STORAGE=true") && files[0].contains("HONE_MINER=false"));
+        for f in &files[..3] { for v in ["HONE_DEVICE_OF", "HONE_DATA_DIR", "josh"] { assert!(f.contains(v), "{v} in {f}"); } }
+        assert!(files[0].contains("ExecStart=\"/home/a b/100%%/hone-node\"") && files[0].contains("HONE_DATA_DIR=/home/a b\""));
+        // Starting it as the account itself would make it a wallet.
+        for f in &files { assert!(!f.contains("HONE_ACCOUNT"), "{f}"); }
         assert!(files[1].contains("<key>Disabled</key><true/>") && files[1].contains("/Users/a&amp;b/"));
         assert!(files[3].contains("<Enabled>false</Enabled>") && files[3].contains("C:\\Users\\a&amp;b"));
     }

@@ -20,6 +20,8 @@
   button { font: inherit; background: var(--brand); color: var(--brand-ink); border: 0; border-radius: 10px; padding: 8px 18px; min-height: 44px; font-weight: 600; cursor: pointer; margin-top: 16px; }
   button:disabled { opacity: .6; cursor: default; }
   :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  #code { font: 600 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; color: var(--ink); direction: ltr; unicode-bidi: isolate; user-select: all; } [dir=rtl] #code { text-align: right; }
+  label:has(:disabled) { cursor: default; } label:has(:disabled) > span { color: var(--faint); }
   #msg { color: var(--warn); margin: 14px 0 0; }
 </style>
 </head>
@@ -29,7 +31,7 @@
   <h1 data-t="title"></h1>
   <p data-t="intro"></p>
   <section id="state" hidden><h2 id="now"></h2><p id="details"></p></section>
-  <section id="link" hidden><h2 data-t="link"></h2><p id="linkmsg"></p></section>
+  <section id="link" hidden><h2 data-t="link"></h2><p id="linkmsg"></p><p id="code" hidden></p><p id="check"></p></section>
   <form id="form" hidden>
     <section><p id="checking" data-t="checking"></p><dl id="hw"></dl></section>
     <fieldset><legend data-t="role"></legend><div id="roles"></div></fieldset>
@@ -53,9 +55,18 @@
     $("state").hidden = !(i || s.other); $("form").hidden = !!(i || s.other);
     $("now").textContent = s.other ? honeT("other") : honeT(s.running ? "running" : "off");
     $("details").textContent = i ? honeT("details", { version: i.version, name: i.account }) + " · " + honeT(i.role) : "";
-    $("link").hidden = !i || s.running;
-    if (i && !s.running) $("linkmsg").textContent = await invoke("link_code").catch(words);
+    if (i) await link(s.running);
     return !(i || s.other);
+  }
+
+  // Also while it runs: the owner can take the approval back on the phone.
+  async function link(running) {
+    let l, why; try { l = await invoke("link_miner"); } catch (e) { why = words(e); }
+    $("link").hidden = running && (!l || l.approved);
+    $("linkmsg").textContent = why || honeT(l.approved ? "approved" : "linkHow", { minutes: l.minutes });
+    $("code").hidden = !l || l.approved; $("code").textContent = l ? l.code.replace(/(.{4})(?=.)/, "$1-") : "";
+    $("check").textContent = l && !l.approved ? honeT("check", { check: "\u2066" + l.check + "\u2069" }) : "";
+    if (running && l && !l.approved) $("now").textContent = honeT("paused");
   }
 
   $("who").textContent = account ? honeT("account", { name: account }) : honeT("noAccount");
@@ -68,7 +79,8 @@
     $("add").disabled = false; $("add").textContent = honeT("add");
   };
   const free = await status();
-  setInterval(() => { if (!document.hidden && $("form").hidden) status(); }, 10000);
+  let busy = false;
+  setInterval(async () => { if (document.hidden || busy || !$("form").hidden) return; busy = true; try { await status(); } finally { busy = false; } }, 10000);
   if (!free) return;
 
   const h = await invoke("hardware"), gb = n => new Intl.NumberFormat(honeLang()).format(n) + " GB";
@@ -76,8 +88,8 @@
   $("hw").replaceChildren(...[["processor", `${h.cpu} (${h.cores})`], ["memory", gb(h.memory_gb)], ["disk", gb(h.free_disk_gb)], ["graphics", h.gpu ? `${h.gpu}, ${gb(h.gpu_memory_gb)}` : honeT("none")]]
     .flatMap(([k, v]) => [el("dt", { textContent: honeT(k) }), el("dd", { textContent: v })]));
   $("roles").replaceChildren(...["clock", "storage", "inference"].map(r => el("label", {},
-    el("input", { type: "radio", name: "role", value: r, checked: r === h.suggested }), el("span", { textContent: honeT(r) }),
-    el("span", { className: "best", textContent: r === h.suggested ? honeT("best") : "" }), el("small", { textContent: honeT(r + "Sub") }))));
+    el("input", { type: "radio", name: "role", value: r, checked: r === "clock", disabled: r !== "clock" }), el("span", { textContent: honeT(r) }),
+    el("span", { className: "best", textContent: r === h.suggested && r === "clock" ? honeT("best") : "" }), el("small", { textContent: honeT(r + "Sub") + (r === "clock" ? "" : " " + honeT("later")) }))));
   $("add").disabled = !account;
 })().catch(e => { document.getElementById("msg").textContent = honeT("failed", { why: e }); });
 </script>

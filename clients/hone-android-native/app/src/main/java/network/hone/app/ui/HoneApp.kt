@@ -165,7 +165,9 @@ private fun AppShell(honeMode: Boolean) {
                 onKeys = { nav.navigate("keys") }, onCards = { nav.navigate("cards") }) }
             composable(Dest.Earnings.route) { network.hone.app.ui.screens.EarningsScreen() }
             composable(Dest.Devices.route) { network.hone.app.ui.screens.DevicesScreen(onNode = { nav.navigate(Dest.Node.route) },
-                onSensors = { nav.navigate(Dest.Sensors.route) }, onRoles = { nav.navigate("roles") }, onFindMy = { nav.navigate("findthings") }, onFlipper = { nav.navigate("flipper") }) }
+                onSensors = { nav.navigate(Dest.Sensors.route) }, onRoles = { nav.navigate("roles") }, onFindMy = { nav.navigate("findthings") }, onFlipper = { nav.navigate("flipper") },
+                onLink = { nav.navigate("linkcomputer") }) }
+            composable("linkcomputer") { network.hone.app.ui.screens.LinkComputerScreen(onBack = { nav.popBackStack() }) }
             composable("sponsor") { network.hone.app.ui.screens.SponsorScreen(onBack = { nav.popBackStack() }) }
             composable("roles") { network.hone.app.ui.screens.RolesScreen(onBack = { nav.popBackStack() }, onKeys = { nav.navigate("keys") }) }
             composable("keys") { network.hone.app.ui.screens.KeysScreen(onBack = { nav.popBackStack() }, onFindMy = { nav.navigate("findmy") },

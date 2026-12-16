@@ -30,8 +30,7 @@ way the app does not expect.
 | Linux | systemd user unit `hone-miner.service` | `~/.hone/miner` |
 | macOS | launch agent `net.hone.miner` | `~/.hone/miner` |
 
-It is installed **switched off**. `hone-node` started under a username makes a new wallet and signs as that account, so
-it may only start once the owner has approved the computer. If a wallet, chain data or a running node is already there,
+It is installed **switched off** and starts once the owner has approved the computer (below). If a wallet, chain data or a running node is already there,
 the app changes nothing.
 
 To remove it: delete the folder above and the task (`schtasks /Delete /TN "HONE miner"`), the unit file in
@@ -49,18 +48,29 @@ From `https://honemesh.net/downloads/`, nothing else, no redirects:
 The files are not published yet; until then the app says so and installs nothing. Check a release with
 `cargo test -- --ignored`.
 
-## Stubbed: linking to a username
+## Linking to a username
 
-`link_code` in `src-tauri/src/main.rs` always answers "not yet". What the node needs:
+The computer never gets the account's keys and never makes a wallet. `hone-node` runs as a **device of the account**
+(`HONE_DEVICE_OF`, `rust/hone-node/src/device_link.rs`), the way phones already do:
 
-1. **Run as a device of an account.** Today only the Android node can seal as `account@devicekey`
-   (`rust/hone-android/src/node.rs`). `hone-node` needs the same, with a key of its own that it makes at first start, and
-   it must refuse to run under a username until that key is approved.
-2. **Ask:** a route that takes the username, the device's public key, its role and a signature by that key, and gives back
-   a short one-time code that expires in minutes, with a limit on tries.
-3. **Approve:** the phone app shows the code and the device, and the owner signs the approval there (`DEVICE_KEY_REGISTER`
-   exists and is signed by the owner; check that it covers clock and storage work, and how an approval is taken back).
-4. **Answer:** a route the app can ask "is this key approved?". On yes, the app switches the service on.
+1. `hone-node device-request <username>` makes a device key in `~/.hone/device.key` (once, this user only, never shown)
+   and prints a request signed with it. The app sends that to `https://honemesh.net/chain/api/device/link` and shows the
+   one-time code it gets back: 8 letters and numbers, good for 10 minutes, with a limit on tries.
+2. In the phone app: **devices, link a computer**, type the code. The phone shows the first 16 characters of the device
+   key, the same as the computer does, then the owner signs with their active key.
+3. The approval is the chain's own `NODE_ROLE_STAKE`, role clock, on `username@devicekey` (at least
+   `chain_param:clock_min_stake`, 5 HONE by default). **No new transaction type.** The code approves nothing; it only tells
+   the phone which device is asking. The same stake can be signed on a PC in `hone-tui` or `hone-gui`.
+4. The app sees the approval and switches the miner on. Its pay goes to the username, as for any device seat.
+5. Taking the stake back on the phone ends it: the miner stops sealing within about a minute.
+
+As a device the node only listens on this computer, takes no orders over its API, and publishes no entries.
+
+**Keeping time only.** The chain accepts a device for the clock role, not for storage or ai work. Those roles are shown
+but can't be picked. Allowing them is a change to the chain's rules.
+
+honemesh.net has to run a node with these routes and pass `/chain/api/device/` on. Until then the app says so and the
+miner stays off.
 
 ## License
 

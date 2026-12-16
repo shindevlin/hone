@@ -52,6 +52,8 @@ pub struct AppState {
     /// Per-IP POST rate limiter: IP → list of request timestamps in the current window.
     /// Shared with the rate_limit middleware; initialized empty in main.
     pub post_rate: Arc<parking_lot::Mutex<HashMap<String, Vec<Instant>>>>,
+    /// One-time codes for linking a computer to an account.
+    pub links: crate::device_link::SharedLinks,
     /// Faucet IP limiter: ip → (claims_in_window, window_start).
     /// Max 3 claims per 24-hour rolling window per IP.
     pub faucet_ip_claims: Arc<parking_lot::Mutex<HashMap<String, (u32, Instant)>>>,
@@ -107,6 +109,11 @@ async fn rate_limit_middleware(
     req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
+    // A linked device signs nothing but its clock seals and sends no entries, so it takes none either:
+    // an entry accepted here would never reach the network.
+    if crate::device_link::on() && !req.method().is_safe() {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error": "this node is a linked device and takes no entries"}))).into_response();
+    }
     if req.method() == Method::POST || req.method() == Method::PATCH {
         let ip = addr.ip().to_string();
         let now = Instant::now();
@@ -209,6 +216,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/node/testnet/status/:account", get(get_testnet_status))
         .route("/api/node/testnet/toggle", post(post_testnet_toggle))
         .route("/api/node/role/stake", post(post_node_role_stake))
+        .route("/api/device/link", post(crate::device_link::post_link))
+        .route("/api/device/link/:account/:code", get(crate::device_link::get_link))
+        .route("/api/device/approved/:seat", get(crate::device_link::get_approved))
         .route("/api/node/role/self-stake", post(post_node_role_self_stake))
         .route("/api/node/role/unstake", post(post_node_role_unstake))
         .route("/api/entry/:hash", get(get_entry_by_hash))
@@ -11496,7 +11506,7 @@ async fn get_ton_activation_status(
 
 pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
     let app = router(state);
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", if crate::device_link::on() { "127.0.0.1" } else { "0.0.0.0" }, port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("API listening on http://{}", addr);
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
@@ -11576,6 +11586,7 @@ mod partition_tests {
             faucet_ip_claims: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             agent_rate: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             post_rate: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            links: Default::default(),
             chain_challenges: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             current_model: std::sync::Arc::new(tokio::sync::RwLock::new("test-model".to_string())),
             hw_fingerprint: std::sync::Arc::new("test-fingerprint".to_string()),

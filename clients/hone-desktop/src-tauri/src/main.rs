@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::process::Command;
 
 mod hardware;
+mod link;
 mod miner;
 mod release;
 
@@ -87,11 +88,13 @@ async fn install_miner(account: String, role: miner::Role) -> Result<(), String>
     miner::install(&account, role).await
 }
 
-/// STUB. Will return the one-time code the owner approves in the phone app, then switch the miner on.
-/// No node or phone app has this yet; see "what the node needs" in the README.
+/// The one-time code the owner approves in the phone app. Once approved, the miner is switched on.
 #[tauri::command]
-fn link_code() -> Result<String, String> {
-    Err("noLink".to_string())
+async fn link_miner() -> Result<link::Link, String> {
+    if !license_accepted() {
+        return Err(LICENSE_REQUIRED.to_string());
+    }
+    link::link().await
 }
 
 fn main() {
@@ -103,7 +106,7 @@ fn main() {
             hardware,
             miner_status,
             install_miner,
-            link_code
+            link_miner
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
