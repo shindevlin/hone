@@ -27,17 +27,15 @@ drifts, and checks that the records they write are accepted by the Rust gate.
 |---|---|---|---|
 | Rust CLIs, daemons, bots | terminal prompt, or `--accept-ufl 3.8` / `HONE_ACCEPT_LICENSE=UFL-3.8-D` | `$HONE_DATA_DIR` or `~/.hone` | unit + process tests; live `hone-node` |
 | `hone-gui`, `hone-wallet-create` (egui) | first-run window (`rust/hone-license-egui`); the real app is built only after "I accept" | same | rendered under Xvfb; accept and decline clicked through |
-| Desktop (`clients/hone-desktop`, Tauri) | first-run screen in `index.html`; `install_hone` and `start_node` refuse until accepted | same (`~/.hone`) | `cargo check` |
+| Desktop (`clients/hone-desktop`, Tauri) | first-run screen in `index.html`; `install_miner` refuses until accepted | same (`~/.hone`) | `cargo check` |
 | Android (`android/`) | `LicenseActivity` before `MainActivity`; `BootReceiver` starts nothing and services stop themselves until accepted | app `filesDir` | `assembleDebug`; APK carries `assets/LICENSE.txt` |
 | Flipper (`clients/hone-flipper`, `flipper/hone_sensor`, `hone_relay`, `hone_ble_relay`) | four dialog pages ending Decline/Accept | `/ext/apps_data/hone/license-acceptance.json`, shared by all HONE apps | `ufbt` build of all four |
 | Installers (`website/install.sh`, `scripts/install.sh`) | summary, then typed "I accept" from the terminal, or `HONE_ACCEPT_LICENSE=UFL-3.8-D`; nothing is installed otherwise | `~/.hone`, or `/var/lib/hone` and `/var/lib/hone-testnet` | shell tests of each path |
 
 Notes:
 
-- **Desktop** still launches the deprecated Node.js prototype (`node
-  bin/hone-mine` / `bin/hone-clock`). Its own gate covers that. When it moves
-  to the Rust `hone-node`, the shared `~/.hone` record already satisfies the
-  node's gate.
+- **Desktop** installs the Rust `hone-node` and runs nothing itself. The shared
+  `~/.hone` record satisfies the node's own gate.
 - **Android** services call `startForeground` before checking (Android
   requires it within seconds of `startForegroundService`), then stop at once
   if the license is not accepted. `MinerService` loads its native library when

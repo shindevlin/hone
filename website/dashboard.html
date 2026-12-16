@@ -102,8 +102,8 @@
 <script>
 "use strict";
 (() => {
-  // The public site reaches the chain through /chain; a node serves its own API at the root.
-  const API = /(^|\.)honemesh\.net$/.test(location.hostname) ? "/chain" : "";
+  // The public site reaches the chain through /chain; a node serves its own API at the root. The desktop app sets HONE_API.
+  const API = window.HONE_API ?? (/(^|\.)honemesh\.net$/.test(location.hostname) ? "/chain" : "");
   const HUNITS = 1e10, EPOCH_MS = 30000, DAY = 2880;
   const DOWN = 60;        // a clock is paid every epoch; 30 minutes without pay is down
   const BEHIND = 60;      // epochs the chain copy may trail before we say so
