@@ -87,10 +87,9 @@ impl Guard {
 
     fn persist(&self) {
         let Some(p) = &self.path else { return };
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&self.floors).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+        // Atomic, unique temp file (never a planted link); not fsynced: it is written per
+        // signature, and the fsynced vote journal is the record the recovery rules trust.
+        let _ = crate::setcert_node::write_atomic(p, &serde_json::to_vec(&self.floors).unwrap_or_default());
     }
 
     /// One driver tick at tip `tip` with the node's finalized head `head` and the highest final

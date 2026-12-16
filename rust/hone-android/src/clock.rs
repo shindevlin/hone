@@ -477,7 +477,7 @@ async fn emit_epoch_rewards(
             let miner    = j["miner"].as_str()?.to_owned();
             let stake    = chain.store.get_stake(&miner);
             let sw       = stake_weight(stake);
-            Some((miner, inference_score(out_toks, hw_tier, model).saturating_mul(sw)))
+            Some((miner, inference_score(out_toks, hw_tier, model, epoch).saturating_mul(sw)))
         }).collect();
 
     let storage_nodes: Vec<(String, u64)> = chain.store.scan_prefix(&format!("storage_beat:{}:", epoch))

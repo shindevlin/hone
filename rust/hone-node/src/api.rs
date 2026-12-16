@@ -138,6 +138,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sync/blocks", get(get_sync_blocks))
         .route("/api/chain/healer", get(get_healer_status))
         .route("/api/setcert/halt", get(get_setcert_halt))
+        .route("/api/setcert/recover", get(get_setcert_recover))
         .route("/api/setcert/unavailable", post(post_setcert_unavailable))
         .route("/api/sync/checkpoint/:epoch/:cursor", get(get_sync_checkpoint))
         .route("/api/sync/epoch_entries", get(get_sync_epoch_entries))
@@ -2283,6 +2284,12 @@ async fn get_sync_snapshot(State(s): State<AppState>) -> Json<serde_json::Value>
 /// GET /api/setcert/halt — the next certified epoch to apply, its hashes, which are missing.
 async fn get_setcert_halt(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(crate::setcert_node::halt_view(&s.chain))
+}
+
+/// GET /api/setcert/recover — stall status: cause, own lost epochs, approved recovery (read
+/// only; recovery itself is approved on the node's machine with `hone-node recover`).
+async fn get_setcert_recover(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(crate::setcert_node::recover_status(&s.chain))
 }
 
 /// POST /api/setcert/unavailable {epoch} — localhost only: ask this voter to sign the

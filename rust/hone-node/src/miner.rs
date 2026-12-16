@@ -178,19 +178,40 @@ async fn run_inference(epoch: u64, miner: &str) -> (u64, u64, String) {
     run_inference_prompt(epoch, miner, &prompt).await
 }
 
-/// The model this node serves inference with. HONE is model-agnostic: the
-/// operator selects a GGUF via HONE_MODEL (the embedded candle engine loads it),
-/// or points at an external server via INFERENCE_URL. No Ollama tag query.
+/// The model this node serves inference with, as it will claim it in Mine entries.
+/// HONE is model-agnostic: the operator selects a GGUF via HONE_MODEL (the embedded
+/// candle engine loads it), or points at an external server via INFERENCE_URL. With an
+/// external server, the claim is checked against what the server reports serving
+/// (GET /v1/models), so a node never claims a model it is not running.
 pub async fn detect_model() -> Option<String> {
-    if let Ok(m) = std::env::var("HONE_MODEL") {
-        if !m.trim().is_empty() { return Some(m.trim().to_owned()); }
+    let claimed = std::env::var("HONE_MODEL").ok()
+        .map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
+    if crate::inference_engine::backend_name() != "http" { return claimed; }
+    resolve_served_model(claimed, crate::inference_engine::served_models().await)
+}
+
+/// Models the external server must be seen serving before the node claims them, even
+/// when it does not answer /v1/models (others keep the old trust-the-operator rule).
+fn must_verify(model: &str) -> bool {
+    model.to_ascii_lowercase().contains("qwen4")
+}
+
+fn resolve_served_model(claimed: Option<String>, served: Option<Vec<String>>) -> Option<String> {
+    match (claimed, served) {
+        (Some(c), Some(s)) => {
+            if s.iter().any(|m| crate::inference_engine::serves(m, &c)) { return Some(c); }
+            warn!("miner: HONE_MODEL={} but INFERENCE_URL serves {:?}; not claiming work", c, s);
+            None
+        }
+        (Some(c), None) if must_verify(&c) => {
+            warn!("miner: HONE_MODEL={} needs INFERENCE_URL to report it at /v1/models; not claiming work", c);
+            None
+        }
+        (Some(c), None) => Some(c),
+        // No HONE_MODEL: report the model the server says it serves.
+        (None, Some(s)) => Some(s.into_iter().next().unwrap_or_else(|| "external".to_owned())),
+        (None, None) => Some("external".to_owned()),
     }
-    // No HONE_MODEL, but an external inference server is configured — the model
-    // id is opaque to us; report a generic id so the Mine record still binds.
-    if std::env::var("INFERENCE_URL").is_ok() || std::env::var("OLLAMA_URL").is_ok() {
-        return Some("external".to_owned());
-    }
-    None
 }
 
 /// A content digest for the selected model. There is no external daemon to query
@@ -262,5 +283,30 @@ async fn broadcast(cmd_tx: &tokio::sync::mpsc::Sender<NetCmd>, entry: &LedgerEnt
             topic: "hone/entries",
             data,
         }).await;
+    }
+}
+
+#[cfg(test)]
+mod served_model_tests {
+    use super::resolve_served_model;
+    fn v(x: &[&str]) -> Option<Vec<String>> { Some(x.iter().map(|s| s.to_string()).collect()) }
+    fn c(x: &str) -> Option<String> { Some(x.to_owned()) }
+
+    #[test]
+    fn qwen4_is_claimed_only_when_served() {
+        let gguf = "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+        assert_eq!(resolve_served_model(c("qwen4-35b-a3b"), v(&[gguf])), c("qwen4-35b-a3b"));
+        assert_eq!(resolve_served_model(c("qwen4-35b-a3b"), v(&["qwen3:30b-a3b"])), None);
+        assert_eq!(resolve_served_model(c("qwen4-35b-a3b"), v(&[])), None);
+        assert_eq!(resolve_served_model(c("qwen4-35b-a3b"), None), None);
+    }
+
+    #[test]
+    fn other_models_and_unset_model() {
+        assert_eq!(resolve_served_model(c("qwen3:8b"), v(&["qwen3:8b"])), c("qwen3:8b"));
+        assert_eq!(resolve_served_model(c("qwen3:8b"), v(&["llama3:8b"])), None);
+        assert_eq!(resolve_served_model(c("qwen3:8b"), None), c("qwen3:8b"));
+        assert_eq!(resolve_served_model(None, v(&["qwen4-35b-a3b"])), c("qwen4-35b-a3b"));
+        assert_eq!(resolve_served_model(None, None), c("external"));
     }
 }

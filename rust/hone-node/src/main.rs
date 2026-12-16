@@ -177,6 +177,11 @@ fn main() -> Result<()> {
         let accts: Vec<String> = std::env::args().nth(3).map(|s| s.split(',').map(str::to_owned).collect()).unwrap_or_default();
         return state_audit::run(&dir, &accts);
     }
+    // `hone-node recover status|run|cancel`: stall recovery on this node's machine.
+    if std::env::args().nth(1).as_deref() == Some("recover") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(setcert_node::recover_cli(&args));
+    }
     // `hone-node inference-serve`: the separate inference process (inference_sidecar.rs).
     if std::env::args().nth(1).as_deref() == Some("inference-serve") {
         let _ = tracing_subscriber::fmt().with_env_filter(
@@ -2508,7 +2513,7 @@ async fn run_inference_verifier(
 
             // Estimate value_score from output length + model (true score comes via claim flow)
             let output_tokens = (output_text.split_whitespace().count() as u64).max(1);
-            let value_score = hone_types::inference_score(output_tokens, 0, &job.model);
+            let value_score = hone_types::inference_score(output_tokens, 0, &job.model, epoch);
 
             let entry = LedgerEntry::InferenceJobVerify {
                 job_id:      job_id.clone(),
@@ -3190,7 +3195,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
             let miner    = j["miner"].as_str()?.to_owned();
             let stake    = chain.store.get_stake(&miner);
             let sw       = stake_weight(stake);
-            let raw_score = inference_score(out_toks, hw_tier, model).saturating_mul(sw);
+            let raw_score = inference_score(out_toks, hw_tier, model, epoch).saturating_mul(sw);
 
             // Determine effective score based on job linkage.
             let job_id = j.get("job_id").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
