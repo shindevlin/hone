@@ -191,6 +191,18 @@ pub enum LedgerEntry {
         epoch: Epoch,
         signature: Option<String>,
     },
+    /// Proof that a listed voter signed two DIFFERENT votes for the same epoch and round (a
+    /// conflicting double vote). It proves itself, so anyone may submit it: no signer, no fee.
+    /// The voter leaves the active voters at the next hourly pick, until a new VoterSetChange.
+    /// A dissenting vote (one vote that differs from the others') can never be such a proof.
+    SetCertDoubleVote {
+        voter: AccountId,
+        vote_epoch: Epoch,
+        round: u32,
+        a: crate::VoteSig,
+        b: crate::VoteSig,
+        epoch: Epoch,
+    },
     /// Set a chain-wide governance parameter. Initially only authorized accounts can call this.
     /// key examples: "name_stake_enabled" ("true"/"false"), "name_stake_amount" (u64 as string)
     ChainParameterSet {
@@ -3145,6 +3157,7 @@ impl LedgerEntry {
             Self::AccountTransfer { epoch, .. } => *epoch,
             Self::ChainParameterSet { epoch, .. } => *epoch,
             Self::VoterSetChange { epoch, .. } => *epoch,
+            Self::SetCertDoubleVote { epoch, .. } => *epoch,
             Self::GenesisAlloc { .. } => 0,
             Self::VerifyChainLink { epoch, .. } => *epoch,
             Self::GrantExternalSigner { epoch, .. } => *epoch,
@@ -3295,6 +3308,7 @@ pub fn entry_weight(entry: &LedgerEntry) -> u64 {
         | LedgerEntry::RevokeAgentKey { .. }
         | LedgerEntry::ChainParameterSet { .. }
         | LedgerEntry::VoterSetChange { .. }
+        | LedgerEntry::SetCertDoubleVote { .. }
         | LedgerEntry::AccountTransfer { .. } => ENTRY_WEIGHT_MICRO,
 
         // ── Standard (3): useful-work submissions + moderate state ────────────

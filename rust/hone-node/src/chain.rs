@@ -1390,6 +1390,9 @@ impl Chain {
                 info!("key '{}' registered for account '{}'", role, account);
             }
 
+            LedgerEntry::SetCertDoubleVote { voter, vote_epoch, .. } => {
+                crate::setcert_apply::store_eviction(self, voter, *vote_epoch)?;
+            }
             // Set-certificate voters from `from_epoch` on (checked in tx::validate_and_apply).
             LedgerEntry::VoterSetChange { voters, node_keys, from_epoch, nonce, .. } => {
                 crate::setcert_apply::store_voter_set(self, voters, node_keys, *from_epoch, *nonce)?;

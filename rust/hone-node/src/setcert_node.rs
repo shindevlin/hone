@@ -35,11 +35,18 @@ pub const UNAVAIL_MIN_HALT_EPOCHS: u64 = 60;
 pub fn halt_view(chain: &Chain) -> serde_json::Value {
     let next = sa::applied_upto(chain) + 1;
     if ENGINE.get().is_none() { return serde_json::json!({ "next": next, "starting": true }); }
-    let cert = engine(chain).lock().final_cert(next).cloned();
+    let (cert, voters) = {
+        let e = engine(chain).lock();
+        // Who votes now, and what each listed voter did for the last settled epoch
+        // (agrees / dissents / absent; a standby's answer is corroboration, not counted).
+        let (s, last) = (e.set_at(next), e.last_final());
+        let v = serde_json::json!({ "active": s.voters, "standby": s.standby, "quorum": s.quorum(), "last_final": last, "votes": last.and_then(|t| e.vote_states(t)) });
+        (e.final_cert(next).cloned(), v)
+    };
     let (se, since) = *STALL.lock();
     let missing: Vec<String> = cert.as_ref().map(|c| c.content.hashes.iter()
         .filter(|h| sa::body(chain, h).is_none()).cloned().collect()).unwrap_or_default();
-    serde_json::json!({ "next": next, "cert_content_hash": cert.as_ref().map(|c| c.content.hash()),
+    serde_json::json!({ "next": next, "voters": voters, "cert_content_hash": cert.as_ref().map(|c| c.content.hash()),
         "cert_hashes": cert.as_ref().map(|c| c.content.hashes.clone()), "missing": missing,
         "waiting_since_epoch": (se == next).then_some(since), "unavail_min_halt_epochs": UNAVAIL_MIN_HALT_EPOCHS,
         "unavailable_statement": sa::unavail_pending(next), "unavailable_certificate": sa::unavail_for(chain, next) })
@@ -162,12 +169,7 @@ pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
         // After a restart, continue from the last applied epoch (its final cert is in state).
         let up = sa::applied_upto(chain);
         if up >= sa::activation() {
-            if let Some(f) = chain.store.state_get(&format!("setcert_final:{up}"))
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-                let d = crate::setcert::digest(&chain.chain_id, up, f["round"].as_u64().unwrap_or(0) as u32,
-                    f["content_hash"].as_str().unwrap_or_default(), f["prev"].as_str().unwrap_or_default());
-                e.resume(up, d);
-            }
+            if let Some((l, round)) = sa::applied_link(chain, up) { e.resume(up, l); e.set_anchor_round(round); }
         }
         // Own PROPs and votes sent before a restart: re-send exactly those.
         if let Some(j) = std::fs::read(own_path()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
@@ -194,6 +196,7 @@ pub fn engine(chain: &Chain) -> &'static Mutex<Engine> {
             }
             // Re-send only what this node can still back with bodies (state swap 2026-11-15).
             let held_back = sa::restore_into(&mut e, chain, props, votes);
+            for c in serde_json::from_value::<Vec<Cert>>(j["certs"].clone()).unwrap_or_default() { e.on_cert(c, &v); }
             e.set_adopted(adopted);
             if held_back > 0 { warn!("[setcert] {held_back} own prop(s)/vote(s) from before the restart name bodies no longer held: kept as state, not re-sent"); }
             e.stamp_restored(now_ms());
@@ -231,9 +234,11 @@ fn journal_start(e: &Engine, applied: u64) -> u64 {
 }
 fn persist_own(e: &Engine, me: &str, applied: u64) -> bool {
     let from = journal_start(e, applied);
-    let (props, votes) = e.own_since(me, from);
+    let (mut props, votes) = e.own_since(me, from);
+    // Both names this machine signs under (around a change of the voter list).
+    for id in [crate::sign_guard::me(), voter_id()].into_iter().flatten().filter(|id| *id != me) { props.extend(e.own_since(id, from).0); }
     let covered = e.journal_from().map(|j| j.max(from));
-    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes })).unwrap_or_default();
+    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes, "certs": e.own_certs(from) })).unwrap_or_default();
     match write_durable(&own_path(), &body) {
         Ok(()) => true,
         Err(err) => { tracing::error!("[setcert] vote journal write failed ({err}): sending nothing until it works"); false }
@@ -540,8 +545,7 @@ pub fn set_voter(id: String, k: ed25519_dalek::SigningKey) { let _ = VOTER.set((
 pub fn voter_id() -> Option<&'static str> { VOTER.get().map(|(i, _)| i.as_str()) }
 /// Who signs set-cert messages for `epoch`: the configured voter (and its machine key) when
 /// the scheduled set governing `epoch` lists it, else the node id and seal key. A non-clock
-/// (no seal key) never signs. Near a set's first epoch the driver signs for nearby epochs
-/// under the identity of `cur`; a vote under the wrong name is simply not counted.
+/// (no seal key) never signs.
 fn who<'a>(chain: &Chain, epoch: u64, me: &'a str, sk: Option<&'a ed25519_dalek::SigningKey>) -> (&'a str, Option<&'a ed25519_dalek::SigningKey>) {
     match (sk, VOTER.get()) {
         (Some(_), Some((id, k))) if sa::listed_at(chain, epoch, id) => (id.as_str(), Some(k)),
@@ -696,6 +700,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
     let mut last_rb = 0u64;
     let mut last_da = 0u64;
     let mut last_prune = 0u64;
+    let mut last_ev = 0u64;
     crate::sign_guard::set_me(&me);
     // Build the engine (resume, restore own PROPs/votes, check their bodies) on a blocking
     // thread: on beastly 2026-11-15 this held a tokio worker for minutes and the API died.
@@ -718,7 +723,8 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             refresh_sets(&mut e, &chain);
             e.set_applied(applied);
             let (mut new, mut rb) = (Vec::new(), Vec::new());
-            let (vme, vsk) = who(&chain, cur, &me, sk.as_ref().as_ref());
+            // Identity per epoch; the first open one for recovery.
+            let (vme, vsk) = who(&chain, e.last_final().map_or(cur, |x| x + 1), &me, sk.as_ref().as_ref());
             if let (true, true, Some(k)) = (is_clock, guard_ready, vsk) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
                 e.set_recovery(std::env::var("HONE_SETCERT_RECOVERY").ok().and_then(|v| { let (a, b) = v.split_once('-')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }));
@@ -727,7 +733,17 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 // above the synced tip, since nothing above the tip was ever signed.
                 if e.journal_from().is_none() { e.set_journal_from(Some(cur + 1)); }
                 recovery_step(&mut e, vme, applied, cur, rebroadcast);
-                (new, rb) = sa::voter_step(&mut e, &chain, vme, cur, now_ms(), sa::d_report(), rebroadcast, &sign_with(k));
+                let (sign_me, sign_voter) = (sk.as_ref().as_ref().map(sign_with), VOTER.get().map(|(_, k)| sign_with(k)));
+                let sign_vme = sign_with(k);
+                let ident = |t: u64| -> (&str, crate::setcert::Sign) {
+                    let (id, _) = who(&chain, t, &me, sk.as_ref().as_ref());
+                    match (&sign_me, &sign_voter) {
+                        (_, Some(s)) if Some(id) == voter_id() => (id, s),
+                        (Some(s), _) => (id, s),
+                        _ => (vme, &sign_vme),
+                    }
+                };
+                (new, rb) = sa::voter_step_as(&mut e, &chain, &ident, cur, now_ms(), sa::d_report(), rebroadcast);
                 // Journal before sending: a restart re-sends these, never different ones. If
                 // the write fails, nothing is sent (kept in OUTBOX until a write works).
                 let mut ob = OUTBOX.lock();
@@ -762,7 +778,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         for o in new.iter().chain(rb.iter()) {
             match o {
                 // Relayed PROPs of other voters are not our signatures.
-                sa::Out::P(p) if p.voter == me => crate::sign_guard::signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig),
+                sa::Out::P(p) if p.voter == me || Some(p.voter.as_str()) == voter_id() => crate::sign_guard::signed(crate::sign_guard::SET_PROP, p.epoch, &p.sig),
                 sa::Out::P(_) => {}
                 sa::Out::V(v) => crate::sign_guard::signed(crate::sign_guard::SET_VOTE, v.epoch, &v.sig),
                 sa::Out::C(_) => {}
@@ -793,9 +809,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         // A lagging applier: accept fetched final certs as a chain from what it applied.
         {
             let up = sa::applied_upto(&chain);
-            if let Some(f) = chain.store.state_get(&format!("setcert_final:{up}")).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-                let d = crate::setcert::digest(&chain.chain_id, up, f["round"].as_u64().unwrap_or(0) as u32,
-                    f["content_hash"].as_str().unwrap_or_default(), f["prev"].as_str().unwrap_or_default());
+            if let Some((d, _)) = sa::applied_link(&chain, up) {
                 let n = engine(&chain).lock().advance_lag(up, &d);
                 if n > 0 { info!("[setcert] lagging apply: accepted {n} fetched final cert(s) from {}", up + 1); }
             }
@@ -818,9 +832,27 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 crate::epoch_sync::request_hashes(&cmd_tx, &me, cur, &want);
             }
         }
-        let (ume, usk) = who(&chain, cur, &me, sk.as_ref().as_ref());
+        let (ume, usk) = who(&chain, sa::applied_upto(&chain) + 1, &me, sk.as_ref().as_ref());
         if let Some(u) = unavail_step(&chain, ume, usk, is_clock, cur, rebroadcast) {
             send(&cmd_tx, serde_json::json!({ "type": "set_unavail", "unavail": u, "nonce": now_ms() })).await;
+        }
+        // Conflicting double votes: put the proof on the chain (any node may; the first counts).
+        if now_ms().saturating_sub(last_ev) > 60_000 {
+            last_ev = now_ms();
+            let found = engine(&chain).lock().evidence();
+            for v in found {
+                let pool = sa::pool_at(&chain, v.epoch);
+                if pool.is_none_or(|p| sa::evicted(&chain, p, &v.voter) || sa::pool_at(&chain, cur) != pool) { engine(&chain).lock().drop_evidence(&v.voter); continue; }
+                let d = |x| crate::setcert::vote_sig_digest(&chain.chain_id, v.epoch, v.round, x);
+                let (a, b) = if d(&v.a) < d(&v.b) { (v.a.clone(), v.b.clone()) } else { (v.b.clone(), v.a.clone()) };
+                let entry = LedgerEntry::SetCertDoubleVote { voter: v.voter.clone(), vote_epoch: v.epoch, round: v.round, a, b, epoch: cur };
+                match crate::local_submit::queue_own(&chain, &entry, false) {
+                    Ok(_) => if let Some(data) = crate::local_submit::envelope(&entry, None) {
+                        let _ = cmd_tx.send(NetCmd::Broadcast { topic: "hone/entries", data }).await;
+                    },
+                    Err(e) => warn!("[setcert] double-vote proof against {} not submitted: {e}", v.voter),
+                }
+            }
         }
         // Apply final certs strictly in order.
         loop {
@@ -886,7 +918,7 @@ mod tests {
     #[test]
     fn a_cert_with_our_unjournaled_vote_never_leaves() {
         let votes = |who: &[&str]| who.iter().map(|w| (w.to_string(), "sig".to_string())).collect();
-        let cert = |who: &[&str]| Cert { epoch: 7, round: 0, prev: String::new(), content: Default::default(), votes: votes(who) };
+        let cert = |who: &[&str]| Cert { epoch: 7, round: 0, prev: String::new(), content: Default::default(), votes: votes(who), prev_round: None };
         let ours = cert(&["me", "peer"]);
         let theirs = cert(&["peer", "other"]);
         // Ours: only when no own vote waits in OUTBOX and the journal is current.

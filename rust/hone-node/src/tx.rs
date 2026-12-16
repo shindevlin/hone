@@ -86,6 +86,9 @@ pub fn precheck_submission(chain: &Chain, entry: &LedgerEntry, sig_hex: Option<&
     match entry {
         LedgerEntry::SensorDataCommit { sensor_id, owner, .. } =>
             return check_sensor_signature(chain, sensor_id, owner, entry, sig_hex),
+        // Its own proof: checked here too, so junk never enters the pool for free.
+        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, .. } =>
+            return crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, chain.current_epoch()),
         // Authorised by an external-chain signature inside the entry, not an account key.
         LedgerEntry::VerifyChainLink { .. } => return Ok(()),
         _ => {}
@@ -456,6 +459,14 @@ pub fn validate_and_apply(
                     );
                 }
             }
+            chain.apply_entry(entry)?;
+        }
+
+        // ── SetCertDoubleVote (voters-1211): proves itself, needs no signer ───
+        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, .. } => {
+            let _guard = chain.write_lock.lock();
+            let at = AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
+            crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, at)?;
             chain.apply_entry(entry)?;
         }
 

@@ -193,6 +193,9 @@ pub const SENSOR_SEATS_EPOCH: u64 = 355_140; // Josh 2026-11-04 18:44 "turn on s
 pub const BIRD_CARDS_EPOCH: u64 = u64::MAX;
 /// Decide-by certified entry sets (setcert.rs). Off until rollout + Josh OK.
 pub const SET_CERT_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:08 local "ok, build it and turn it on"
+/// What one set-certificate vote's signature covers besides chain, epoch and round.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct VoteSig { pub content_hash: String, pub prev: String, pub prev_round: u32, pub sig: String }
 /// On-chain, height-scheduled set-certificate voter changes (VOTER_SET_CHANGE, voters-1211).
 /// Off until Josh signs off an epoch; every node must run this code before it.
 pub const VOTER_SET_EPOCH: u64 = u64::MAX;
