@@ -35,7 +35,7 @@
 //! drops what it judged with the old one. Every check uses the set of the epoch it is about.
 //!
 //! Of a list of exactly 4, three are active (2 of them settle an epoch) and the fourth is on
-//! standby, picked hourly by certified uptime (setcert_apply::track_voters). The standby's
+//! standby, picked hourly by who voted (Content::voted, setcert_apply::track_voters). The standby's
 //! votes are kept beside the others and never counted. Two words are kept apart everywhere:
 //! a DISSENTING vote is one vote that differs from the decision: normal, shown, no consequence;
 //! a CONFLICTING DOUBLE VOTE is one voter signing two different votes for the same epoch and
@@ -158,7 +158,16 @@ impl VoterSet {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Prop { pub epoch: u64, pub voter: String, pub hashes: Vec<String>, pub d_report: u64, pub sig: String }
+pub struct Prop { pub epoch: u64, pub voter: String, pub hashes: Vec<String>, pub d_report: u64, pub sig: String,
+    /// Scheduled sets only: the OTHER voters' signed votes for epoch - VOTE_LAG this voter
+    /// holds (see Content::voted).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub votes: Option<Vec<SeenVote>> }
+/// A vote held by someone else than its voter, for the epoch VOTE_LAG before the PROP's.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SeenVote { pub voter: String, pub round: u32, pub vote: VoteSig }
+/// How far back PROPs say who voted: a PROP is made 2 epochs after its own epoch, so the votes
+/// this many epochs earlier have had about 3 minutes to arrive.
+pub const VOTE_LAG: u64 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct Content {
@@ -166,6 +175,11 @@ pub struct Content {
     pub hashes: Vec<String>,
     /// (voter, d_report) of the PROPs the union was built from, sorted by voter.
     pub reports: Vec<(String, u64)>,
+    /// Scheduled sets: who voted for epoch - VOTE_LAG, sorted: every voter whose signed vote
+    /// another voter's PROP carries. A certificate's own signer list differs from node to node
+    /// (each keeps the votes that reached it), so this certified list is what uptime counts
+    /// and the only chain-wide answer to "who signed". A dissenting vote counts as voting.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub voted: Option<Vec<String>>,
 }
 impl Content {
     pub fn hash(&self) -> String { sha(&serde_json::to_vec(self).unwrap_or_default()) }
@@ -186,7 +200,10 @@ pub fn digest(chain: &str, epoch: u64, round: u32, content_hash: &str, prev: &st
 }
 pub fn prop_message(chain: &str, p: &Prop) -> String {
     let h = sha(&serde_json::to_vec(&(&p.hashes, p.d_report)).unwrap_or_default());
-    format!("hone-setprop:{chain}:{}:{}:{h}", p.epoch, p.voter)
+    match &p.votes {
+        None => format!("hone-setprop:{chain}:{}:{}:{h}", p.epoch, p.voter),
+        Some(v) => format!("hone-setprop2:{chain}:{}:{}:{h}:{}", p.epoch, p.voter, sha(&serde_json::to_vec(v).unwrap_or_default())),
+    }
 }
 /// What a vote signs: `digest` for a legacy epoch, with the round of the named parent too
 /// under a scheduled set (its own domain, so neither can stand for the other).
@@ -676,12 +693,31 @@ impl Engine {
         hashes.retain(|h| !decided.contains(h));
         hashes.sort(); hashes.dedup(); hashes.truncate(MAX_SET);
         if !self.is_voter(me, epoch) { hashes.clear(); } // a standby's PROP only shows it is up
-        let mut p = Prop { epoch, voter: me.into(), hashes, d_report, sig: String::new() };
+        let votes = self.strict(epoch).then(|| self.seen_votes(me, epoch));
+        let mut p = Prop { epoch, voter: me.into(), hashes, d_report, sig: String::new(), votes };
         p.sig = sign(&prop_message(&self.chain, &p));
         let _ = now_ms; // the PROP wait starts at the first PEER prop (on_prop), not our own
         self.props.entry(epoch).or_default().insert(me.into(), p.clone());
         self.rev += 1;
         Some(p)
+    }
+
+    /// The other voters' votes for `epoch` - VOTE_LAG held here, the first round of each.
+    fn seen_votes(&self, me: &str, epoch: u64) -> Vec<SeenVote> {
+        let Some(t) = epoch.checked_sub(VOTE_LAG).filter(|t| self.strict(*t)) else { return Vec::new() };
+        self.set_at(t).all().into_iter().filter(|v| *v != me).filter_map(|v| {
+            let ((_, _, round), (vote, _)) = self.votes_seen.range((t, v.clone(), 0)..=(t, v.clone(), u32::MAX)).next()?;
+            Some(SeenVote { voter: v.clone(), round: *round, vote: vote.clone() })
+        }).collect()
+    }
+    /// Are the votes a PROP carries real: other listed voters', each once, signed by them?
+    fn seen_votes_ok(&self, p: &Prop, verify: Verify) -> bool {
+        let Some(votes) = &p.votes else { return true };
+        if !self.strict(p.epoch) { return false; }
+        if votes.is_empty() { return true; }
+        let Some(t) = p.epoch.checked_sub(VOTE_LAG).filter(|t| self.strict(*t)) else { return false };
+        votes.windows(2).all(|w| w[0].voter < w[1].voter) && votes.iter().all(|s| s.voter != p.voter && self.listed(&s.voter, t)
+            && verify(&s.voter, t, &vote_sig_digest(&self.chain, t, s.round, &s.vote), &s.vote.sig))
     }
 
     /// The canonical empty PROP of a voter for a past `epoch` it holds no PROP for, even at or
@@ -692,7 +728,7 @@ impl Engine {
     pub fn propose_canonical_empty(&mut self, me: &str, epoch: u64, sign: Sign) -> Option<Prop> {
         if !self.listed(me, epoch) || epoch < self.activation || epoch > self.vote_ceiling || self.final_.contains_key(&epoch) { return None; }
         if self.own_prop(me, epoch).is_some() { return None; }
-        let mut p = Prop { epoch, voter: me.into(), hashes: Vec::new(), d_report: D_MIN, sig: String::new() };
+        let mut p = Prop { epoch, voter: me.into(), hashes: Vec::new(), d_report: D_MIN, sig: String::new(), votes: None };
         p.sig = sign(&prop_message(&self.chain, &p));
         self.props.entry(epoch).or_default().insert(me.into(), p.clone());
         self.rev += 1;
@@ -702,7 +738,7 @@ impl Engine {
     pub fn on_prop(&mut self, p: Prop, now_ms: u64, verify: Verify) -> bool {
         if p.epoch < self.activation || !self.listed(&p.voter, p.epoch) || p.hashes.len() > MAX_SET { return false; }
         if !self.is_voter(&p.voter, p.epoch) && !p.hashes.is_empty() { return false; }
-        if !verify(&p.voter, p.epoch, &prop_message(&self.chain, &p), &p.sig) { return false; }
+        if !verify(&p.voter, p.epoch, &prop_message(&self.chain, &p), &p.sig) || !self.seen_votes_ok(&p, verify) { return false; }
         let m = self.props.entry(p.epoch).or_default();
         if m.contains_key(&p.voter) { return false; }
         self.prop_first_ms.entry(p.epoch).or_insert(now_ms);
@@ -765,7 +801,9 @@ impl Engine {
         for v in self.counted(epoch) { hs.extend(v.content.hashes.iter().cloned()); }
         let hashes: Vec<String> = hs.into_iter().filter(|h| !decided.contains(h)).take(MAX_SET).collect();
         let reports: Vec<(String, u64)> = props.values().map(|p| (p.voter.clone(), p.d_report)).collect();
-        let content = Content { hashes, reports };
+        let voted = self.strict(epoch).then(|| props.values().flat_map(|p| p.votes.iter().flatten()).map(|s| s.voter.clone())
+            .collect::<BTreeSet<_>>().into_iter().collect());
+        let content = Content { hashes, reports, voted };
         if self.strict(epoch) { return self.strict_vote(me, epoch, content, lost, now_ms, sign); }
         let have_cert = if self.in_recovery(epoch) { !self.linked_at(epoch).is_empty() } else { self.certs_at(epoch) > 0 };
         let recovery_round = |r_seen: u32| (r_seen + 1).max(RECOVERY_ROUND.saturating_add((now_ms / RETRY_MS).min(1 << 30) as u32));
@@ -1135,7 +1173,7 @@ mod tests {
     fn lagging_applier_accepts_only_a_named_chain_of_fetched_certs() {
         let vs = vec!["a".to_string(), "b".to_string(), "c".to_string()];
         let mk = |epoch: u64, round: u32, prev: &str, tag: &str| {
-            let content = Content { hashes: vec![format!("{tag}{epoch}")], reports: vec![] };
+            let content = Content { hashes: vec![format!("{tag}{epoch}")], reports: vec![], voted: None };
             let d = digest("hone-test", epoch, round, &content.hash(), prev);
             let votes = vs.iter().map(|v| (v.clone(), format!("{v}|{}", sha(d.as_bytes())))).collect();
             Cert { epoch, round, prev: prev.to_owned(), content, votes, prev_round: None }
@@ -1384,7 +1422,7 @@ mod tests {
         // Finality then ignores replays of lower rounds.
         let mut f = Engine::new(C, 1_000, vs.clone());
         f.resume(1_000, "d1000".into());
-        let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![] };
+        let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![], voted: None };
             let dg = digest(C, t, r, &content.hash(), prev);
             Cert { epoch: t, round: r, prev: prev.into(), content, votes: ["a", "b"].iter().map(|v| (v.to_string(), format!("{v}|{}", sha(dg.as_bytes())))).collect(), prev_round: None } };
         let c1 = mk(1_001, RECOVERY_ROUND, "d1000", "x"); let c2 = mk(1_002, RECOVERY_ROUND, &c1.digest(C), "x");
@@ -1537,7 +1575,7 @@ mod tests {
     }
 
     fn own(n: &str, t: u64, r: u32, prev: &str, h: &str) -> Vote {
-        let mut v = Vote { epoch: t, round: r, voter: n.into(), prev: prev.into(), content: Content { hashes: vec![h.into()], reports: vec![] }, sig: String::new(), prev_round: None };
+        let mut v = Vote { epoch: t, round: r, voter: n.into(), prev: prev.into(), content: Content { hashes: vec![h.into()], reports: vec![], voted: None }, sig: String::new(), prev_round: None };
         v.sig = signer(n)(&v.digest(C)); v }
 
     /// Adversary finding (all three reviewers): after adopting its round-0 vote, a voter whose
@@ -1655,7 +1693,7 @@ mod tests {
     #[test]
     fn recovery_is_scoped_and_replayed_anchor_certs_are_ignored() {
         let (_, vs) = names3();
-        let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![] };
+        let mk = |t: u64, r: u32, prev: &str, tag: &str| { let content = Content { hashes: vec![format!("{tag}{t}")], reports: vec![], voted: None };
             let dg = digest(C, t, r, &content.hash(), prev);
             Cert { epoch: t, round: r, prev: prev.into(), content, votes: ["a", "b"].iter().map(|v| (v.to_string(), format!("{v}|{}", sha(dg.as_bytes())))).collect(), prev_round: None } };
         let mut e = reboot(&vs, 1_000, "d1000", &Disk::default(), 0, 1_060);
@@ -1722,7 +1760,7 @@ mod tests {
             let hs = vec![format!("x{ep}"), "dup".to_string()];
             let pa = e.propose("a", ep, hs.clone(), 3, 0, &sa).unwrap();
             let _ = pa;
-            let mut pb = Prop { epoch: ep, voter: "b".into(), hashes: hs.clone(), d_report: 3, sig: String::new() };
+            let mut pb = Prop { epoch: ep, voter: "b".into(), hashes: hs.clone(), d_report: 3, sig: String::new(), votes: None };
             pb.hashes.sort();
             pb.sig = sb(&prop_message("c", &pb));
             assert!(e.on_prop(pb, 0, &verify));
@@ -1761,7 +1799,7 @@ mod tests {
 
     fn sv(v: &[&str]) -> Vec<String> { v.iter().map(|x| x.to_string()).collect() }
     fn vote(e: u64, who: &str, hashes: &[&str]) -> Vote {
-        let content = Content { hashes: sv(hashes), reports: vec![] };
+        let content = Content { hashes: sv(hashes), reports: vec![], voted: None };
         let mut v = Vote { epoch: e, round: 0, voter: who.into(), prev: genesis_prev(10), content, sig: String::new(), prev_round: None };
         v.sig = signer(who)(&v.digest("c"));
         v
@@ -1817,7 +1855,7 @@ mod tests {
         c
     }
     fn cert_at(e: u64, round: u32, prev: &str, hashes: &[&str], who: &[&str]) -> Cert {
-        let content = Content { hashes: sv(hashes), reports: vec![] };
+        let content = Content { hashes: sv(hashes), reports: vec![], voted: None };
         let d = digest("c", e, round, &content.hash(), prev);
         Cert { epoch: e, round, prev: prev.into(), content, votes: who.iter().map(|w| (w.to_string(), signer(w)(&d))).collect(), prev_round: None }
     }
@@ -1832,9 +1870,9 @@ mod tests {
         let g = genesis_prev(10);
         let x1 = scert(10, 1, &g, 0, &["x"], &["a", "b", "m"]);
         assert!(e.on_cert(x1.clone(), &verify));
-        e.on_prop(Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, sig: signer("b")(&prop_message("c", &Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, sig: String::new() })) }, 0, &verify);
+        e.on_prop(Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, votes: None, sig: signer("b")(&prop_message("c", &Prop { epoch: 11, voter: "b".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: None })) }, 0, &verify);
         e.propose("a", 11, vec![], 3, 0, &signer("a"));
-        e.on_prop(Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, sig: signer("d")(&prop_message("c", &Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, sig: String::new() })) }, 0, &verify);
+        e.on_prop(Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, votes: None, sig: signer("d")(&prop_message("c", &Prop { epoch: 11, voter: "d".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: None })) }, 0, &verify);
         let v = e.maybe_vote("a", 11, 10_000, &signer("a")).expect("a votes 11");
         assert_eq!((v.prev, v.prev_round), (x1.link("c"), Some(1)));
         let x0 = scert(10, 0, &g, 0, &["y"], &["a", "b", "m"]);
@@ -1915,7 +1953,7 @@ mod tests {
         VoterSet { standby: sv(standby), also: sv(also), ..sv(active).into() }
     }
     fn prop(e: u64, who: &str, hashes: &[&str]) -> Prop {
-        let mut p = Prop { epoch: e, voter: who.into(), hashes: sv(hashes), d_report: 3, sig: String::new() };
+        let mut p = Prop { epoch: e, voter: who.into(), hashes: sv(hashes), d_report: 3, sig: String::new(), votes: None };
         p.sig = signer(who)(&prop_message("c", &p));
         p
     }
@@ -2232,6 +2270,40 @@ mod tests {
         for v in [svote(10, "s", &["q"]), svote(10, "a", &["x"]), svote(10, "m", &["x"])] { f.on_vote(v, &verify); }
         assert_eq!(f.vote_states(10).unwrap()["s"], "dissents");
         assert_eq!(f.vote_states(10).unwrap()["b"], "absent");
+    }
+
+    /// A machine that keeps PROPosing but does not vote is not among those who voted, whatever
+    /// it says about itself; made-up votes spoil the PROP that carries them. Dissenting and
+    /// standby votes count as voting.
+    #[test]
+    fn only_votes_seen_by_others_count_as_voting() {
+        let t = 10 + VOTE_LAG;
+        let eng = || { let mut e = Engine::new("c", 10, vec![]); e.set_schedule([(10, set3(&["a", "b", "m"], &["s"], &[]))], 0); e };
+        let (mut a, mut b) = (eng(), eng());
+        for e in [&mut a, &mut b] { for v in [svote(10, "a", &["x"]), svote(10, "b", &["x"]), svote(10, "s", &["y"])] { e.on_vote(v, &verify); } }
+        let (pa, pb) = (a.propose("a", t, vec![], 3, 0, &signer("a")).unwrap(), b.propose("b", t, vec![], 3, 0, &signer("b")).unwrap());
+        let who = |p: &Prop| p.votes.as_ref().unwrap().iter().map(|s| s.voter.clone()).collect::<Vec<_>>();
+        assert_eq!((who(&pa), who(&pb)), (sv(&["b", "s"]), sv(&["a", "s"])), "never its own");
+        let resign = |mut p: Prop| { p.sig = signer(&p.voter.clone())(&prop_message("c", &p)); p };
+        // m PROPoses, never voted, and claims it did: by itself, or with a vote it did not send.
+        let own = SeenVote { voter: "m".into(), round: 0, vote: { let v = svote(10, "m", &["x"]); VoteSig { content_hash: v.content.hash(), prev: v.prev, prev_round: 0, sig: v.sig } } };
+        let mut forged = pa.votes.clone().unwrap()[0].clone();
+        forged.vote.content_hash = own.vote.content_hash.clone() + "0";
+        let twice = vec![pa.votes.clone().unwrap()[1].clone(); 2];
+        let pm = |votes| resign(Prop { epoch: t, voter: "m".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: Some(votes) });
+        for bad in [vec![own], vec![forged], twice] { assert!(!a.on_prop(pm(bad), 0, &verify)); }
+        // Votes cannot be taken out of a signed PROP or added to it.
+        assert!(!a.on_prop(Prop { votes: None, ..pb.clone() }, 0, &verify) && !a.on_prop(Prop { votes: Some(vec![]), ..pb.clone() }, 0, &verify));
+        for p in [pb, pm(vec![]), resign(Prop { epoch: t, voter: "s".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: Some(vec![]) })] { assert!(a.on_prop(p, 0, &verify)); }
+        for n in 11..t { a.final_.insert(n, Cert { epoch: n, round: 0, prev: String::new(), content: Content::default(), votes: BTreeMap::new(), prev_round: Some(0) }); }
+        let v = a.maybe_vote("a", t, 1, &signer("a")).expect("every PROP is in");
+        assert_eq!((v.content.reports.len(), v.content.voted), (4, Some(sv(&["a", "b", "s"]))), "m PROPosed and did not vote");
+        // Legacy epochs: nothing new on the wire or in what is signed.
+        let mut l = Engine::new("c", 10, sv(&["a", "b", "m"]));
+        let p = l.propose("a", 20, vec![], 3, 0, &signer("a")).unwrap();
+        assert!(p.votes.is_none() && !serde_json::to_string(&p).unwrap().contains("votes"));
+        assert!(!serde_json::to_string(&Content::default()).unwrap().contains("voted"));
+        assert!(!l.on_prop(resign(Prop { epoch: 20, voter: "b".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: Some(vec![]) }), 0, &verify));
     }
 
     /// Nobody can run the rounds up, and a vote far in the future is not stored.

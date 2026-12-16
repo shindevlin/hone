@@ -466,7 +466,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = Chain::new(crate::store::Store::open(d.path()).unwrap(), "n".into(), "hone-test".into());
         let cert = crate::setcert::Cert { epoch: 5_000, round: 0, prev: "p".into(),
-            content: crate::setcert::Content { hashes: vec![], reports: vec![("me".into(), 1), ("you".into(), 1)] },
+            content: crate::setcert::Content { hashes: vec![], reports: vec![("me".into(), 1), ("you".into(), 1)], voted: None },
             votes: [("me".to_string(), "s".to_string())].into(), prev_round: None };
         let _ = c.store.state_set(&format!("setcert_cert:{:016x}", 5_000u64), &serde_json::to_vec(&cert).unwrap());
         let _ = c.store.state_set(&format!("decide_commit:{:016x}:me", 4_990u64), b"{}");

@@ -72,7 +72,8 @@ const EVICT_PREFIX: &str = "setcert_evicted:";
 /// A pick: the active voters and standbys of listed set `pool` (its from_epoch).
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ActiveRecord { pool: u64, voters: Vec<String>, standby: Vec<String> }
-/// Epochs each listed voter was up (its PROP is in the certified content): the current hour
+/// Epochs each listed voter voted in (its signed vote was seen by another voter, as certified
+/// in Content::voted; a machine that only PROPoses counts as down): the current hour
 /// and the finished ones, oldest first. `last`: last epoch counted (a replay counts nothing).
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Uptime { pool: u64, last: u64, cur: BTreeMap<String, u64>, past: Vec<BTreeMap<String, u64>> }
@@ -127,13 +128,13 @@ fn pick_active(up: &[String], now: &[String], w: &Uptime) -> Vec<String> {
     v
 }
 
-/// After epoch `t` applied: count who was up and, every ROTATE_EVERY epochs, pick the active
+/// After epoch `t` applied: count who voted and, every ROTATE_EVERY epochs, pick the active
 /// voters that take over VOTER_SET_DELAY epochs later (so every node knows them in time; votes
 /// never run more than half that ahead of what is applied). Deterministic: only certified
 /// content and chain state. Runs again after a crash with the same result. There is no pick
 /// during a stall: epochs that are not settled are not applied, and any rule that swapped
 /// voters on silence would let both sides of a network split appoint themselves.
-fn track_voters(chain: &Chain, t: u64, reports: &[(String, u64)]) {
+fn track_voters(chain: &Chain, t: u64, voted: &[String]) {
     if t < voter_set_epoch() { return; }
     let pools = schedule_records(chain);
     let Some((pool, rec)) = pools.iter().rev().find(|(f, _)| *f <= t) else { return };
@@ -141,7 +142,7 @@ fn track_voters(chain: &Chain, t: u64, reports: &[(String, u64)]) {
     if w.pool != *pool { w = Uptime { pool: *pool, ..Default::default() }; }
     if w.last < t {
         w.last = t;
-        let seen: std::collections::BTreeSet<&String> = reports.iter().map(|(v, _)| v).filter(|v| rec.voters.contains(v)).collect();
+        let seen: std::collections::BTreeSet<&String> = voted.iter().filter(|v| rec.voters.contains(v)).collect();
         for v in seen { *w.cur.entry(v.clone()).or_default() += 1; }
         if t % ROTATE_EVERY == 0 {
             let hour = std::mem::take(&mut w.cur);
@@ -879,9 +880,11 @@ pub fn apply_final(chain: &Chain, cert: &Cert) -> Result<usize, Vec<String>> {
         let _ = chain.store.state_set(D_KEY, n.to_string().as_bytes());
         let _ = chain.store.state_delete(&format!("setcert_d_next:{t}"));
     }
-    track_voters(chain, t, &cert.content.reports);
+    track_voters(chain, t, cert.content.voted.as_deref().unwrap_or(&[]));
     let mut f = serde_json::json!({ "round": cert.round, "prev": cert.prev, "content_hash": cert.content.hash(), "n": cert.content.hashes.len() });
     if let Some(p) = cert.prev_round { f["prev_round"] = p.into(); }
+    // Who voted for epoch t - VOTE_LAG, the same on every node (names only).
+    if let Some(v) = &cert.content.voted { f["voted"] = v.clone().into(); }
     let _ = chain.store.state_set(&format!("setcert_final:{t}"), &serde_json::to_vec(&f).unwrap_or_default());
     let _ = chain.store.state_set(APPLIED_KEY, t.to_string().as_bytes());
     info!("[setcert] epoch {} applied {}/{} certified entries (round {})", t, applied.len(), cert.content.hashes.len(), cert.round);
@@ -1068,7 +1071,7 @@ mod tests {
         let h = e.hash();
         c.push_pending(e.clone(), sig);
         let cert = Cert { epoch: act, round: 0, prev: String::new(),
-            content: crate::setcert::Content { hashes: vec![h.clone()], reports: vec![] }, votes: BTreeMap::new(), prev_round: None };
+            content: crate::setcert::Content { hashes: vec![h.clone()], reports: vec![], voted: None }, votes: BTreeMap::new(), prev_round: None };
         assert_eq!(apply_final(&c, &cert), Ok(0), "rejected on apply");
         DECIDED.lock().unwrap().clear();                      // memory gone (restart / >128 epochs)
         let got = serve_bodies(&c, &[h.clone()], act + 5_000);
@@ -1285,7 +1288,7 @@ mod tests {
         offer_body(good.clone(), gs); offer_body(bad.clone(), bs);
         let mut prev = setcert::genesis_prev(act);
         for t in act..act + 400 {
-            let content = setcert::Content { hashes: if t == act + 3 { hs.clone() } else { vec![] }, reports: vec![] };
+            let content = setcert::Content { hashes: if t == act + 3 { hs.clone() } else { vec![] }, reports: vec![], voted: None };
             let cert = Cert { epoch: t, round: 0, prev: prev.clone(), content, votes: Default::default(), prev_round: None };
             prev = cert.digest("hone-test");
             assert!(apply_final(&c, &cert).is_ok(), "epoch {t}");
@@ -1353,7 +1356,7 @@ mod tests {
         // Bad nonce: certified, then rejected at apply on every node.
         let (e, s) = xfer(&sk, "carol", "dave", 7, act, 5);
         let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![e.hash()], reports: vec![] }, votes: Default::default(), prev_round: None };
+            content: setcert::Content { hashes: vec![e.hash()], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
         offer_body(e.clone(), s);
         assert_eq!(apply_final(&c, &cert), Ok(0), "rejected at apply");
         assert!(c.pool_body(&e.hash()).is_none(), "gone from the pool");
@@ -1370,7 +1373,7 @@ mod tests {
         TEST_EPOCH.with(|c| c.set(Some(act)));
         let (c, _d) = chain("relay");
         let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into(), "v3".into()]);
-        let mut p = Prop { epoch: act, voter: "v3".into(), hashes: vec![], d_report: 4, sig: String::new() };
+        let mut p = Prop { epoch: act, voter: "v3".into(), hashes: vec![], d_report: 4, sig: String::new(), votes: None };
         p.sig = signer("v3")(&setcert::prop_message("hone-test", &p));
         assert!(eng.on_prop(p, 0, &verify));
         let (_, rb) = voter_step(&mut eng, &c, "v1", act + 5, 100_000, 2, true, &signer("v1"));
@@ -1387,7 +1390,7 @@ mod tests {
         setup(&c, &sk, "alice");
         let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
         let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
-        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new(), votes: None };
         p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
         assert!(eng.on_prop(p, 0, &verify));
         let sign = signer("v1");
@@ -1414,7 +1417,7 @@ mod tests {
         // Named by a peer's PROP, held by nobody (yet).
         let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
         let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
-        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new(), votes: None };
         p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
         assert!(eng.on_prop(p, 0, &verify));
         let sign = signer("v1");
@@ -1427,7 +1430,7 @@ mod tests {
         assert!(!v.content.hashes.contains(&e.hash()), "without the body nobody holds");
         // A live epoch (not catch-up) never gives up.
         let mut live = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
-        let mut q = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        let mut q = Prop { epoch: act, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new(), votes: None };
         q.sig = signer("v2")(&setcert::prop_message("hone-test", &q));
         assert!(live.on_prop(q, 0, &verify));
         for now in [500_000, 500_000 + 10 * DA_GIVEUP_MS] {
@@ -1452,14 +1455,14 @@ mod tests {
         setup(&c, &sk, "alice");
         let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
         let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![e.hash()], reports: vec![] }, votes: Default::default(), prev_round: None };
+            content: setcert::Content { hashes: vec![e.hash()], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
         offer_body(e.clone(), s);
         assert!(apply_final(&c, &cert).is_ok());
         assert_eq!(read_u64(&c, &idx_key(&e.hash())), Some(act), "indexed as certified at act");
         // A stale pool re-proposes it for the next epoch.
         let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
         eng.resume(act, cert.digest("hone-test"));
-        let mut p = Prop { epoch: act + 1, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new() };
+        let mut p = Prop { epoch: act + 1, voter: "v2".into(), hashes: vec![e.hash()], d_report: 2, sig: String::new(), votes: None };
         p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
         assert!(eng.on_prop(p, 0, &verify));
         let (new, _) = voter_step(&mut eng, &c, "v1", act + 3, 100_000, 2, false, &signer("v1"));
@@ -1487,7 +1490,7 @@ mod tests {
     }
 
     fn prop(v: &str, t: u64, hashes: Vec<String>) -> Prop {
-        let mut p = Prop { epoch: t, voter: v.into(), hashes, d_report: 3, sig: String::new() };
+        let mut p = Prop { epoch: t, voter: v.into(), hashes, d_report: 3, sig: String::new(), votes: None };
         p.sig = signer(v)(&setcert::prop_message("hone-test", &p));
         p
     }
@@ -1586,12 +1589,12 @@ mod tests {
         c.pool_forget(&[ancient.hash()]);
         // 2) The stuck voter (old rule) proposes it anyway; its body is gone (state swap).
         let mut eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into()]);
-        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![ancient.hash()], d_report: 10, sig: String::new() };
+        let mut p = Prop { epoch: act, voter: "v2".into(), hashes: vec![ancient.hash()], d_report: 10, sig: String::new(), votes: None };
         p.sig = signer("v2")(&setcert::prop_message("hone-test", &p));
         assert!(eng.on_prop(p, 0, &verify));
         // v2 votes the union (old rule); its vote alone is not a quorum.
         let mut v2 = setcert::Vote { epoch: act, round: 0, voter: "v2".into(), prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![ancient.hash()], reports: vec![("v2".into(), 10)] }, sig: String::new(), prev_round: None };
+            content: setcert::Content { hashes: vec![ancient.hash()], reports: vec![("v2".into(), 10)], voted: None }, sig: String::new(), prev_round: None };
         v2.sig = signer("v2")(&v2.digest("hone-test"));
         assert!(eng.on_vote(v2, &verify).is_none());
         // 3) v1 (new rule) does not hold the body: it refuses to vote and asks for it.
@@ -1621,7 +1624,7 @@ mod tests {
         let (b, _sb) = xfer(&sk, "alice", "carol", 2, act, 7); // its body is lost everywhere
         let mut hs = vec![a.hash(), b.hash()]; hs.sort();
         let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: hs, reports: vec![] }, votes: Default::default(), prev_round: None };
+            content: setcert::Content { hashes: hs, reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
         offer_body(a.clone(), sa_.clone());
         assert_eq!(apply_final(&c1, &cert), Err(vec![b.hash()]), "halted: a body nobody holds");
         let eng = Engine::new("hone-test", act, vec!["v1".into(), "v2".into(), "v3".into()]);
@@ -1664,7 +1667,7 @@ mod tests {
         setup(&c, &sk, "alice");
         let (e, s) = xfer(&sk, "alice", "bob", 1, act, 5);
         let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![e.hash()], reports: vec![] }, votes: Default::default(), prev_round: None };
+            content: setcert::Content { hashes: vec![e.hash()], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
         let root = c.store.balance_merkle_root();
         assert_eq!(apply_final(&c, &cert), Err(vec![e.hash()]));
         assert_eq!(c.store.balance_merkle_root(), root, "nothing applied while a body is missing");
@@ -1697,7 +1700,7 @@ mod tests {
             let mut hashes: Vec<String> = (0..20u64).map(|j| pool_hashes[((k * 20 + j) * 7 % 30_000) as usize].clone()).collect();
             if k % 10 == 0 { hashes.push(format!("{:064x}", k + 1)); } // a body lost in a swap
             hashes.sort(); hashes.dedup();
-            props.push(Prop { epoch: act + k, voter: "v1".into(), hashes, d_report: 3, sig: String::new() });
+            props.push(Prop { epoch: act + k, voter: "v1".into(), hashes, d_report: 3, sig: String::new(), votes: None });
         }
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let ph = pool_hashes.clone();
@@ -1795,7 +1798,7 @@ mod tests {
         assert!(c.pending_count() <= prof.pool_mem_max);
         let props: Vec<Prop> = (0..1_000u64).map(|k| Prop { epoch: act + 10 + k, voter: "v1".into(),
             hashes: { let mut h: Vec<String> = (0..20u64).map(|j| hashes[((k * 20 + j) * 13 % 120_000) as usize].clone()).collect(); h.sort(); h.dedup(); h },
-            d_report: 3, sig: String::new() }).collect();
+            d_report: 3, votes: None, sig: String::new() }).collect();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let probe = hashes[77].clone();
         let (api_max, peak) = rt.block_on(async move {
@@ -1843,7 +1846,7 @@ mod tests {
         c.push_pending(old.clone(), so);
         c.push_pending(new.clone(), sn);
         let cert = Cert { epoch: act, round: 0, prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![], reports: vec![] }, votes: Default::default(), prev_round: None };
+            content: setcert::Content { hashes: vec![], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
         assert_eq!(apply_final(&c, &cert), Ok(0));
         assert!(c.pool_body(&old.hash()).is_none(), "too old to apply: gone from disk");
         assert!(!c.pending.lock().iter().any(|(e, _)| e.hash() == old.hash()), "and from memory");
@@ -1868,7 +1871,7 @@ mod tests {
         let mut old = Engine::new("hone-test", act, voters.clone());
         let s1 = signer("v1");
         let p1 = old.propose("v1", act, vec![lost.clone()], 3, 0, &s1).unwrap();
-        let mut p2 = Prop { epoch: act, voter: "v2".into(), hashes: vec![], d_report: 3, sig: String::new() };
+        let mut p2 = Prop { epoch: act, voter: "v2".into(), hashes: vec![], d_report: 3, sig: String::new(), votes: None };
         p2.sig = signer("v2")(&setcert::prop_message("hone-test", &p2));
         assert!(old.on_prop(p2.clone(), 0, &verify));
         let v1 = old.maybe_vote("v1", act, 0, &s1).expect("voted before the restart");
@@ -1886,7 +1889,7 @@ mod tests {
         assert!(!rb.iter().any(|o| matches!(o, Out::V(v) if v.epoch == act)));
         // Not held: no vote (DA). Once the body is served by a peer, v1 votes a later round.
         let mut v2 = setcert::Vote { epoch: act, round: 1, voter: "v2".into(), prev: setcert::genesis_prev(act),
-            content: setcert::Content { hashes: vec![lost.clone()], reports: vec![("v1".into(), 3), ("v2".into(), 3)] }, sig: String::new(), prev_round: None };
+            content: setcert::Content { hashes: vec![lost.clone()], reports: vec![("v1".into(), 3), ("v2".into(), 3)], voted: None }, sig: String::new(), prev_round: None };
         v2.sig = signer("v2")(&v2.digest("hone-test"));
         let _ = e.on_vote(v2, &verify);
         let (new, _) = voter_step(&mut e, &c, "v1", act + 10, 200_000, 3, false, &s1);
@@ -1935,7 +1938,7 @@ mod tests {
                             "proof_valid": true, "tier": 1 })).unwrap());
                     }
                     let cert = Cert { epoch: next, round: 0, prev: setcert::genesis_prev(next),
-                        content: setcert::Content { hashes: vec![], reports: vec![] }, votes: Default::default(), prev_round: None };
+                        content: setcert::Content { hashes: vec![], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
                     assert!(apply_final(&c, &cert).is_ok());
                     next += 1;
                 }
@@ -1976,7 +1979,7 @@ mod tests {
         let (c, _d) = chain("gate-off");
         for t in act..act + 10 {
             let cert = Cert { epoch: t, round: 0, prev: setcert::genesis_prev(t),
-                content: setcert::Content { hashes: vec![], reports: vec![] }, votes: Default::default(), prev_round: None };
+                content: setcert::Content { hashes: vec![], reports: vec![], voted: None }, votes: Default::default(), prev_round: None };
             assert!(apply_final(&c, &cert).is_ok());
             for e in act - 5..act + 20 {
                 let old = !(active(e) && !applied(&c, e));
@@ -2323,7 +2326,7 @@ mod tests {
     }
     /// Count epochs from..=to with whoever `up` says is up at each.
     fn count(c: &Chain, from: u64, to: u64, up: &dyn Fn(u64) -> &'static str) {
-        for t in from..=to { track_voters(c, t, &up(t).chars().map(|v| (v.to_string(), 3)).collect::<Vec<_>>()); }
+        for t in from..=to { track_voters(c, t, &up(t).chars().map(|v| v.to_string()).collect::<Vec<_>>()); }
     }
     /// The picks so far: (from_epoch, active, standby), handover epochs left out.
     fn picks(c: &Chain) -> Vec<(u64, String, String)> {
@@ -2382,7 +2385,7 @@ mod tests {
         assert!(active_records(&t.c).len() <= ACTIVE_KEEP + 1);
         // A name nobody listed, or one listed twice in the reports, counts for nothing extra.
         let before: Uptime = serde_json::from_slice(&t.c.store.state_get(UPTIME_KEY).unwrap()).unwrap();
-        track_voters(&t.c, die + 3 * DAY + 1, &[("z".into(), 3), ("a".into(), 3), ("a".into(), 4)]);
+        track_voters(&t.c, die + 3 * DAY + 1, &["z".into(), "a".into(), "a".into()]);
         let after: Uptime = serde_json::from_slice(&t.c.store.state_get(UPTIME_KEY).unwrap()).unwrap();
         assert_eq!(after.cur.get("a").copied().unwrap_or(0), before.cur.get("a").copied().unwrap_or(0) + 1);
         assert!(!after.cur.contains_key("z"));
@@ -2449,6 +2452,65 @@ mod tests {
         TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
     }
 
+    /// One epoch of real chains with real signatures. `mute` PROPoses but none of its votes or
+    /// certificates leave its machine.
+    fn one_epoch(nodes: &[Vs], eng: &mut [Engine], names: &[&str], cur: u64, act: u64, down: &dyn Fn(&str) -> bool, mute: Option<&str>) {
+        for sub in 0..4u64 {
+            let now = (cur - act) * 30_000 + sub * 7_500 + 1;
+            let mut wire = Vec::new();
+            for (i, who) in names.iter().enumerate() {
+                if down(who) { continue; }
+                let (c, e) = (&nodes[i].c, &mut eng[i]);
+                let up = applied_upto(c);
+                e.set_schedule(voter_schedule(c), up);
+                e.set_vote_ceiling(up + hone_types::VOTER_SET_DELAY / 2);
+                e.set_applied(up);
+                let sign = |m: &str| hex::encode(mkey(who).sign(m.as_bytes()).to_bytes());
+                let (new, rb) = voter_step(e, c, who, cur, now, 3, sub == 0 && cur % 2 == 0, &sign);
+                wire.extend(new.into_iter().chain(rb).filter(|o| mute != Some(*who) || matches!(o, Out::P(_))).map(|o| (i, o)));
+            }
+            for (from, o) in wire { for (i, n) in nodes.iter().enumerate() {
+                if i == from { continue; }
+                let v = |w: &str, e: u64, m: &str, s: &str| keys_signed(&n.c, w, e, m, s, true);
+                match o.clone() { Out::P(p) => { eng[i].on_prop(p, now, &v); } Out::V(x) => { eng[i].on_vote(x, &v); } Out::C(x) => { eng[i].on_cert(x, &v); } }
+            } }
+            for (i, n) in nodes.iter().enumerate() {
+                eng[i].finalize();
+                while let Some(x) = eng[i].final_cert(applied_upto(&n.c) + 1).cloned() {
+                    assert!(scheduled_quorum_fails(&n.c, &x).is_none());
+                    apply_final(&n.c, &x).unwrap();
+                }
+            }
+        }
+    }
+    /// nebra's case: a machine that keeps sealing (PROPosing) but whose votes never arrive is
+    /// down as far as the vote is concerned. It is rotated out and the standby takes over.
+    #[test]
+    fn a_voter_that_seals_but_never_votes_is_rotated_out() {
+        let pick = P0 + DAY + 2 * ROTATE_EVERY;
+        let act = pick - 66;
+        TEST_EPOCH.with(|c| c.set(Some(act)));
+        let names = ["a", "b", "c", "d"];
+        // abc active, d on standby; a votes until `act`, then only PROPoses.
+        let nodes: Vec<Vs> = names.iter().map(|_| { let t = listed(); count(&t.c, P0, act - 1, &|x| if x < P0 + 1_000 { "abc" } else { "abcd" }); t }).collect();
+        for n in &nodes {
+            n.c.store.state_set(APPLIED_KEY, (act - 1).to_string().as_bytes()).unwrap();
+            assert_eq!(picks(&n.c).last().map(|p| p.1.as_str()), Some("abc"));
+        }
+        let mut eng: Vec<Engine> = nodes.iter().map(|n| { let mut e = Engine::new("hone-test", act, vec![]); e.set_journal_from(Some(0)); e.set_schedule(voter_schedule(&n.c), act - 1); e }).collect();
+        for cur in act..pick + 8 { one_epoch(&nodes, &mut eng, &names, cur, act, &|_| false, Some("a")); }
+        for n in &nodes[1..] {
+            let c: Cert = serde_json::from_slice(&n.c.store.state_get(&format!("{CERT_PREFIX}{:016x}", pick - 1)).unwrap()).unwrap();
+            assert_eq!(c.content.reports.iter().map(|r| r.0.as_str()).collect::<String>(), "abcd", "a still seals");
+            assert_eq!(c.content.voted.as_ref().unwrap().concat(), "bcd", "and does not vote");
+            let f: serde_json::Value = serde_json::from_slice(&n.c.store.state_get(&format!("setcert_final:{}", pick - 1)).unwrap()).unwrap();
+            assert_eq!(f["voted"], serde_json::json!(["b", "c", "d"]), "on record for who-signed questions");
+            assert_eq!(picks(&n.c).last().unwrap(), &(pick + hone_types::VOTER_SET_DELAY, "bcd".into(), "a".into()));
+        }
+        TEST_EPOCH.with(|c| c.set(None));
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+
     /// The whole path on real chains with real signatures: four machines, a (active) dead.
     /// b and c keep settling, the pick made 2 h ago brings d in, the handover epoch settles, and after it
     /// the chain even survives losing b.
@@ -2467,33 +2529,7 @@ mod tests {
         let mut eng: Vec<Engine> = nodes.iter().map(|n| { let mut e = Engine::new("hone-test", act, vec![]); e.set_journal_from(Some(0)); e.set_schedule(voter_schedule(&n.c), act - 1); e }).collect();
         let mut swapped = 0;
         for cur in act..act + 60 {
-            for sub in 0..4u64 {
-                let now = (cur - act) * 30_000 + sub * 7_500 + 1;
-                let mut wire = Vec::new();
-                for (i, who) in names.iter().enumerate() {
-                    if *who == "b" && swapped > 0 && cur > swapped + 12 { continue; } // b dies too, later
-                    let (c, e) = (&nodes[i].c, &mut eng[i]);
-                    let up = applied_upto(c);
-                    e.set_schedule(voter_schedule(c), up);
-                    e.set_vote_ceiling(up + hone_types::VOTER_SET_DELAY / 2);
-                    e.set_applied(up);
-                    let sign = |m: &str| hex::encode(mkey(who).sign(m.as_bytes()).to_bytes());
-                    let (new, rb) = voter_step(e, c, who, cur, now, 3, sub == 0 && cur % 2 == 0, &sign);
-                    wire.extend(new.into_iter().chain(rb).map(|o| (i, o)));
-                }
-                for (from, o) in wire { for (i, n) in nodes.iter().enumerate() {
-                    if i == from { continue; }
-                    let v = |w: &str, e: u64, m: &str, s: &str| keys_signed(&n.c, w, e, m, s, true);
-                    match o.clone() { Out::P(p) => { eng[i].on_prop(p, now, &v); } Out::V(x) => { eng[i].on_vote(x, &v); } Out::C(x) => { eng[i].on_cert(x, &v); } }
-                } }
-                for (i, n) in nodes.iter().enumerate() {
-                    eng[i].finalize();
-                    while let Some(x) = eng[i].final_cert(applied_upto(&n.c) + 1).cloned() {
-                        assert!(scheduled_quorum_fails(&n.c, &x).is_none());
-                        apply_final(&n.c, &x).unwrap();
-                    }
-                }
-            }
+            one_epoch(&nodes, &mut eng, &names, cur, act, &|who| who == "b" && swapped > 0 && cur > swapped + 12, None); // b dies too, later
             for (i, n) in nodes.iter().enumerate() { if cur > act + 8 { assert!(applied_upto(&n.c) + 8 >= cur || names[i] == "b" && swapped > 0, "{} stalled at {} of {cur}", names[i], applied_upto(&n.c)); } }
             if swapped == 0 { if let Some(p) = picks(&nodes[1].c).iter().find(|p| p.1 == "bcd") { if cur > p.0 + 5 { swapped = cur; } } }
         }
