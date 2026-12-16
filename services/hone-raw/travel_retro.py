@@ -13,10 +13,12 @@ cell per window). Prints a JSON summary; writes nothing.
 
 usage: travel_retro.py OWNER FROM_ISO TO_ISO [--base https://honemesh.net]
 """
-import json, sys, urllib.request, datetime as dt
+import json, os, sys, urllib.request, datetime as dt
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=60) as r:
+    # The frames' areas are for admins only: run this with HONE_DEVICES_ADMIN_TOKEN set.
+    req = urllib.request.Request(url, headers={"X-Hone-Admin": os.environ["HONE_DEVICES_ADMIN_TOKEN"]})
+    with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read())
 
 def main():

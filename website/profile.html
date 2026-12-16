@@ -257,9 +257,9 @@
 
 </div>
 
-<!-- @noble/curves/secp256k1 — bundles its own sha256, no config needed -->
+<!-- Our own copy of @noble/curves: this page signs with a private key, so no outside server may supply its code. -->
 <script type="module">
-  import { secp256k1 } from 'https://esm.sh/@noble/curves/secp256k1';
+  import { secp256k1 } from '/vendor/noble/curves/secp256k1.js';
   window._secp256k1 = secp256k1;
   window.dispatchEvent(new CustomEvent('secp256k1ready'));
 </script>
@@ -453,6 +453,11 @@ function bytesToHex(bytes) {
   }
 
   // ── Transactions ───────────────────────────────────────────────────────────
+  // Names and values from the network are text, never html.
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function(c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; });
+  }
+
   async function loadTransactions() {
     if (!jwt) return;
     var el = document.getElementById('tx-list');
@@ -465,7 +470,7 @@ function bytesToHex(bytes) {
         var isIn = tx.type === 'receive' || (tx.to === account && tx.type !== 'send');
         var peer = tx.counterpart || (isIn ? tx.from : tx.to) || 'network';
         var ts = tx.timestamp || tx.created_at || tx.time;
-        return '<div class="tx-item"><div class="tx-icon '+(isIn?'in':'out')+'">'+(isIn?'↓':'↑')+'</div><div class="tx-body"><div class="tx-peer">'+(peer.length>24?peer.slice(0,20)+'…':peer)+'</div><div class="tx-time">'+(ts?relTime(ts):'—')+'</div></div><div class="tx-amt '+(isIn?'in':'out')+'">'+(isIn?'+':'-')+fmt(tx.amount)+' HONE</div></div>';
+        return '<div class="tx-item"><div class="tx-icon '+(isIn?'in':'out')+'">'+(isIn?'↓':'↑')+'</div><div class="tx-body"><div class="tx-peer">'+esc(peer.length>24?peer.slice(0,20)+'…':peer)+'</div><div class="tx-time">'+(ts?relTime(ts):'—')+'</div></div><div class="tx-amt '+(isIn?'in':'out')+'">'+(isIn?'+':'-')+fmt(tx.amount)+' HONE</div></div>';
       }).join('');
     } catch(e) { el.innerHTML = '<div class="empty">Could not load transactions.</div>'; }
   }
@@ -480,7 +485,7 @@ function bytesToHex(bytes) {
       var name = e[0], val = Number(e[1])||0;
       var col = POOL_COLORS[name.toLowerCase()] || '#f08a3c';
       var pct = Math.round((val/maxVal)*100);
-      return '<div class="pool-row"><div class="pool-header"><span class="pool-name" style="color:'+col+'">'+name+'</span><span style="color:var(--muted)">'+fmt(val)+(labelSuffix||' HONE')+'</span></div><div class="pool-bar-bg"><div class="pool-bar-fill" style="width:'+pct+'%;background:'+col+'"></div></div></div>';
+      return '<div class="pool-row"><div class="pool-header"><span class="pool-name" style="color:'+col+'">'+esc(name)+'</span><span style="color:var(--muted)">'+fmt(val)+(labelSuffix||' HONE')+'</span></div><div class="pool-bar-bg"><div class="pool-bar-fill" style="width:'+pct+'%;background:'+col+'"></div></div></div>';
     }).join('');
   }
 
@@ -497,7 +502,7 @@ function bytesToHex(bytes) {
         { key:'Epoch',         val: '#'+(d.epoch||'—'), cls:'orange' },
         { key:'Chain height',  val: d.height || d.chain_height || '—' },
       ].map(function(row) {
-        return '<div class="stat-row"><span class="stat-key">'+row.key+'</span><span class="stat-val '+(row.cls||'')+'">' +row.val+'</span></div>';
+        return '<div class="stat-row"><span class="stat-key">'+row.key+'</span><span class="stat-val '+(row.cls||'')+'">' +esc(row.val)+'</span></div>';
       }).join('');
 
       // Pool bars — try reward_pools from API, else build from role counts
@@ -568,7 +573,7 @@ function bytesToHex(bytes) {
       } catch(e) {}
     }
     el.innerHTML = rows.length ? rows.map(function(r) {
-      return '<div class="stat-row"><span class="stat-key">'+r.key+'</span><span class="stat-val '+(r.cls||'')+'">' +r.val+'</span></div>';
+      return '<div class="stat-row"><span class="stat-key">'+r.key+'</span><span class="stat-val '+(r.cls||'')+'">' +esc(r.val)+'</span></div>';
     }).join('') : '<div class="empty">Staking data unavailable.</div>';
   }
 
@@ -591,11 +596,11 @@ function bytesToHex(bytes) {
         var online = ls && (now - new Date(ls).getTime()) < 120000;
         var role = dev.role || dev.type || 'node';
         seenRoles[role] = true;
-        return '<div class="device-item"><div class="dev-dot '+(online?'online':'offline')+'"></div><div class="dev-name">'+(dev.name||dev.device_id||dev.id||'device')+'</div><div class="dev-role">'+role+'</div><div class="dev-last">'+(ls?relTime(ls):'—')+'</div></div>';
+        return '<div class="device-item"><div class="dev-dot '+(online?'online':'offline')+'"></div><div class="dev-name">'+esc(dev.name||dev.device_id||dev.id||'device')+'</div><div class="dev-role">'+esc(role)+'</div><div class="dev-last">'+(ls?relTime(ls):'—')+'</div></div>';
       }).join('');
       var roleColors = { miner:'role-miner', sensor:'role-sensor', clock:'role-clock', storage:'role-storage', service:'role-service' };
       rolesEl.innerHTML = Object.keys(seenRoles).map(function(r) {
-        return '<span class="role-badge '+(roleColors[r.toLowerCase()]||'role-service')+'">'+r+'</span>';
+        return '<span class="role-badge '+(roleColors[r.toLowerCase()]||'role-service')+'">'+esc(r)+'</span>';
       }).join('');
     } catch(e) { el.innerHTML = '<div class="empty">Could not load devices.</div>'; }
   }

@@ -53,6 +53,15 @@ esac
 BIN_NAME="hone-node-${PLATFORM}-${ARCH_TAG}"
 DOWNLOAD_URL="https://honemesh.net/downloads/${BIN_NAME}"
 INSTALL_BIN="/usr/local/bin/hone-node"
+
+# What this installer is allowed to install. Change both with every release. A prebuilt binary is used
+# only when its sha256 is listed here; otherwise the exact commit below is built from source.
+HONE_COMMIT="55aa35ed5a3f7cd9b0f21796d56f436dfbf0b252"
+case "${PLATFORM}-${ARCH_TAG}" in
+  # linux-amd64) BIN_SHA256="<sha256 of the published binary>" ;;
+  *) BIN_SHA256="" ;;
+esac
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
 DATA_DIR="${HONE_DATA_DIR:-$HOME/.hone}"
 
 # ── License: UFL 3.8, Operational Scope: Decentralized ─────────────────────
@@ -177,8 +186,14 @@ DL_DELAYS="5 15 45 120 300"
 got_binary=false
 
 # First, try the prebuilt binary with a bounded backoff loop.
+[ -n "$BIN_SHA256" ] || DL_DELAYS=""
 for delay in $DL_DELAYS; do
   if curl -fsSL --progress-bar "$DOWNLOAD_URL" -o "$TMP" 2>/dev/null && [ -s "$TMP" ]; then
+    if [ "$(sha256_of "$TMP")" != "$BIN_SHA256" ]; then
+      rm -f "$TMP"
+      warn "The downloaded binary is not the one this installer expects. Stopping."
+      exit 1
+    fi
     ok "Downloaded binary."
     got_binary=true
     break
@@ -213,7 +228,8 @@ if [ "$got_binary" != "true" ]; then
     REPO_URL="https://${GITHUB_TOKEN}@github.com/shindevlin/hone"
   fi
 
-  if ! git clone --depth=1 "$REPO_URL" "$BUILD_DIR" 2>/dev/null; then
+  if ! { git init -q "$BUILD_DIR" && git -C "$BUILD_DIR" fetch -q --depth=1 "$REPO_URL" "$HONE_COMMIT" \
+         && git -C "$BUILD_DIR" checkout -q FETCH_HEAD; } 2>/dev/null; then
     warn "Could not fetch the source (the repo may be private)."
     if [ -z "${GITHUB_TOKEN:-}" ]; then
       say "Set GITHUB_TOKEN=<your token> and re-run to build from a private repo,"
@@ -255,9 +271,8 @@ rm -f "$TMP"
 
 # ── Data directory + key ──────────────────────────────────────────────────────
 mkdir -p "$DATA_DIR"
-say "Generating key for @${HONE_ACCOUNT}..."
-MACHINE_ID="$(cat /etc/machine-id 2>/dev/null || hostname)"
-POSTING_KEY="$(printf '%s:%s' "$HONE_ACCOUNT" "$MACHINE_ID" | sha256sum | awk '{print $1}')"
+# The node makes a random wallet on first start and keeps it in $DATA_DIR/wallet.key. Never derive a
+# key from names or machine ids: anyone who guesses them has the wallet.
 
 # ── Ollama (miner only) — retry, never fatal ──────────────────────────────────
 if [ "$HONE_MINER" = "true" ] && ! command -v ollama >/dev/null 2>&1; then
@@ -295,7 +310,6 @@ Wants=network-online.target
 Type=simple
 ExecStart=${INSTALL_BIN}
 Environment="HONE_ACCOUNT=${HONE_ACCOUNT}"
-Environment="HONE_POSTING_KEY=${POSTING_KEY}"
 Environment="HONE_CHAIN_ID=hone"
 Environment="HONE_DATA_DIR=${DATA_DIR}"
 Environment="HONE_API_PORT=4242"
@@ -334,7 +348,6 @@ SERVICE
   <key>EnvironmentVariables</key>
   <dict>
     <key>HONE_ACCOUNT</key><string>${HONE_ACCOUNT}</string>
-    <key>HONE_POSTING_KEY</key><string>${POSTING_KEY}</string>
     <key>HONE_CHAIN_ID</key><string>hone</string>
     <key>HONE_DATA_DIR</key><string>${DATA_DIR}</string>
     <key>HONE_API_PORT</key><string>4242</string>

@@ -1407,7 +1407,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "forbidden"})
                 return self._send(200, devices.unbound())
             if path == "/api/flipper/frames":
-                return self._send(200, devices.get_frames(a))
+                return self._send(200, devices.get_frames(a, devices.admin(self.headers)))
             if path == "/api/coverage/map":
                 return self._send(200, devices.get_coverage_map(a))
             if path == "/api/flipper/map":

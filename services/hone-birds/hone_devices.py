@@ -325,7 +325,9 @@ def post_frames(body):
     return {"ok": True, "stored": stored, "duplicates": dup, "rejected": bad, "gateway_verified": bool(verified)}
 
 
-def get_frames(args):
+def get_frames(args, admin=False):
+    # Owner, minute and area together show where a person was, so the areas go only to an admin.
+    # /api/flipper/map has the areas of everyone together.
     since, lim = int(args.get("since", 0)), min(int(args.get("limit", 500)), 2000)
     sql = ("SELECT f.batch_hash, f.sensor_id, f.owner, f.reading_count, f.sensor_type, f.first_t_min, f.chain_ok,"
            " f.signature, f.device_pubkey, COUNT(h.gw_device), GROUP_CONCAT(DISTINCT h.cell)"
@@ -339,7 +341,8 @@ def get_frames(args):
     return [{"batch_hash": r[0], "sensor_id": r[1], "owner": r[2], "reading_count": r[3], "sensor_type": r[4],
              "t_min": r[5], "chain_ok": None if r[6] is None else bool(r[6]), "signature": r[7],
              "device_pubkey": r[8], "heard_by": r[9],
-             "cells": sorted({h3.cell_to_parent(c, 7) if h3.get_resolution(c) > 7 else c for c in (r[10] or "").split(",") if c})}
+             **({"cells": sorted({h3.cell_to_parent(c, 7) if h3.get_resolution(c) > 7 else c for c in (r[10] or "").split(",") if c})}
+                if admin else {})}
             for r in rows]
 
 
