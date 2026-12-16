@@ -2834,6 +2834,42 @@ mod tests {
             for k in 0..4 { for v in &vs { e[k].on_vote(v.clone(), &verify); } for c in &cs { e[k].on_cert(c.clone(), &verify); } e[k].finalize(); } }
         for x in &e { assert!(x.last_final() >= Some(t)); }
     }
+    /// Rule 4: after naming round 1 of T in a vote for T+1, a restarted voter that no longer
+    /// holds that certificate votes for T again only once it holds one from round 1 or later.
+    #[test]
+    fn a_voter_that_lost_the_certificate_it_named_waits_for_it() {
+        let g = genesis_prev(10);
+        let (low, named) = (scert(10, 0, &g, 0, &["y"], &["b", "c"]), scert(10, 1, &g, 0, &["x"], &["b", "c"]));
+        for (held, votes) in [(None, false), (Some(&low), false), (Some(&named), true)] {
+            let mut e = Engine::new("c", 10, vec![]);
+            e.set_schedule([(10, set3(&["a", "b", "c"], &[], &[]))], 0);
+            e.set_journal_from(Some(0)); e.set_tip(20);
+            let mut t1 = Vote { prev: named.link("c"), prev_round: Some(1), ..svote(11, "a", &[]) };
+            t1.sig = signer("a")(&t1.digest("c"));
+            let mut t0 = svote(10, "a", &["z"]); t0.prev = g.clone(); t0.sig = signer("a")(&t0.digest("c"));
+            e.restore_own(vec![prop(10, "a", &["z"]), prop(10, "b", &["y"]), prop(10, "c", &["w"])], vec![t0, t1]);
+            if let Some(c) = held { assert!(e.on_cert(c.clone(), &verify)); }
+            let v = e.maybe_vote("a", 10, 900_000, &signer("a"));
+            assert_eq!(v.is_some(), votes, "held {:?}", held.map(|c| c.round));
+            if let Some(v) = v { assert_eq!((v.round, v.content), (1, named.content.clone())); }
+        }
+    }
+    /// Rule 3: a voter that voted for T in round 2 never builds T+1 on a certificate of T from
+    /// an earlier round.
+    #[test]
+    fn a_vote_never_builds_on_a_round_below_its_own() {
+        let g = genesis_prev(10);
+        for (round, votes) in [(0, false), (1, false), (2, true)] {
+            let mut e = Engine::new("c", 10, vec![]);
+            e.set_schedule([(10, set3(&["a", "b", "c"], &[], &[]))], 0);
+            e.set_journal_from(Some(0)); e.set_tip(20);
+            let mut t0 = Vote { round: 2, prev: g.clone(), ..svote(10, "a", &["z"]) };
+            t0.sig = signer("a")(&t0.digest("c"));
+            e.restore_own(vec![prop(11, "a", &[]), prop(11, "b", &[]), prop(11, "c", &[])], vec![t0]);
+            assert!(e.on_cert(scert(10, round, &g, 0, &["x"], &["b", "c"]), &verify));
+            assert_eq!(e.maybe_vote("a", 11, 900_000, &signer("a")).is_some(), votes, "certificate of round {round}");
+        }
+    }
     /// What a node keeps is bounded: votes and PROPs far ahead are refused, and one voter cannot
     /// grow the messages of others.
     #[test]
