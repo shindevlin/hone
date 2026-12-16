@@ -263,6 +263,10 @@ pub fn check_voter_set_change(chain: &Chain, voters: &[String], node_keys: &BTre
     ensure!(from_epoch >= at.saturating_add(hone_types::VOTER_SET_DELAY), "from_epoch must be at least {} epochs ahead", hone_types::VOTER_SET_DELAY);
     ensure!(from_epoch <= at.saturating_add(hone_types::VOTER_SET_MAX_AHEAD), "from_epoch is more than {} epochs ahead", hone_types::VOTER_SET_MAX_AHEAD);
     ensure!(nonce == voterset_nonce(chain) + 1, "nonce must be {}", voterset_nonce(chain) + 1);
+    // Votes already run up to VOTER_SET_DELAY / 2 epochs ahead of what is applied: a pending
+    // list that close to its start may already have settled epochs, and can't be withdrawn.
+    ensure!(!schedule_records(chain).iter().any(|(f, _)| *f > at && *f <= at + hone_types::VOTER_SET_DELAY / 2),
+        "a pending voter list starts within {} epochs: too late to replace it", hone_types::VOTER_SET_DELAY / 2);
     // One machine key per listed voter, carried (and signed) in the change itself: no clock
     // registration, no stake. Lowercase hex only, so string comparison is key comparison.
     // Keys are distinct and none is a listed voter's account key: vote digests do not name the
@@ -270,6 +274,11 @@ pub fn check_voter_set_change(chain: &Chain, voters: &[String], node_keys: &BTre
     // keys are NOT checked: an unproven ClockNodeRegister could otherwise block a change.
     ensure!(node_keys.len() == v.len() && v.iter().all(|x| node_keys.contains_key(x)), "node_keys must name exactly the listed voters");
     for (x, k) in node_keys { ensure!(valid_key(k), "'{x}' node key is not a valid lowercase ed25519 public key"); }
+    // A new machine is a new name. Two epochs' quorums share a voter that must remember its own
+    // votes across them; a new key on another machine under the same name remembers nothing.
+    if let Some(r) = record_at(chain, at) {
+        for (x, k) in node_keys { ensure!(r.keys.get(x).is_none_or(|old| old == k), "'{x}' is listed with another machine key: list a new machine under a new name"); }
+    }
     let keys: std::collections::BTreeSet<&String> = node_keys.values().collect();
     ensure!(keys.len() == node_keys.len(), "two voters share a node key");
     let mut acct_keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -2483,6 +2492,30 @@ mod tests {
             }
         }
     }
+    /// Under a list in force a name keeps its machine key, and a pending list cannot be replaced
+    /// once votes may already run under it.
+    #[test]
+    fn a_listed_name_keeps_its_key_and_a_near_list_is_fixed() {
+        let t = listed(); // a, b, c, d from P0
+        let new = ["a", "b", "c", "d"];
+        let change = |at: u64, from: u64, rekey: bool| {
+            let v: Vec<String> = new.iter().map(|x| x.to_string()).collect();
+            let mut k = mkeys(&v);
+            if rekey { k.insert("b".into(), hex::encode(mkey("b, another machine").verifying_key().to_bytes())); }
+            let m = setcert::voterset_message("hone-test", 2, from, &v, &k, &v);
+            let sigs = new.iter().map(|w| (w.to_string(), hex::encode(t.keys[&format!("{w}:active")].sign(m.as_bytes()).to_bytes()))).collect();
+            check_voter_set_change(&t.c, &v, &k, from, 2, &sigs, at).map(|_| ()).map_err(|e| e.to_string())
+        };
+        assert!(change(P0 + 10, P0 + 500, false).is_ok());
+        assert!(change(P0 + 10, P0 + 500, true).unwrap_err().contains("under a new name"), "even signed by everyone");
+        let v: Vec<String> = new.iter().map(|x| x.to_string()).collect();
+        { let _g = crate::tx::AsOfEpoch::set(Some(P0 + 10)); store_voter_set(&t.c, &v, &mkeys(&v), P0 + 500, 1).unwrap(); }
+        assert!(change(P0 + 379, P0 + 900, false).is_ok(), "121 epochs before it starts");
+        assert!(change(P0 + 380, P0 + 900, false).unwrap_err().contains("too late"));
+        assert!(change(P0 + 500, P0 + 900, false).is_ok(), "in force: changed like any list");
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+
     /// nebra's case: a machine that keeps sealing (PROPosing) but whose votes never arrive is
     /// down as far as the vote is concerned. It is rotated out and the standby takes over.
     #[test]

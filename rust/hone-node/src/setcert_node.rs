@@ -727,11 +727,12 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             let (vme, vsk) = who(&chain, e.last_final().map_or(cur, |x| x + 1), &me, sk.as_ref().as_ref());
             if let (true, true, Some(k)) = (is_clock, guard_ready, vsk) {
                 e.set_vote_floor(crate::sign_guard::floor(crate::sign_guard::SET_VOTE));
-                e.set_recovery(std::env::var("HONE_SETCERT_RECOVERY").ok().and_then(|v| { let (a, b) = v.split_once('-')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }));
+                // Only when set: unset must not clear a range approved by `recover run`.
+                if let Ok(v) = std::env::var("HONE_SETCERT_RECOVERY") { e.set_recovery(Some(v).and_then(|v| { let (a, b) = v.split_once('-')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) })); }
                 e.set_prop_floor(crate::sign_guard::floor(crate::sign_guard::SET_PROP));
                 // No journal proof yet (first run, or the journal was lost or void): it starts
                 // above the synced tip, since nothing above the tip was ever signed.
-                if e.journal_from().is_none() { e.set_journal_from(Some(cur + 1)); }
+                if e.journal_from().is_none() { e.start_journal(cur); }
                 recovery_step(&mut e, vme, applied, cur, rebroadcast);
                 let (sign_me, sign_voter) = (sk.as_ref().as_ref().map(sign_with), VOTER.get().map(|(_, k)| sign_with(k)));
                 let sign_vme = sign_with(k);
@@ -768,7 +769,12 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             } else if rebroadcast {
                 recovery_step(&mut e, vme, applied, cur, true);
             }
-            (new, rb, e.finalize())
+            let finals = e.finalize();
+            if let Some(t) = e.take_fork() {
+                crate::state_healer::raise_alert(t, format!("CHAIN SPLIT: a certificate builds on another decision of epoch {t} than the one final here"));
+                tracing::error!("[setcert] HEALER ALERT: CHAIN SPLIT at epoch {t}");
+            }
+            (new, rb, finals)
         };
         if let Some((a, b)) = PROBE.lock().take() {
             info!("[setcert] recovery: asking peers for certs {a}..{b} before any recovery vote");
