@@ -107,8 +107,8 @@ pub const MAX_VOTERS: usize = 32;
 /// Fewest voters a scheduled set may name: 4 is the smallest set that survives one double-voting
 /// voter (and, separately, one voter down).
 pub const MIN_SCHEDULED_VOTERS: usize = 4;
-/// Byzantine quorum for a scheduled voter set of n: tolerates f = (n-1)/3 voters that lie
-/// (equivocate, sign two certs) because any two quorums share f+1 voters, one of them honest.
+/// Byzantine quorum for a scheduled voter set of n: tolerates f = (n-1)/3 voters that
+/// double-vote (sign two certs) because any two quorums share f+1 voters, one of them honest.
 /// n=4 -> 3, n=5 -> 4, n=7 -> 5. Liveness needs q voters up, so n=4 also survives one down.
 pub fn bft_quorum(n: usize) -> usize { let f = n.saturating_sub(1) / 3; ((n + f) / 2 + 1).min(n.max(1)) }
 /// What every voter-set change is signed over (sets sorted). `nonce` is the change's number
@@ -184,6 +184,13 @@ pub struct Content {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub voted: Option<Vec<String>>,
 }
 impl Content {
+    /// Scheduled sets: what honest voters can produce. Votes travel inside other voters' PROPs
+    /// (Prop::votes), so nothing one voter sends may grow those past what the network carries.
+    fn bounded(&self) -> bool {
+        self.hashes.len() <= MAX_SET && self.hashes.iter().all(|h| h.len() <= 64)
+            && self.reports.len() <= MAX_VOTERS && self.voted.as_ref().is_none_or(|v| v.len() <= MAX_VOTERS)
+            && self.reports.iter().map(|(v, _)| v).chain(self.voted.iter().flatten()).all(|v| v.len() <= 128)
+    }
     pub fn hash(&self) -> String { sha(&serde_json::to_vec(self).unwrap_or_default()) }
 }
 
@@ -291,6 +298,8 @@ pub struct Engine {
     /// voter another one cannot keep their contents apart.
     props2: BTreeMap<(u64, String), Prop>,
     prop_first_ms: BTreeMap<u64, u64>,
+    /// When a certificate of the last legacy epoch was first held (see strict_prev).
+    handover_ms: std::cell::Cell<Option<u64>>,
     /// Latest time seen (bounds recovery rounds).
     clock_ms: u64,
     /// A certificate that builds on another decision than the one final here: the chain split.
@@ -364,7 +373,7 @@ impl Engine {
     pub fn new(chain: &str, activation: u64, mut voters: Vec<String>) -> Self {
         voters.sort(); voters.dedup();
         let sets = [(0, VoterSet { voters, ..Default::default() })].into();
-        Engine { chain: chain.into(), activation, sets, vote_ceiling: u64::MAX, props: Default::default(), props2: Default::default(), prop_first_ms: Default::default(), clock_ms: 0, fork_at: None,
+        Engine { chain: chain.into(), activation, sets, vote_ceiling: u64::MAX, props: Default::default(), props2: Default::default(), prop_first_ms: Default::default(), handover_ms: Default::default(), clock_ms: 0, fork_at: None,
             tallies: Default::default(), votes_seen: Default::default(), evidence: Default::default(), certs: Default::default(), final_: Default::default(), mine: Default::default(),
             anchor: None, anchor_round: None, vote_floor: 0, prop_floor: 0, journal_from: None, applied: None, recovery: None, accept_lost_final: false, recovery_after_ms: 0, adopted: BTreeSet::new(), rev: 0, my_votes: Default::default(), tip: 0, lag_pool: Default::default(), hold_prop: BTreeSet::new(), hold_vote: BTreeSet::new(), lag_final: Default::default(), skip: Default::default(), skip_missing: Default::default() }
     }
@@ -422,7 +431,8 @@ impl Engine {
     /// in T+1 binds it to the certificate of T it named (strict_vote, rule 4): if every voter
     /// lost that certificate in a crash, nobody could ever vote in T again.
     pub fn own_certs(&self, from: u64) -> Vec<Cert> {
-        self.certs.range(from..).filter(|(t, _)| self.strict(**t)).filter_map(|(t, _)| self.best(*t).cloned()).collect()
+        let epochs: BTreeSet<u64> = self.certs.range(from..).map(|x| *x.0).chain(self.final_.range(from..).map(|x| *x.0)).collect();
+        epochs.into_iter().filter(|t| self.strict(*t)).filter_map(|t| self.final_.get(&t).or_else(|| self.best(t)).cloned()).collect()
     }
     /// After a restart: reinstate this node's own PROPs and latest votes (persisted before
     /// they were sent). Votes re-enter the tally and the per-epoch vote state, so the node
@@ -697,7 +707,7 @@ impl Engine {
     /// epoch; only a range starting right after the last final epoch; only after a stall.
     pub fn recovery_check(&self, me: &str, from: u64, to: u64, applied: u64, accept_lost_final: bool) -> Result<Vec<u64>, Vec<String>> {
         let mut why = Vec::new();
-        if !self.is_voter(me, self.tip) { why.push(format!("{me} is not a set-certificate voter")); }
+        if !self.is_voter(me, from) { why.push(format!("{me} is not a set-certificate voter")); }
         if from > to || to - from >= RECOVERY_MAX_EPOCHS { why.push(format!("range must be from <= to and at most {RECOVERY_MAX_EPOCHS} epochs")); }
         if from <= applied { why.push(format!("epoch {from} is already applied here (applied up to {applied})")); }
         let lf = self.last_final();
@@ -759,7 +769,8 @@ impl Engine {
         if !self.strict(p.epoch) { return false; }
         if votes.is_empty() { return true; }
         let Some(t) = p.epoch.checked_sub(VOTE_LAG).filter(|t| self.strict(*t)) else { return false };
-        votes.windows(2).all(|w| w[0].voter < w[1].voter) && votes.iter().all(|s| s.voter != p.voter && self.listed(&s.voter, t)
+        votes.len() <= MAX_VOTERS && votes.windows(2).all(|w| w[0].voter < w[1].voter) && votes.iter().all(|s| s.voter != p.voter && self.listed(&s.voter, t)
+            && s.vote.prev.len() <= 80 && s.vote.content_hash.len() == 64 && s.vote.sig.len() <= 128
             && verify(&s.voter, t, &vote_sig_digest(&self.chain, t, s.round, &s.vote), &s.vote.sig))
     }
 
@@ -781,6 +792,8 @@ impl Engine {
     pub fn on_prop(&mut self, p: Prop, now_ms: u64, verify: Verify) -> bool {
         if p.epoch < self.activation || !self.listed(&p.voter, p.epoch) || p.hashes.len() > MAX_SET { return false; }
         if !self.is_voter(&p.voter, p.epoch) && !p.hashes.is_empty() { return false; }
+        if self.strict(p.epoch) && ((self.tip > 0 && p.epoch > self.tip + 4) || p.hashes.iter().any(|h| h.len() > 64) || p.sig.len() > 128) { return false; }
+        if self.own_prop(&p.voter, p.epoch) == Some(&p) { return false; } // the same one again: no signature work
         if !verify(&p.voter, p.epoch, &prop_message(&self.chain, &p), &p.sig) || !self.seen_votes_ok(&p, verify) { return false; }
         self.clock_ms = self.clock_ms.max(now_ms);
         let strict = self.strict(p.epoch);
@@ -899,7 +912,8 @@ impl Engine {
     }
 
     /// Votes of this key for `epoch` may exist that this engine does not hold.
-    fn unsure(&self, epoch: u64) -> bool { self.adopted.contains(&epoch) || self.lost_here("", epoch) }
+    /// (Not inside a range the operator approved: those lost votes are given up on purpose.)
+    fn unsure(&self, epoch: u64) -> bool { !self.recovery.is_some_and(|(a, b)| (a..=b).contains(&epoch)) && (self.adopted.contains(&epoch) || self.lost_here("", epoch)) }
 
     /// The vote for `epoch` under a scheduled set. Two voters of three settle an epoch, so two
     /// quorums share only ONE voter, and that voter must never help two decisions, whatever
@@ -962,8 +976,13 @@ impl Engine {
             // epoch - 1. Give gossip time to bring them all, take the one that rule picks, and
             // never change it (a split would stop the chain here, never fork it).
             if let Some(o) = own { return Some((o.prev.clone(), o.prev_round.unwrap_or(0))); }
-            if now_ms.saturating_sub(*self.prop_first_ms.get(&epoch)?) < HANDOVER_WAIT_MS { return None; }
-            return self.prev_for(epoch).map(|p| (p, 0));
+            // The wait starts when the first one is held, not at the PROPs: after a stall those
+            // are old already.
+            let p = self.prev_for(epoch)?;
+            let since = self.handover_ms.get().unwrap_or(now_ms);
+            self.handover_ms.set(Some(since));
+            if now_ms.saturating_sub(since) < HANDOVER_WAIT_MS { return None; }
+            return Some((p, 0));
         }
         if let Some(l) = self.final_digest(epoch - 1) {
             // Final: naming it at any round is safe, so take the highest round the other votes
@@ -985,7 +1004,7 @@ impl Engine {
     pub fn on_vote(&mut self, v: Vote, verify: Verify) -> Option<Cert> {
         if v.epoch < self.activation || !self.listed(&v.voter, v.epoch) || v.content.hashes.len() > MAX_SET { return None; }
         let strict = self.strict(v.epoch);
-        if strict != v.prev_round.is_some() || (strict && self.tip > 0 && v.epoch > self.tip + 4) { return None; }
+        if strict != v.prev_round.is_some() || (strict && (v.prev.len() > 80 || v.sig.len() > 128 || !v.content.bounded())) || (strict && self.tip > 0 && v.epoch > self.tip + 4) { return None; }
         let d = v.digest(&self.chain);
         if !verify(&v.voter, v.epoch, &d, &v.sig) { return None; }
         if strict {
@@ -1006,13 +1025,19 @@ impl Engine {
     /// Accept a cert from gossip (every signature checked).
     pub fn on_cert(&mut self, c: Cert, verify: Verify) -> bool {
         if c.epoch < self.activation || c.content.hashes.len() > MAX_SET || self.strict(c.epoch) != c.prev_round.is_some() { return false; }
+        if self.strict(c.epoch) && (c.prev.len() > 80 || !c.content.bounded()) { return false; }
         let d = c.digest(&self.chain);
         let good: BTreeMap<String, String> = c.votes.iter()
             .filter(|(v, s)| self.listed(v, c.epoch) && verify(v, c.epoch, &d, s)).map(|(a, b)| (a.clone(), b.clone())).collect();
         if !self.quorum_ok(c.epoch, &good) { return false; }
         let c = Cert { votes: good, ..c };
         if c.prev_round.is_some() {
+            // Old votes are pruned; the final certificate still shows who signed it.
+            let held = self.final_cert(c.epoch).filter(|f| f.round == c.round).cloned();
             for (w, s) in &c.votes {
+                if let Some((f, old)) = held.as_ref().and_then(|f| Some((f, f.votes.get(w)?))) {
+                    self.note_vote(&Vote { epoch: f.epoch, round: f.round, voter: w.clone(), prev: f.prev.clone(), content: f.content.clone(), sig: old.clone(), prev_round: f.prev_round });
+                }
                 self.note_vote(&Vote { epoch: c.epoch, round: c.round, voter: w.clone(), prev: c.prev.clone(), content: c.content.clone(), sig: s.clone(), prev_round: c.prev_round });
             }
         }
@@ -1052,7 +1077,11 @@ impl Engine {
         let d = c.digest(&self.chain);
         let m = self.certs.entry(c.epoch).or_default();
         if m.contains_key(&d) { return false; }
+        let strict = c.prev_round.is_some();
         m.insert(d, c);
+        // Journaled before this node finalizes or applies on it: after a crash it may be the
+        // only one that can still show the others why it never votes for that epoch again.
+        if strict { self.rev += 1; }
         true
     }
 
@@ -2593,6 +2622,249 @@ mod tests {
         for e in v.values() { assert!(e.final_cert(12).is_none() && e.certs_at(12) == 0); }
     }
     
+
+    // ── Restarts as they really happen: only what was written to disk survives ────────
+    #[derive(Clone, Default)]
+    struct J { props: Vec<Prop>, votes: Vec<Vote>, certs: Vec<Cert>, jf: Option<u64>, adopted: Vec<u64>, floor: u64, rev: u64 }
+    /// Like Net, but a crash keeps only what the driver really wrote: the journal as of its last
+    /// write (written when rev moved, before sending), the floor, and the APPLIED chain.
+    struct W { names: Vec<&'static str>, e: Vec<Engine>, up: Vec<bool>, j: Vec<J>, applied: Vec<BTreeMap<u64, Cert>>, hold_apply: Option<u64>,
+        sched: Vec<(u64, VoterSet)>, legacy: Vec<String>, q: Vec<(u64, usize, Msg)>, rng: Rng, now: u64, drop: u64, cut: BTreeSet<(usize, usize)>, vary: bool, max: usize }
+    impl W {
+        fn new(seed: u64, names: &[&'static str], legacy: &[&str], sched: Vec<(u64, VoterSet)>, drop: u64) -> W {
+            let mut w = W { names: names.to_vec(), e: vec![], up: vec![true; names.len()], j: vec![J { jf: Some(0), ..Default::default() }; names.len()], applied: vec![BTreeMap::new(); names.len()],
+                hold_apply: None, sched, legacy: sv(legacy), q: vec![], rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1), now: 0, drop, cut: BTreeSet::new(), vary: true, max: 10 << 20 };
+            for _ in names { let mut e = w.eng(); e.set_journal_from(Some(0)); w.e.push(e); }
+            w
+        }
+        fn eng(&self) -> Engine { let mut e = Engine::new("c", A0, self.legacy.clone()); e.set_schedule(self.sched.clone(), 0); e }
+        fn tip(&self) -> u64 { A0 + self.now / 30_000 }
+        fn ap(&self, i: usize) -> u64 { self.applied[i].keys().next_back().copied().unwrap_or(A0 - 1) }
+        fn write(&mut self, i: usize) {
+            let a = self.ap(i);
+            let e = &self.e[i];
+            let from = e.last_final().map(|x| x + 1).unwrap_or(A0).min(a + 1).max(A0);
+            let (props, votes) = e.own_since(self.names[i], from);
+            let floor = self.j[i].floor.max(votes.iter().map(|v| v.epoch).max().unwrap_or(0));
+            self.j[i] = J { props, votes, certs: e.own_certs(from), jf: e.journal_from().map(|j| j.max(from)), adopted: e.adopted_since(from), floor, rev: e.rev() };
+        }
+        fn crash(&mut self, i: usize, lose_journal: bool) {
+            let mut e = self.eng();
+            if let Some((t, c)) = self.applied[i].iter().next_back() { e.resume(*t, c.link("c")); e.set_anchor_round(c.round); e.set_applied(*t); }
+            let j = self.j[i].clone();
+            if !lose_journal {
+                e.set_journal_from(j.jf);
+                e.restore_own(j.props, j.votes);
+                for c in j.certs { e.on_cert(c, &verify); }
+                e.set_adopted(j.adopted);
+                e.stamp_restored(self.now);
+            }
+            e.set_vote_floor(j.floor);
+            if e.journal_from().is_none() { let t = self.tip(); e.start_journal(t); }
+            self.e[i] = e; self.up[i] = true;
+        }
+        fn send(&mut self, from: usize, m: &Msg) {
+            let n = match m { Msg::P(p) => serde_json::to_vec(&serde_json::json!({"type":"set_prop","prop":p,"nonce":1u64})), Msg::V(v) => serde_json::to_vec(&serde_json::json!({"type":"set_vote","vote":v,"nonce":1u64})), Msg::C(c) => serde_json::to_vec(&serde_json::json!({"type":"set_cert","cert":c,"nonce":1u64})) }.unwrap().len();
+            if n > self.max { return; } // gossipsub: MessageTooLarge, publish fails
+            for to in 0..self.names.len() {
+                if to == from || !self.up[to] || self.cut.contains(&(from, to)) || self.rng.next() % 100 < self.drop { continue; }
+                let at = self.now + self.rng.next() % 4_000;
+                self.q.push((at, to, m.clone()));
+            }
+        }
+        fn tick(&mut self) {
+            self.now += 1_000;
+            let (tip, now) = (self.tip(), self.now);
+            let mut due = vec![]; let mut rest = vec![];
+            for x in std::mem::take(&mut self.q) { if x.0 <= now { due.push(x) } else { rest.push(x) } }
+            self.q = rest;
+            while !due.is_empty() {
+                let k = self.rng.next() as usize % due.len();
+                let (_, to, m) = due.swap_remove(k);
+                if !self.up[to] { continue; }
+                let e = &mut self.e[to];
+                let formed = match m { Msg::P(p) => { e.on_prop(p, now, &verify); None } Msg::V(v) => e.on_vote(v, &verify), Msg::C(c) => { e.on_cert(c, &verify); None } };
+                if let Some(c) = formed { if self.e[to].rev() == self.j[to].rev { self.send(to, &Msg::C(c)); } }
+            }
+            for i in 0..self.names.len() {
+                if !self.up[i] { continue; }
+                let name = self.names[i]; let s = signer(name);
+                self.e[i].set_tip(tip);
+                let first = self.e[i].last_final().map_or(A0, |x| x + 1);
+                let mut out = vec![];
+                for t in first..=tip.min(first + 32) {
+                    if t + 2 <= tip && self.e[i].own_prop(name, t).is_none() {
+                        let held: Vec<String> = if self.vary && t + 5 >= tip { (0..4).filter(|_| self.rng.next() % 2 == 0).map(|k| format!("e{t}-{k}")).collect() } else { vec![] };
+                        if let Some(p) = self.e[i].propose(name, t, held, 3, now, &s) { out.push(Msg::P(p)); }
+                    }
+                }
+                for t in first..=tip.min(first + 32) { if let Some(v) = self.e[i].maybe_vote(name, t, now, &s) { out.push(Msg::V(v)); } }
+                if (now / 1_000 + i as u64) % 10 == 0 {
+                    let e = &self.e[i];
+                    for t in first..=tip.min(first + 32) { if t + 3 > tip { break; }
+                        out.extend(e.props_at(t).cloned().map(Msg::P)); out.extend(e.own_vote(t).cloned().map(Msg::V)); out.extend(e.chosen(t).cloned().map(Msg::C));
+                    }
+                }
+                if self.e[i].rev() != self.j[i].rev { self.write(i); }
+                for m in out { self.send(i, &m); }
+                // "certs" request: broadcast, every node answers with the final cert it holds
+                let next = self.ap(i) + 1;
+                if self.e[i].final_cert(next).is_none() && next + 3 < tip && (now / 1_000 + i as u64) % 10 == 5 {
+                    for j in 0..self.names.len() {
+                        if j == i || !self.up[j] || self.cut.contains(&(j, i)) || self.cut.contains(&(i, j)) || self.rng.next() % 100 < self.drop { continue; }
+                        let cs: Vec<Cert> = (next..=tip.min(next + 31)).filter_map(|t| self.e[j].final_cert(t).cloned().or_else(|| self.applied[j].get(&t).cloned())).collect();
+                        for c in cs { self.e[i].on_cert(c, &verify); }
+                    }
+                }
+                self.e[i].finalize();
+                if let Some((t, c)) = self.applied[i].iter().next_back().map(|(t, c)| (*t, c.link("c"))) { self.e[i].advance_lag(t, &c); }
+                loop {
+                    let n = self.ap(i) + 1;
+                    if self.hold_apply.is_some_and(|h| n >= h) { break; }
+                    let Some(c) = self.e[i].final_cert(n).cloned() else { break };
+                    self.applied[i].insert(n, c);
+                }
+                let a = self.ap(i); if a >= A0 { self.e[i].set_applied(a); }
+            }
+        }
+        fn run(&mut self, s: u64) { for _ in 0..s { self.tick(); } }
+        fn lf(&self, i: usize) -> u64 { self.e[i].last_final().unwrap_or(0) }
+        fn fork(&self) -> Option<u64> {
+            let mut m: BTreeMap<u64, String> = BTreeMap::new();
+            for a in &self.applied { for (t, c) in a { if m.entry(*t).or_insert_with(|| c.link("c")) != &c.link("c") { return Some(*t); } } }
+            None
+        }
+        fn dump(&self) {
+            for i in 0..self.names.len() { let e = &self.e[i]; let f = self.lf(i).max(A0 - 1);
+                println!("{} up {} final {f} applied {} floor {} jf {:?} adopted {:?}", self.names[i], self.up[i], self.ap(i), e.vote_floor, e.journal_from, e.adopted);
+                for t in f..=f + 2 { println!("  {t}: own {:?} best {:?} votes {:?} reports {:?}", e.own_vote(t).map(|v| (v.round, v.prev_round, v.link("c")[..6].to_string(), v.prev.chars().take(6).collect::<String>())),
+                    e.chosen(t).map(|c| (c.round, c.prev_round, c.link("c")[..6].to_string(), c.votes.keys().cloned().collect::<String>())),
+                    e.tallies.values().filter(|(v, _)| v.epoch == t).map(|(v, s)| (v.round, v.prev_round, v.link("c")[..6].to_string(), s.keys().cloned().collect::<String>())).collect::<Vec<_>>(),
+                    e.own_vote(t).map(|v| v.content.reports.clone())); }
+            }
+        }
+    }
+    fn env(k: &str, d: u64) -> u64 { std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
+    fn abc_d() -> Vec<(u64, VoterSet)> { vec![(A0, set3(&["a", "b", "c"], &["d"], &[]))] }
+    fn propd(e: u64, who: &str, d: u64) -> Prop { let mut p = Prop { epoch: e, voter: who.into(), hashes: vec![], d_report: d, sig: String::new(), ..prop(e, who, &[]) }; p.sig = signer(who)(&prop_message("c", &p)); p }
+
+    /// Every voter lost its journal and is approved for the same range, one after the other: the
+    /// chain goes on.
+    #[test]
+    fn recovery_works_when_every_voter_lost_its_votes() {
+        for seed in 1..=env("HONE_SIM_SEEDS", 3) {
+            let mut w = W::new(seed, &["a", "b", "c"], &["zz"], vec![(A0, set3(&["a", "b", "c"], &[], &[]))], 0);
+            w.run(300 + seed * 7);
+            for i in 0..3 { w.q.clear(); w.crash(i, true); }
+            w.run(900);
+            assert!(w.lf(0) + 6 < w.tip(), "nobody signs lost epochs again on its own");
+            for i in 0..3 {
+                let (from, to) = (w.lf(i) + 1, w.e[i].vote_floor());
+                if from > to { continue; } // the approvals before this one already freed the chain
+                w.e[i].recovery_check(w.names[i], from, to, w.ap(i), false).expect("approved");
+                w.e[i].set_recovery(Some((from, to)));
+                w.run(11);
+            }
+            w.run(1200);
+            assert!(w.lf(0) + 6 >= w.tip() && w.fork().is_none(), "seed {seed}: final {} at tip {}", w.lf(0), w.tip());
+        }
+    }
+    /// Cuts and crashes, then one active voter and the standby stay down for good: the two
+    /// active voters left always go on.
+    #[test]
+    fn two_of_three_always_go_on_after_chaos() {
+        for seed in 1..=env("HONE_SIM_SEEDS", 4) {
+            let mut w = W::new(seed, &["a", "b", "c", "d"], &["zz"], abc_d(), 0);
+            while w.tip() < A0 + 12 {
+                w.cut = (0..16).map(|k| (k / 4, k % 4)).filter(|_| w.rng.next() % 100 < 50).collect();
+                if w.rng.next() % 4 == 0 { let i = w.rng.next() as usize % 4; w.crash(i, false); }
+                let s = 1 + w.rng.next() % 12; w.run(s);
+            }
+            w.cut.clear();
+            let dead = w.rng.next() as usize % 3; w.up[dead] = false; w.up[3] = false;
+            let i = (dead + 1) % 3; w.crash(i, false);
+            w.run(1200);
+            assert_eq!(w.fork(), None, "seed {seed}");
+            if w.lf(i) + 6 < w.tip() { w.dump(); panic!("seed {seed}: stuck with {} down", w.names[dead]); }
+        }
+    }
+    /// A vote padded to the network's message limit is refused, so it never travels in the other
+    /// voters' PROPs (which would then not fit and never leave).
+    #[test]
+    fn an_oversized_vote_never_bloats_honest_proposals() {
+        let mut w = W::new(1, &["a", "b", "c", "d"], &["zz"], abc_d(), 0); w.max = 60_000;
+        w.run(300); let t = w.tip() + 1;
+        let mut v = svote(t, "d", &[]); v.sig = signer("d")("x"); let room = 60_000 - serde_json::to_vec(&serde_json::json!({"type":"set_vote","vote":v,"nonce":1u64})).unwrap().len() + v.prev.len(); v.prev = "x".repeat(room); v.sig = signer("d")(&v.digest("c"));
+        w.up[3] = false; w.send(3, &Msg::V(v));
+        w.run(120); assert!(!w.e[0].votes_seen.contains_key(&(t, "d".into(), 0)));
+        w.run(120); assert!(!w.e[0].votes_seen.contains_key(&(t, "d".into(), 0)));
+        w.run(1200);
+        for i in 0..3 { assert!(w.lf(i) + 6 >= w.tip()); }
+    }
+    /// Applying stood still 40 epochs behind finality, then every machine restarted, with the
+    /// latest votes of an early epoch in different rounds: the final certificates are journaled too.
+    #[test]
+    fn an_apply_halt_and_a_restart_of_everyone_goes_on() {
+        for mixed in [false, true] {
+            let mut w = W::new(1, &["a", "b", "c"], &["zz"], vec![(A0, set3(&["a", "b", "c"], &[], &[]))], 0);
+            w.vary = false; w.hold_apply = Some(A0 + 1);
+            w.run(40 * 30);
+            for i in 0..3 { w.write(i); }
+            let t = A0 + 3;
+            if mixed { for (i, n, dissent) in [(1usize, "b", true), (2, "c", false)] {
+                let v = w.j[i].votes.iter_mut().find(|v| v.epoch == t).unwrap(); v.round = 1; if dissent { v.content.hashes = vec!["z".into()]; } v.sig = signer(n)(&v.digest("c")); } }
+            for i in 0..3 { w.crash(i, false); } w.q.clear(); w.hold_apply = None;
+            w.run(3600);
+            for i in 0..3 { assert!(w.lf(i) + 6 >= w.tip(), "mixed {mixed}: final {} at tip {}", w.lf(i), w.tip()); }
+        }
+    }
+    /// The last legacy epoch has two certificates, and the PROPs of the first scheduled one are
+    /// old when they arrive: voters still wait for both, and all build on the same one.
+    #[test]
+    fn a_handover_after_a_stall_waits_for_every_old_certificate() {
+        let t = 11u64; let g = genesis_prev(10);
+        let x0 = cert_at(10, 0, &g, &["x"], &["a", "b"]); let x1 = cert_at(10, 1, &g, &["x", "y"], &["a", "c"]);
+        let names = ["a", "b", "c", "d"]; let mut now = 1_000u64;
+        let mut e: Vec<Engine> = names.iter().map(|_| { let mut e = Engine::new("c", 10, sv(&["a", "b", "c"])); e.set_schedule([(t, sv(&names))], 0); e.set_journal_from(Some(0)); e.set_tip(20);
+            for x in t..t + 5 { for w in names { e.on_prop(prop(x, w, &[]), now, &verify); } } e }).collect();
+        now += 70_000; // the stall went on; now the certificates of 10 arrive
+        for (i, c) in [(0, &x1), (1, &x0), (2, &x1), (3, &x0)] { assert!(e[i].on_cert(c.clone(), &verify)); assert!(step(&mut e[i], names[i], t, now).is_none(), "waits for the other certificate"); }
+        for _ in 0..1500 { now += 5_000; let tip = 20 + now / 30_000; let mut vs = vec![]; let mut cs = vec![];
+            for i in 0..4 { e[i].set_tip(tip); for x in 10..t + 5 { step(&mut e[i], names[i], x, now); vs.extend(e[i].own_vote(x).cloned()); cs.extend(e[i].certs.get(&x).into_iter().flat_map(|m| m.values().cloned())); } }
+            for k in 0..4 { for v in &vs { e[k].on_vote(v.clone(), &verify); } for c in &cs { e[k].on_cert(c.clone(), &verify); } e[k].finalize(); } }
+        for x in &e { assert!(x.last_final() >= Some(t)); }
+    }
+    /// What a node keeps is bounded: votes and PROPs far ahead are refused, and one voter cannot
+    /// grow the messages of others.
+    #[test]
+    fn messages_far_ahead_or_too_big_are_refused() {
+        let mut e = Engine::new("c", 10, vec![]);
+        e.set_schedule([(10, set3(&["a", "b", "m"], &["s"], &[]))], 0);
+        e.set_tip(12);
+        assert!(!e.on_prop(prop(17, "s", &[]), 0, &verify) && e.on_prop(prop(16, "s", &[]), 0, &verify));
+        let long = "h".repeat(65);
+        e.on_vote(svote(12, "a", &[&long]), &verify);
+        assert!(e.tallies.is_empty() && !e.on_prop(prop(12, "a", &[&long]), 0, &verify));
+        let mut v = svote(12, "a", &[]); v.content.reports = (0..33).map(|k| (format!("v{k}"), 3)).collect(); v.sig = signer("a")(&v.digest("c"));
+        e.on_vote(v, &verify);
+        assert!(e.tallies.is_empty());
+    }
+    /// A double vote in an epoch settled long ago is still proven: the final certificate shows
+    /// who signed it when the other side's certificate turns up.
+    #[test]
+    fn a_double_vote_in_an_old_final_epoch_is_still_proven() {
+        let mut e = Engine::new("c", 10, vec![]);
+        e.set_schedule([(10, set3(&["a", "b", "c"], &[], &[]))], 0);
+        let g = genesis_prev(10);
+        let other = scert(10, 0, &g, 0, &["y"], &["b", "c"]);
+        let mut c = scert(10, 0, &g, 0, &["x"], &["a", "c"]);
+        for t in 11..60 { let l = c.link("c"); assert!(e.on_cert(c, &verify)); c = scert(t, 0, &l, 0, &[], &["a", "b"]); }
+        e.finalize();
+        assert!(e.last_final().unwrap() > 50 && !e.votes_seen.contains_key(&(10, "c".into(), 0)));
+        assert!(e.evidence().is_empty());
+        e.on_cert(other, &verify);
+        assert_eq!(e.evidence().iter().map(|d| d.voter.as_str()).collect::<Vec<_>>(), ["c"], "c signed both; b only one");
+    }
 
     /// Nobody can run the rounds up, and a vote far in the future is not stored.
     #[test]

@@ -76,7 +76,9 @@ struct ActiveRecord { pool: u64, voters: Vec<String>, standby: Vec<String> }
 /// in Content::voted; a machine that only PROPoses counts as down): the current hour
 /// and the finished ones, oldest first. `last`: last epoch counted (a replay counts nothing).
 #[derive(serde::Serialize, serde::Deserialize, Default)]
-struct Uptime { pool: u64, last: u64, cur: BTreeMap<String, u64>, past: Vec<BTreeMap<String, u64>> }
+struct Uptime { pool: u64, last: u64, cur: BTreeMap<String, u64>, past: Vec<BTreeMap<String, u64>>,
+    /// The last hour said nothing about who was up (catching up after a stall): not counted.
+    #[serde(default)] thin: bool }
 
 fn active_records(chain: &Chain) -> Vec<(u64, ActiveRecord)> {
     chain.store.state_scan_prefix(ACTIVE_PREFIX).into_iter()
@@ -146,7 +148,10 @@ fn track_voters(chain: &Chain, t: u64, voted: &[String]) {
         for v in seen { *w.cur.entry(v.clone()).or_default() += 1; }
         if t % ROTATE_EVERY == 0 {
             let hour = std::mem::take(&mut w.cur);
-            if t - ROTATE_EVERY >= *pool { w.past.push(hour); } // whole hours of this list only
+            // While catching up, PROPs are made before the votes they report on: hardly any votes
+            // are counted for anyone, which says nothing about who is up.
+            w.thin = hour.values().filter(|n| **n >= UP_MIN).count() < 2;
+            if t - ROTATE_EVERY >= *pool && !w.thin { w.past.push(hour); } // whole hours of this list only
             let over = w.past.len().saturating_sub(UPTIME_BUCKETS);
             w.past.drain(..over);
         }
@@ -160,7 +165,7 @@ fn track_voters(chain: &Chain, t: u64, voted: &[String]) {
     let records = active_records(chain);
     let now = records.iter().rev().find(|(f, a)| a.pool == *pool && *f < from).map(|(_, a)| (a.voters.clone(), a.standby.clone()));
     let voters = if up.len() != 4 || rec.voters.len() != 4 { up.clone() }
-        else if w.past.len() < UPTIME_BUCKETS { return }
+        else if w.past.len() < UPTIME_BUCKETS || w.thin { return }
         else { pick_active(&up, now.as_ref().map_or(&[], |(v, _)| v), &w) };
     let standby: Vec<String> = up.iter().filter(|v| !voters.contains(v)).cloned().collect();
     if now.unwrap_or_else(|| (rec.voters.clone(), Vec::new())) == (voters.clone(), standby.clone()) { return; }
@@ -171,10 +176,12 @@ fn track_voters(chain: &Chain, t: u64, voted: &[String]) {
 
 /// The rules of a SetCertDoubleVote applied at epoch `at`: two votes of one voter of the list
 /// in force, for the same epoch and round, that say different things, both signed by it.
-pub fn check_double_vote(chain: &Chain, voter: &str, vote_epoch: u64, round: u32, a: &setcert::VoteSig, b: &setcert::VoteSig, at: u64) -> anyhow::Result<()> {
+pub fn check_double_vote(chain: &Chain, voter: &str, vote_epoch: u64, round: u32, a: &setcert::VoteSig, b: &setcert::VoteSig, dated: u64, at: u64) -> anyhow::Result<()> {
     use anyhow::ensure;
     ensure!(at >= voter_set_epoch(), "scheduled voter sets are not active");
-    for v in [a, b] { ensure!(v.content_hash.len() == 64 && v.prev.len() <= 80 && v.sig.len() == 128, "malformed vote"); }
+    for v in [a, b] { ensure!(v.content_hash.len() == 64 && v.prev.len() <= 80 && v.sig.len() == 128
+        && !v.sig.bytes().any(|c| c.is_ascii_uppercase()), "malformed vote"); } // one spelling: no copies that differ in case
+    ensure!(dated <= at + 4 && dated.saturating_add(crate::tx::STALE_WINDOW) >= at, "the entry's epoch is not current");
     let d = |v| setcert::vote_sig_digest(&chain.chain_id, vote_epoch, round, v);
     let (da, db) = (d(a), d(b));
     ensure!(da < db, "the two votes must differ and be in order of their digests");
@@ -235,11 +242,14 @@ fn node_key(chain: &Chain, voter: &str, epoch: u64) -> Option<String> {
 }
 /// `sig` over `msg` by the voter's account ACTIVE key, or (with `node`) its machine key for
 /// `epoch`. Never the posting key, which sits on phones. Set changes pass node = false.
+/// Under a scheduled set votes count under the listed machine key ONLY: it is fixed for the
+/// epoch, while an account key can change under votes others already carry in their PROPs
+/// (every node would then refuse those PROPs) or under the proof of a double vote.
 pub fn keys_signed(chain: &Chain, voter: &str, epoch: u64, msg: &str, sig: &str, node: bool) -> bool {
     use ed25519_dalek::{Signature, VerifyingKey};
     let mut keys: Vec<String> = Vec::new();
     if node { if let Some(pk) = node_key(chain, voter, epoch) { keys.push(pk); } }
-    if let Ok(Some(a)) = chain.store.get_account(voter) { if let Some(k) = a["keys"]["active"].as_str() { keys.push(k.to_owned()); } }
+    if !(node && record_at(chain, epoch).is_some()) { if let Ok(Some(a)) = chain.store.get_account(voter) { if let Some(k) = a["keys"]["active"].as_str() { keys.push(k.to_owned()); } } }
     let Some(sig) = hex::decode(sig).ok().and_then(|b| <[u8; 64]>::try_from(b).ok()) else { return false };
     let sig = Signature::from_bytes(&sig);
     keys.iter().any(|k| hex::decode(k).ok().and_then(|b| <[u8; 32]>::try_from(b).ok())
@@ -553,7 +563,16 @@ pub fn due_hashes(chain: &Chain, t: u64) -> Vec<String> {
     let mut v: Vec<String> = pool.iter()
         .filter(|(e, _)| e.epoch().saturating_add(d) <= t && e.epoch().saturating_add(crate::tx::STALE_WINDOW) >= t)
         .map(|(e, _)| e.hash()).collect();
-    v.sort(); v.dedup(); v
+    v.sort(); v.dedup();
+    // Double-vote proofs: one per voter is enough, and none once it is removed, so copies of a
+    // valid proof never crowd out users' entries.
+    let mut proofs: BTreeMap<String, &String> = BTreeMap::new();
+    let hs: Vec<(String, String, u64)> = pool.iter().filter_map(|(e, _)| if let LedgerEntry::SetCertDoubleVote { voter, vote_epoch, .. } = e { Some((e.hash(), voter.clone(), *vote_epoch)) } else { None }).collect();
+    for (h, voter, _) in &hs { if v.binary_search(h).is_ok() { let k = proofs.entry(voter.clone()).or_insert(h); if h < *k { *k = h; } } }
+    let drop: std::collections::BTreeSet<&String> = hs.iter().filter(|(h, voter, ve)| proofs.get(voter) != Some(&h)
+        || pool_at(chain, *ve).is_none_or(|p| evicted(chain, p, voter))).map(|x| &x.0).collect();
+    v.retain(|h| !drop.contains(h));
+    v
 }
 
 /// Bodies fetched from peers by hash (checked against the hash on insert).
@@ -2422,7 +2441,7 @@ mod tests {
         count(&t.c, P0, end, &up);
         assert_eq!(picks(&t.c).last().unwrap().1, "abc");
         let (ep, at) = (end - 5, end + 1);
-        let chk = |who: &str, e: u64, r: u32, a: &setcert::VoteSig, b: &setcert::VoteSig| check_double_vote(&t.c, who, e, r, a, b, at).map_err(|e| e.to_string());
+        let chk = |who: &str, e: u64, r: u32, a: &setcert::VoteSig, b: &setcert::VoteSig| check_double_vote(&t.c, who, e, r, a, b, at, at).map_err(|e| e.to_string());
         // Dissent: b and c disagree. Neither can be accused of the other's vote.
         let (x, y) = ordered(ep, 0, vsig("b", ep, 0, "X", "p"), vsig("c", ep, 0, "Y", "p"));
         for who in ["b", "c"] { assert!(chk(who, ep, 0, &x, &y).unwrap_err().contains("not signed")); }
@@ -2492,6 +2511,57 @@ mod tests {
             }
         }
     }
+    /// Votes count under the listed machine key only: an account key change, by the standby or
+    /// anyone, can neither make other voters' PROPs unreadable nor hide a double vote.
+    #[test]
+    fn an_account_key_change_never_touches_votes_or_proofs() {
+        let t = listed();
+        let msg = "vote";
+        let by = |k: &SigningKey| hex::encode(k.sign(msg.as_bytes()).to_bytes());
+        assert!(keys_signed(&t.c, "d", P0 + 1, msg, &by(&mkey("d")), true));
+        assert!(!keys_signed(&t.c, "d", P0 + 1, msg, &by(&t.keys["d:active"]), true), "not a vote key");
+        assert!(keys_signed(&t.c, "d", P0 + 1, msg, &by(&t.keys["d:active"]), false), "still signs list changes");
+        assert!(keys_signed(&t.c, "a", P0 - 1, msg, &by(&t.keys["a:active"]), true), "legacy epochs unchanged");
+        let (a, b) = ordered(P0 + 5, 0, vsig("b", P0 + 5, 0, "X", "p"), vsig("b", P0 + 5, 0, "Y", "p"));
+        t.c.apply_entry(&LedgerEntry::AccountUpdateKey { account: "b".into(), role: "active".into(),
+            new_public_key: hex::encode(SigningKey::from_bytes(&[200; 32]).verifying_key().to_bytes()), epoch: P0 + 9, signed_by: "b".into() }).unwrap();
+        assert!(check_double_vote(&t.c, "b", P0 + 5, 0, &a, &b, P0 + 10, P0 + 10).is_ok());
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+    /// One valid proof is one entry: no copies in another spelling, none dated elsewhere, one
+    /// per voter proposed, and none once the voter is removed.
+    #[test]
+    fn copies_of_a_proof_never_crowd_out_other_entries() {
+        let t = listed();
+        let (ep, at) = (P0 + 5, P0 + 10);
+        let (a, b) = ordered(ep, 0, vsig("b", ep, 0, "X", "p"), vsig("b", ep, 0, "Y", "p"));
+        let ok = |a: &setcert::VoteSig, dated: u64| check_double_vote(&t.c, "b", ep, 0, a, &b, dated, at).is_ok();
+        assert!(ok(&a, at) && ok(&a, at - 2));
+        assert!(!ok(&a, u64::MAX - 5) && !ok(&a, at - 2_000));
+        assert!(!ok(&setcert::VoteSig { sig: a.sig.to_uppercase(), ..a.clone() }, at));
+        for epoch in at - 3..at { t.c.push_pending(LedgerEntry::SetCertDoubleVote { voter: "b".into(), vote_epoch: ep, round: 0, a: a.clone(), b: b.clone(), epoch }, None); }
+        assert_eq!(due_hashes(&t.c, at + 1).len(), 1);
+        store_eviction(&t.c, "b", ep).unwrap();
+        assert!(due_hashes(&t.c, at + 1).is_empty());
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+    /// An hour spent catching up (hardly any votes counted for anyone) decides nothing: no pick
+    /// in it, and it is no part of the 24 h. A removal still takes effect.
+    #[test]
+    fn a_catch_up_hour_decides_nothing() {
+        let t = listed();
+        let end = P0 + DAY + 240;
+        count(&t.c, P0, end, &|x| if x < P0 + 1_000 { "abc" } else { "abcd" });
+        let (n, before) = (picks(&t.c).len(), t.c.store.state_get(UPTIME_KEY).map(|b| serde_json::from_slice::<Uptime>(&b).unwrap().past));
+        count(&t.c, end + 1, end + ROTATE_EVERY, &|x| if x % 20 == 0 { "bcd" } else { "" });
+        let w: Uptime = serde_json::from_slice(&t.c.store.state_get(UPTIME_KEY).unwrap()).unwrap();
+        assert!(w.thin && Some(w.past) == before && picks(&t.c).len() == n);
+        store_eviction(&t.c, "c", end).unwrap();
+        count(&t.c, end + ROTATE_EVERY + 1, end + 2 * ROTATE_EVERY, &|_| "");
+        assert_eq!(picks(&t.c).last().unwrap().1, "abd");
+        TEST_VOTER_SET_EPOCH.with(|c| c.set(None));
+    }
+
     /// Under a list in force a name keeps its machine key, and a pending list cannot be replaced
     /// once votes may already run under it.
     #[test]

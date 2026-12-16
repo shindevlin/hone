@@ -1904,6 +1904,8 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
                                     } else {
                                         info!("[clock] applied peer registration for '{}' (write-once)", node_id);
                                     }
+                                } else if matches!(e, LedgerEntry::SetCertDoubleVote { .. }) && tx::precheck_submission(&chain_ref, &e, None).is_err() {
+                                    tracing::debug!("gossip double-vote proof refused"); // unsigned and free: only real proofs enter
                                 } else {
                                     // User entries go into the pending pool and are applied
                                     // at epoch seal in deterministic hash order across all nodes.

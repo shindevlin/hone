@@ -87,8 +87,8 @@ pub fn precheck_submission(chain: &Chain, entry: &LedgerEntry, sig_hex: Option<&
         LedgerEntry::SensorDataCommit { sensor_id, owner, .. } =>
             return check_sensor_signature(chain, sensor_id, owner, entry, sig_hex),
         // Its own proof: checked here too, so junk never enters the pool for free.
-        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, .. } =>
-            return crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, chain.current_epoch()),
+        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, epoch } =>
+            return crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, *epoch, chain.current_epoch()),
         // Authorised by an external-chain signature inside the entry, not an account key.
         LedgerEntry::VerifyChainLink { .. } => return Ok(()),
         _ => {}
@@ -463,10 +463,10 @@ pub fn validate_and_apply(
         }
 
         // ── SetCertDoubleVote (voters-1211): proves itself, needs no signer ───
-        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, .. } => {
+        LedgerEntry::SetCertDoubleVote { voter, vote_epoch, round, a, b, epoch } => {
             let _guard = chain.write_lock.lock();
             let at = AsOfEpoch::get().unwrap_or_else(|| chain.current_epoch());
-            crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, at)?;
+            crate::setcert_apply::check_double_vote(chain, voter, *vote_epoch, *round, a, b, *epoch, at)?;
             chain.apply_entry(entry)?;
         }
 
@@ -2668,6 +2668,7 @@ pub fn governance_keys(chain: &Chain) -> Vec<String> {
 /// Used for stale-entry rejection — entries without an epoch are not checked.
 fn entry_epoch(entry: &LedgerEntry) -> Option<u64> {
     match entry {
+        LedgerEntry::SetCertDoubleVote { epoch, .. }        => Some(*epoch),
         LedgerEntry::Transfer      { epoch, .. }            => Some(*epoch),
         LedgerEntry::Stake         { epoch, .. }            => Some(*epoch),
         LedgerEntry::Unstake       { epoch, .. }            => Some(*epoch),

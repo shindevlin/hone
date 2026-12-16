@@ -238,7 +238,10 @@ fn persist_own(e: &Engine, me: &str, applied: u64) -> bool {
     // Both names this machine signs under (around a change of the voter list).
     for id in [crate::sign_guard::me(), voter_id()].into_iter().flatten().filter(|id| *id != me) { props.extend(e.own_since(id, from).0); }
     let covered = e.journal_from().map(|j| j.max(from));
-    let body = serde_json::to_vec(&serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes, "certs": e.own_certs(from) })).unwrap_or_default();
+    let mut body = serde_json::json!({ "v": 2, "covered_from": covered, "adopted": e.adopted_since(from), "props": props, "votes": votes });
+    let certs = e.own_certs(from);
+    if !certs.is_empty() { body["certs"] = serde_json::json!(certs); }
+    let body = serde_json::to_vec(&body).unwrap_or_default();
     match write_durable(&own_path(), &body) {
         Ok(()) => true,
         Err(err) => { tracing::error!("[setcert] vote journal write failed ({err}): sending nothing until it works"); false }
@@ -721,6 +724,7 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
         let (new, rb, finals) = {
             let mut e = engine(&chain).lock();
             refresh_sets(&mut e, &chain);
+            e.set_tip(cur); // on every node, voter or not: bounds what is kept
             e.set_applied(applied);
             let (mut new, mut rb) = (Vec::new(), Vec::new());
             // Identity per epoch; the first open one for recovery.
@@ -737,9 +741,11 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
                 let (sign_me, sign_voter) = (sk.as_ref().as_ref().map(sign_with), VOTER.get().map(|(_, k)| sign_with(k)));
                 let sign_vme = sign_with(k);
                 let ident = |t: u64| -> (&str, crate::setcert::Sign) {
-                    let (id, _) = who(&chain, t, &me, sk.as_ref().as_ref());
+                    let (id, k) = who(&chain, t, &me, sk.as_ref().as_ref());
+                    // By key, not by name: the voter id may equal the node id.
+                    let by_voter = k.is_some_and(|k| VOTER.get().is_some_and(|(_, v)| std::ptr::eq(k, v)));
                     match (&sign_me, &sign_voter) {
-                        (_, Some(s)) if Some(id) == voter_id() => (id, s),
+                        (_, Some(s)) if by_voter => (id, s),
                         (Some(s), _) => (id, s),
                         _ => (vme, &sign_vme),
                     }
@@ -848,9 +854,15 @@ pub async fn driver(chain: Arc<Chain>, cmd_tx: tokio::sync::mpsc::Sender<NetCmd>
             let found = engine(&chain).lock().evidence();
             for v in found {
                 let pool = sa::pool_at(&chain, v.epoch);
+                if pool > sa::pool_at(&chain, cur) { continue; } // the next list: its turn comes
                 if pool.is_none_or(|p| sa::evicted(&chain, p, &v.voter) || sa::pool_at(&chain, cur) != pool) { engine(&chain).lock().drop_evidence(&v.voter); continue; }
                 let d = |x| crate::setcert::vote_sig_digest(&chain.chain_id, v.epoch, v.round, x);
                 let (a, b) = if d(&v.a) < d(&v.b) { (v.a.clone(), v.b.clone()) } else { (v.b.clone(), v.a.clone()) };
+                if let Err(e) = sa::check_double_vote(&chain, &v.voter, v.epoch, v.round, &a, &b, cur, cur) {
+                    warn!("[setcert] double vote of {} for epoch {} can't be proven on the chain: {e}", v.voter, v.epoch);
+                    engine(&chain).lock().drop_evidence(&v.voter);
+                    continue;
+                }
                 let entry = LedgerEntry::SetCertDoubleVote { voter: v.voter.clone(), vote_epoch: v.epoch, round: v.round, a, b, epoch: cur };
                 match crate::local_submit::queue_own(&chain, &entry, false) {
                     Ok(_) => if let Some(data) = crate::local_submit::envelope(&entry, None) {
