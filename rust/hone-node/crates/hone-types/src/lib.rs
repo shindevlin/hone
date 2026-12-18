@@ -171,6 +171,16 @@ pub const MODEL_WEIGHT_V2_EPOCH: u64 = 464_000;
 /// upgrade (Josh's go), and every node MUST use the same value.
 pub const SIGNED_SERVE_HEARTBEAT_EPOCH: u64 = u64::MAX;
 
+/// Storage and AI work from linked computers (Josh, 2026-12-18: "get it ready", switched
+/// off). From this epoch a device seat (`owner@<device pubkey>`) may hold a `storage` or
+/// `miner` (AI) NodeRoleStake, placed by its owner like the clock role; a seat staked for a
+/// role may sign that role's work (StorageHeartbeat; InferenceJobBid/Complete and Mine) with
+/// its device key, and the role's pay (StorageReward, MineReward, the worker's job fee) goes
+/// to the owner. Before it, all of these are refused or paid exactly as they always were.
+/// `u64::MAX` = OFF. Consensus-critical: set a real epoch only with a coordinated upgrade
+/// (Josh's go), and every node MUST use the same value.
+pub const LINKED_DEVICE_ROLES_EPOCH: u64 = u64::MAX;
+
 // ── Identity NFT (names as transferable assets) ─────────────────────────────────
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-
 /// critical: every node MUST use this exact value and be upgraded before it.

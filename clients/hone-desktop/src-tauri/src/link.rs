@@ -64,6 +64,25 @@ fn request(account: &str) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
+/// Approved for the job it was installed for: the clock, or (once the chain allows it) storage or AI.
+fn ready(v: &serde_json::Value, role: crate::miner::Role) -> bool {
+    use crate::miner::Role;
+    match role {
+        Role::Clock => v["approved"].as_bool().unwrap_or(false),
+        Role::Storage | Role::Inference => v["roles"].as_array()
+            .is_some_and(|r| r.iter().any(|x| x.as_str() == Some(role.chain_role()))),
+    }
+}
+
+/// Does the chain let a linked computer store data or do AI work yet (LINKED_DEVICE_ROLES_EPOCH)?
+/// Any seat name gets the answer; this one is nobody's. No answer means no.
+pub async fn roles_open() -> bool {
+    let Ok(http) = reqwest::Client::builder().https_only(true).redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20)).build() else { return false };
+    let Ok(body) = read(http.get(format!("{API}approved/-")).send().await).await else { return false };
+    serde_json::from_str::<serde_json::Value>(&body).is_ok_and(|v| v["roles_open"].as_bool() == Some(true))
+}
+
 /// Where the linking stands. Switches the miner on as soon as the owner has approved.
 pub async fn link() -> Result<Link, String> {
     let miner = crate::miner::status();
@@ -75,7 +94,7 @@ pub async fn link() -> Result<Link, String> {
     let (mut answer, mut at) = match asked {
         Some((a, at)) => {
             let body = read(http.get(format!("{API}approved/{}", a.seat)).send().await).await?;
-            let approved = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["approved"].as_bool()).unwrap_or(false);
+            let approved = serde_json::from_str::<serde_json::Value>(&body).is_ok_and(|v| ready(&v, installed.role));
             (Answer { approved, ..a }, at)
         }
         None => (Answer { approved: false, seat: String::new(), code: String::new(), expires_in: 0 }, Instant::now()),
@@ -96,6 +115,16 @@ pub async fn link() -> Result<Link, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_jobs_count_only_when_the_node_lists_them() {
+        use crate::miner::Role;
+        let v = serde_json::json!({ "approved": false, "roles_open": true, "roles": ["storage"] });
+        assert!(ready(&v, Role::Storage) && !ready(&v, Role::Inference) && !ready(&v, Role::Clock));
+        let ai = serde_json::json!({ "approved": true, "roles": ["miner"] });
+        assert!(ready(&ai, Role::Inference) && ready(&ai, Role::Clock));
+        assert!(!ready(&serde_json::json!({ "approved": true }), Role::Storage), "an older node says nothing of jobs");
+    }
 
     #[test]
     fn the_check_matches_the_phones() {

@@ -33,6 +33,7 @@ pub fn set_signer(sk: &ed25519_dalek::SigningKey) {
 
 /// Sign `entry` the way `tx::check_signature` verifies it (canonical message, posting key).
 pub fn sign(entry: &LedgerEntry, chain_id: &str) -> Option<String> {
+    if crate::device_link::on() && !crate::device_link::own_work_entry(entry) { return None; }
     let sk = SIGNER.get()?;
     let msg = crate::tx::canonical_signing_message(entry, chain_id).ok()?;
     use ed25519_dalek::Signer;
@@ -41,6 +42,7 @@ pub fn sign(entry: &LedgerEntry, chain_id: &str) -> Option<String> {
 
 /// Sign raw bytes with the node's posting key (peer self-identification; not an entry).
 pub fn sign_bytes(msg: &[u8]) -> Option<String> {
+    if crate::device_link::on() { return None; }
     use ed25519_dalek::Signer;
     Some(hex::encode(SIGNER.get()?.sign(msg).to_bytes()))
 }

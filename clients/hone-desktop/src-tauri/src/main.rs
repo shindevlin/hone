@@ -88,6 +88,12 @@ async fn install_miner(account: String, role: miner::Role) -> Result<(), String>
     miner::install(&account, role).await
 }
 
+/// Storage and AI work for linked computers: off until the chain allows it.
+#[tauri::command]
+async fn roles_open() -> bool {
+    link::roles_open().await
+}
+
 /// The one-time code the owner approves in the phone app. Once approved, the miner is switched on.
 #[tauri::command]
 async fn link_miner() -> Result<link::Link, String> {
@@ -106,7 +112,8 @@ fn main() {
             hardware,
             miner_status,
             install_miner,
-            link_miner
+            link_miner,
+            roles_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

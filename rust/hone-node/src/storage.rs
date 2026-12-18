@@ -29,6 +29,7 @@ pub async fn run_storage_node(
         let epoch = elapsed / EPOCH_MS;
         if epoch <= last_epoch { continue; }
         last_epoch = epoch;
+        if crate::device_link::on() && !crate::device_link::may_work("storage") { continue; }
 
         let bytes_proven = dir_size_bytes(&data_dir);
         // Consume git serve query count for this epoch.

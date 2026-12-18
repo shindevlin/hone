@@ -341,6 +341,10 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     if let Some(sk) = entry_key.as_ref().as_ref() {
         local_submit::set_signer(sk);
     }
+    // A device signs its own approved storage/AI work and nothing else (local_submit::sign).
+    if let Some(sk) = device_key.as_ref() {
+        local_submit::set_signer(sk);
+    }
     let signing_pubkey_hex: Arc<Option<String>> = Arc::new(
         signing_key.as_ref().as_ref().map(|sk| hex::encode(sk.verifying_key().to_bytes()))
     );
@@ -1596,8 +1600,13 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
             Err(_) => detected,
         }
     }
-    // The chain lets a device seat do clock work only.
+    // The chain lets a device seat do clock work only, until LINKED_DEVICE_ROLES_EPOCH: then the
+    // storage/AI loops run if asked for (HONE_STORAGE / HONE_WORKER, set by the desktop app) and
+    // stay idle until the owner has staked the seat for that role (device_link::may_work).
     let own_roles = !device_link::on();
+    let asked = |var: &str| std::env::var(var).is_ok_and(|v| v == "true" || v == "1");
+    let device_storage = device_link::on() && asked("HONE_STORAGE");
+    let device_worker  = device_link::on() && asked("HONE_WORKER");
     // Light (small-RAM) nodes default storage/worker off; an explicit env var still wins.
     let enable_storage = own_roles && env_or_probe("HONE_STORAGE", prof.role_default(capabilities.disk_gb >= 10));
     let enable_service = own_roles && env_or_probe("HONE_SERVICE", false);
@@ -1644,7 +1653,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
 
     // ── Storage node (StorageHeartbeat each epoch) ───────────────────────────
     // HONE_STORAGE=true: proves bytes on disk each epoch, earns StorageReward.
-    if enable_storage {
+    if enable_storage || device_storage {
         let chain_ref   = chain.clone();
         let account     = cfg.account.clone();
         let data_dir    = cfg.data_dir.clone();
@@ -1685,7 +1694,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // ── Worker (inference marketplace participant) ────────────────────────────
     // HONE_WORKER=true: watches the chain for posted inference jobs, bids on
     // them, calls Ollama when awarded, and submits InferenceJobComplete.
-    if enable_worker {
+    if enable_worker || device_worker {
         let chain_ref = chain.clone();
         let account = cfg.account.clone();
         let cmd_for_worker = net_handle.cmd_tx.clone();

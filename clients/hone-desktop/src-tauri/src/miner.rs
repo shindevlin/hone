@@ -11,6 +11,13 @@ use std::{fs, net::TcpStream, path::{Path, PathBuf}, process::Command, time::Dur
 #[serde(rename_all = "lowercase")]
 pub enum Role { Clock, Storage, Inference }
 
+impl Role {
+    /// The chain's name for the job ("miner" is AI work).
+    pub fn chain_role(self) -> &'static str {
+        match self { Role::Clock => "clock", Role::Storage => "storage", Role::Inference => "miner" }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Installed {
     pub account: String,
@@ -57,16 +64,23 @@ fn valid_name(n: &str) -> bool {
         && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn env(account: &str) -> [(&'static str, String); 2] {
-    [("HONE_DEVICE_OF", account.into()), ("HONE_CHAIN_ID", "hone".into())]
+/// The extra job switches on hone-node's own loop for it; it stays idle until the owner approves it.
+fn env(account: &str, role: Role) -> Vec<(&'static str, String)> {
+    let mut env = vec![("HONE_DEVICE_OF", account.into()), ("HONE_CHAIN_ID", "hone".into())];
+    match role {
+        Role::Clock => {}
+        Role::Storage => env.push(("HONE_STORAGE", "true".into())),
+        Role::Inference => env.push(("HONE_WORKER", "true".into())),
+    }
+    env
 }
 
 pub async fn install(account: &str, role: Role) -> Result<(), String> {
     if !valid_name(account) {
         return Err("badName".into());
     }
-    // The chain lets a linked device keep time, nothing else yet.
-    if role != Role::Clock {
+    // The chain lets a linked device keep time, and storage or AI work only once it says so.
+    if role != Role::Clock && !crate::link::roles_open().await {
         return Err("later".into());
     }
     let s = status();
@@ -83,7 +97,7 @@ pub async fn install(account: &str, role: Role) -> Result<(), String> {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         }
-        register(&dir, &bin, &env(account))?;
+        register(&dir, &bin, &env(account, role))?;
         let record = Installed { account: account.into(), role, version: release.version.clone(), sha256: release.sha256.clone() };
         fs::write(dir.join("miner.json"), serde_json::to_vec_pretty(&record).unwrap()).map_err(|e| e.to_string())
     };
@@ -232,7 +246,9 @@ mod tests {
 
     #[test]
     fn service_files_run_a_device_of_the_account_never_hold_a_key_and_start_switched_off() {
-        let env = env("josh");
+        assert_eq!(env("josh", Role::Storage).last().unwrap(), &("HONE_STORAGE", "true".to_string()));
+        assert_eq!(env("josh", Role::Inference).last().unwrap(), &("HONE_WORKER", "true".to_string()));
+        let env = env("josh", Role::Clock);
         let files = [unit(Path::new("/home/a b/100%/hone-node"), &env), plist(Path::new("/Users/a&b/hone-node"), &env), script(&env), task(Path::new("C:\\Users\\a&b"), "PC\\a&b")];
         for f in &files { assert!(!f.contains("KEY="), "{f}"); assert!(!f.contains("POSTING"), "{f}"); }
         for f in &files[..3] { for v in ["HONE_DEVICE_OF", "HONE_DATA_DIR", "josh"] { assert!(f.contains(v), "{v} in {f}"); } }

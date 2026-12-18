@@ -376,6 +376,13 @@ pub fn apply_bid(chain: &Chain, entry: &LedgerEntry) -> Result<()> {
     if bidder == &job.requester {
         bail!("requester '{}' cannot bid on their own job '{}'", bidder, job_id);
     }
+    // A linked computer (from LINKED_DEVICE_ROLES_EPOCH) works for its owner: not on the
+    // owner's own jobs, and as a worker only (verifying needs the owner's posting key).
+    let payee = chain.payee(bidder, *epoch);
+    if &payee != bidder {
+        if payee == job.requester { bail!("'{}' cannot bid on its owner's job '{}'", bidder, job_id); }
+        if role != "worker" { bail!("a linked computer bids as a worker only"); }
+    }
     if *fee > job.max_fee {
         bail!("bid fee {} exceeds job max_fee {}", fee, job.max_fee);
     }
@@ -798,7 +805,7 @@ pub fn apply_pay(chain: &Chain, entry: &LedgerEntry) -> Result<()> {
     chain.store.debit(RECYCLE_FUND_ACCOUNT, NATIVE_TOKEN, total_out)?;
 
     if *worker_amount > 0 {
-        chain.store.credit(worker, NATIVE_TOKEN, *worker_amount)?;
+        chain.store.credit(&chain.payee(worker, *epoch), NATIVE_TOKEN, *worker_amount)?;
     }
     for (account, amount) in verifier_payments {
         chain.store.credit(account, NATIVE_TOKEN, *amount)?;

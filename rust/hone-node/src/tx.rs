@@ -38,6 +38,17 @@ fn read_base_fee(chain: &Chain) -> u64 {
 /// For Transfer the economic actor is `from`; for Stake/Unstake/Mine we use the primary actor.
 /// All other entries carry a `signed_by` field we extract from their JSON representation.
 fn entry_fee_payer(entry: &LedgerEntry) -> Option<String> {
+    // A linked computer's work (LINKED_DEVICE_ROLES_EPOCH) is paid for by its owner, like its pay.
+    let worker = match entry {
+        LedgerEntry::StorageHeartbeat { node_id: w, .. } | LedgerEntry::InferenceJobBid { bidder: w, .. }
+        | LedgerEntry::InferenceJobComplete { worker: w, .. } | LedgerEntry::Mine { miner: w, .. } => Some(w),
+        _ => None,
+    };
+    if let Some((owner, _)) = worker.filter(|_| entry.epoch() >= linked_device_roles_epoch())
+        .and_then(|w| hone_types::parse_device_clock_id(w))
+    {
+        return Some(owner.to_owned());
+    }
     match entry {
         LedgerEntry::Transfer  { from,    .. } => Some(from.clone()),
         LedgerEntry::Stake     { account, .. } => Some(account.clone()),
@@ -188,6 +199,8 @@ thread_local! {
 /// Admission (not consensus): may entries signed by this seat enter the pending pool?
 fn seat_admitted(chain: &Chain, seat: &str, owner: &str) -> bool {
     seat_staked(chain, seat, owner) || crate::sensor_seat::backed(chain, seat)
+        || (chain.current_epoch() >= linked_device_roles_epoch()
+            && LINKED_DEVICE_ROLES.iter().any(|r| seat_role_stake(chain, seat, r) > 0))
 }
 
 /// A device seat holds a role stake (clock or decide) placed by its owner.
@@ -195,6 +208,36 @@ pub fn seat_staked(chain: &Chain, seat: &str, owner: &str) -> bool {
     ["clock", "decide"].iter().any(|r| chain.store.state_get(&format!("role_stake:{}:{}:{}", r, seat, owner))
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|j| j["amount"].as_u64()).unwrap_or(0) > 0)
+}
+
+/// LINKED_DEVICE_ROLES_EPOCH (test-overridable).
+pub fn linked_device_roles_epoch() -> u64 {
+    #[cfg(test)]
+    if let Some(v) = TEST_LINKED_EPOCH.with(|c| c.get()) { return v; }
+    hone_types::LINKED_DEVICE_ROLES_EPOCH
+}
+#[cfg(test)]
+thread_local! {
+    pub static TEST_LINKED_EPOCH: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Work a linked computer's seat may take on from LINKED_DEVICE_ROLES_EPOCH ("miner" = AI work).
+pub const LINKED_DEVICE_ROLES: [&str; 2] = ["storage", "miner"];
+
+/// The owner's own stake on its seat for `role` (nobody else can stake on a seat).
+pub fn seat_role_stake(chain: &Chain, seat: &str, role: &str) -> u64 {
+    let Some((owner, _)) = hone_types::parse_device_clock_id(seat) else { return 0 };
+    chain.store.state_get(&format!("role_stake:{}:{}:{}", role, seat, owner))
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|j| j["amount"].as_u64()).unwrap_or(0)
+}
+
+/// From LINKED_DEVICE_ROLES_EPOCH (entry epoch): `id` is a device seat its owner staked for
+/// `role`, and the seat key signed `entry`. Always false before it.
+pub fn seat_role_signed(chain: &Chain, id: &str, role: &str, entry: &LedgerEntry, sig_hex: Option<&str>) -> bool {
+    entry.epoch() >= linked_device_roles_epoch()
+        && seat_role_stake(chain, id, role) > 0
+        && seat_key_signed(chain, id, entry, sig_hex)
 }
 
 /// `signed_by` is a device seat `owner@<pubkey hex>` and `sig_hex` verifies under that key.
@@ -758,7 +801,9 @@ pub fn validate_and_apply(
         // StorageReward). (Also gated by verify_storage_proof, but bind anyway.)
         LedgerEntry::StorageHeartbeat { node_id, signed_by, .. } => {
             if signed_by != node_id { bail!("StorageHeartbeat: signed_by must equal node_id"); }
-            check_node_signature(chain, signed_by, entry, sig_hex)?;
+            if !seat_role_signed(chain, node_id, "storage", entry, sig_hex) {
+                check_node_signature(chain, signed_by, entry, sig_hex)?;
+            }
             chain.apply_entry(entry)?;
         }
         // Commerce: seller owns the store/product.
@@ -923,19 +968,27 @@ pub fn validate_and_apply(
             if signed_by != bidder {
                 bail!("signed_by must equal bidder");
             }
-            require_key(chain, bidder)?;
-            check_nonce(chain, bidder, *nonce)?;
-            check_node_signature(chain, signed_by, entry, sig_hex)?;
-            chain.apply_entry(entry)?;
-            bump_nonce(chain, bidder)?;
+            // A linked computer's seat has no account, so no nonce: a bid is one per
+            // (job, bidder) anyway (inference::apply_bid), and the signature names the job.
+            if seat_role_signed(chain, bidder, "miner", entry, sig_hex) {
+                chain.apply_entry(entry)?;
+            } else {
+                require_key(chain, bidder)?;
+                check_nonce(chain, bidder, *nonce)?;
+                check_node_signature(chain, signed_by, entry, sig_hex)?;
+                chain.apply_entry(entry)?;
+                bump_nonce(chain, bidder)?;
+            }
         }
 
         LedgerEntry::InferenceJobComplete { worker, signed_by, .. } => {
             if signed_by != worker {
                 bail!("signed_by must equal worker");
             }
-            require_key(chain, worker)?;
-            check_node_signature(chain, signed_by, entry, sig_hex)?;
+            if !seat_role_signed(chain, worker, "miner", entry, sig_hex) {
+                require_key(chain, worker)?;
+                check_node_signature(chain, signed_by, entry, sig_hex)?;
+            }
             chain.apply_entry(entry)?;
         }
 
@@ -998,8 +1051,9 @@ pub fn validate_and_apply(
         // clock key, goes through consensus like any node entry (it used to be applied
         // only on the mining node, which alone then paid it).
         LedgerEntry::Mine { miner, .. }
-            if entry.epoch() >= hone_types::NODE_ENTRY_CLOCK_SIG_EPOCH
-                && clock_key_signed(chain, miner, entry, sig_hex) =>
+            if (entry.epoch() >= hone_types::NODE_ENTRY_CLOCK_SIG_EPOCH
+                && clock_key_signed(chain, miner, entry, sig_hex))
+                || seat_role_signed(chain, miner, "miner", entry, sig_hex) =>
         {
             let _guard = chain.write_lock.lock();
             chain.apply_entry(entry)?;
@@ -1597,7 +1651,8 @@ pub fn validate_and_apply(
             if let Some((owner, _)) = hone_types::parse_device_clock_id(node) {
                 let seat_decide = role.as_str() == "decide" && *epoch >= decide_device_seats_epoch();
                 let seat_sensor = role.as_str() == "sensor" && crate::sensor_seat::get(chain, node).is_some();
-                if role.as_str() != "clock" && !seat_decide && !seat_sensor {
+                let seat_work = LINKED_DEVICE_ROLES.contains(&role.as_str()) && *epoch >= linked_device_roles_epoch();
+                if role.as_str() != "clock" && !seat_decide && !seat_sensor && !seat_work {
                     bail!("device ids ('{}') are only valid for the clock role (decide from epoch {})",
                         node, decide_device_seats_epoch());
                 }

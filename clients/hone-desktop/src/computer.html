@@ -83,13 +83,15 @@
   setInterval(async () => { if (document.hidden || busy || !$("form").hidden) return; busy = true; try { await status(); } finally { busy = false; } }, 10000);
   if (!free) return;
 
+  // Storage and AI work: only once the chain lets a linked computer do them (off until then).
+  const open = await invoke("roles_open").catch(() => false);
   const h = await invoke("hardware"), gb = n => new Intl.NumberFormat(honeLang()).format(n) + " GB";
   $("checking").hidden = true;
   $("hw").replaceChildren(...[["processor", `${h.cpu} (${h.cores})`], ["memory", gb(h.memory_gb)], ["disk", gb(h.free_disk_gb)], ["graphics", h.gpu ? `${h.gpu}, ${gb(h.gpu_memory_gb)}` : honeT("none")]]
     .flatMap(([k, v]) => [el("dt", { textContent: honeT(k) }), el("dd", { textContent: v })]));
   $("roles").replaceChildren(...["clock", "storage", "inference"].map(r => el("label", {},
-    el("input", { type: "radio", name: "role", value: r, checked: r === "clock", disabled: r !== "clock" }), el("span", { textContent: honeT(r) }),
-    el("span", { className: "best", textContent: r === h.suggested && r === "clock" ? honeT("best") : "" }), el("small", { textContent: honeT(r + "Sub") + (r === "clock" ? "" : " " + honeT("later")) }))));
+    el("input", { type: "radio", name: "role", value: r, checked: r === "clock", disabled: r !== "clock" && !open }), el("span", { textContent: honeT(r) }),
+    el("span", { className: "best", textContent: r === h.suggested && (r === "clock" || open) ? honeT("best") : "" }), el("small", { textContent: honeT(r + "Sub") + (r === "clock" || open ? "" : " " + honeT("later")) }))));
   $("add").disabled = !account;
 })().catch(e => { document.getElementById("msg").textContent = honeT("failed", { why: e }); });
 </script>

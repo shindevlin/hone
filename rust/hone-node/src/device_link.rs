@@ -16,12 +16,15 @@
 //!   5. GET  /api/device/approved/{seat}         -> the computer sees it and starts
 //!
 //! The chain allows clock work only for device seats, so storage and AI work stay off in this mode.
+//! From LINKED_DEVICE_ROLES_EPOCH (off: u64::MAX) the owner may also stake the seat for `storage`
+//! or `miner` (AI). Then, and only for those roles, the device signs that work with its own key
+//! and sends exactly those entries; its pay goes to the owner.
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -50,15 +53,48 @@ const MAX_SKEW_MS: u64 = 5 * 60_000;
 
 static DEVICE: AtomicBool = AtomicBool::new(false);
 static APPROVED: AtomicBool = AtomicBool::new(false);
+static SEAT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// Extra work the owner approved and the chain allows, as last seen: STORAGE | AI.
+static WORK: AtomicU8 = AtomicU8::new(0);
+const STORAGE: u8 = 1;
+const AI: u8 = 2;
 
 /// This process runs as a device of an account (HONE_DEVICE_OF).
 pub fn on() -> bool { DEVICE.load(Ordering::Relaxed) }
 /// The owner has approved this device, as last seen.
 pub fn is_approved() -> bool { APPROVED.load(Ordering::Relaxed) }
 
+/// May this device do `role` ("storage" or "miner") now?
+pub fn may_work(role: &str) -> bool {
+    let bit = match role { "storage" => STORAGE, "miner" => AI, _ => return false };
+    WORK.load(Ordering::Relaxed) & bit != 0
+}
+
+/// The entries a device signs and sends: its own work for a role it may do. Nothing else.
+pub fn own_work_entry(e: &hone_types::LedgerEntry) -> bool {
+    use hone_types::LedgerEntry as E;
+    let (who, role) = match e {
+        E::StorageHeartbeat { node_id, .. } => (node_id, "storage"),
+        E::InferenceJobBid { bidder, role, .. } if role == "worker" => (bidder, "miner"),
+        E::InferenceJobComplete { worker, .. } => (worker, "miner"),
+        E::Mine { miner, .. } => (miner, "miner"),
+        _ => return false,
+    };
+    SEAT.get() == Some(who) && may_work(role)
+}
+
 /// What a device may send to the network: clock seals, and the questions a follower asks to stay in
-/// sync. Never a ledger entry, and never a clock registration (its seat comes from the owner's stake).
-pub fn may_publish(topic: &str) -> bool { !matches!(topic, "hone/entries" | "hone/clock-hello" | "hone/blocks") }
+/// sync. Never a clock registration (its seat comes from the owner's stake), and no ledger entry
+/// but its own approved work (`own_work_entry`).
+pub fn may_publish(topic: &str, data: &[u8]) -> bool {
+    match topic {
+        "hone/clock-hello" | "hone/blocks" => false,
+        "hone/entries" => serde_json::from_slice::<serde_json::Value>(data).ok()
+            .and_then(|v| serde_json::from_value::<hone_types::LedgerEntry>(v["entry"].clone()).ok())
+            .is_some_and(|e| own_work_entry(&e)),
+        _ => true,
+    }
+}
 
 pub fn seat(account: &str, key: &SigningKey) -> String {
     format!("{account}@{}", hex::encode(key.verifying_key().to_bytes()))
@@ -104,6 +140,7 @@ pub fn start(data_dir: &Path, account: &str) -> Result<(SigningKey, String)> {
     if !valid_account(account) { bail!("HONE_DEVICE_OF is not an account name"); }
     let key = load_or_create_key(data_dir)?;
     let seat = seat(account, &key);
+    let _ = SEAT.set(seat.clone());
     DEVICE.store(true, Ordering::Relaxed);
     Ok((key, seat))
 }
@@ -116,11 +153,19 @@ pub async fn watch(chain: std::sync::Arc<Chain>, seat: String) {
     loop {
         let asked = async {
             let r = http.get(format!("{base}/api/device/approved/{seat}")).send().await.ok()?.error_for_status().ok()?;
-            r.json::<serde_json::Value>().await.ok()?["approved"].as_bool()
+            r.json::<serde_json::Value>().await.ok()
         }.await;
-        let now = asked.unwrap_or_else(|| is_approved() || approved(&chain, &seat));
+        let now = asked.as_ref().and_then(|v| v["approved"].as_bool())
+            .unwrap_or_else(|| is_approved() || approved(&chain, &seat));
         if APPROVED.swap(now, Ordering::Relaxed) != now {
             tracing::info!("[device] {seat}: {}", if now { "approved by its owner, sealing" } else { "approval taken back, not sealing" });
+        }
+        // The public node's answer, else this node's own chain.
+        let roles: Vec<String> = asked.as_ref().and_then(|v| serde_json::from_value(v["roles"].clone()).ok())
+            .unwrap_or_else(|| work_roles(&chain, &seat).into_iter().map(str::to_owned).collect());
+        let work = roles.iter().fold(0, |w, r| w | match r.as_str() { "storage" => STORAGE, "miner" => AI, _ => 0 });
+        if WORK.swap(work, Ordering::Relaxed) != work {
+            tracing::info!("[device] {seat}: extra work now {roles:?}");
         }
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
@@ -235,6 +280,12 @@ fn staked(chain: &Chain, seat: &str) -> u64 {
         .and_then(|j| j["amount"].as_u64()).unwrap_or(0)
 }
 
+/// The extra work the chain lets this seat do now: none before LINKED_DEVICE_ROLES_EPOCH.
+pub fn work_roles(chain: &Chain, seat: &str) -> Vec<&'static str> {
+    if chain.current_epoch() < crate::tx::linked_device_roles_epoch() { return vec![]; }
+    crate::tx::LINKED_DEVICE_ROLES.into_iter().filter(|r| crate::tx::seat_role_stake(chain, seat, r) > 0).collect()
+}
+
 /// The owner signed for this device, and the chain counts it as a clock.
 pub fn approved(chain: &Chain, seat: &str) -> bool {
     chain.current_epoch() >= hone_types::DEVICE_CLOCK_ACTIVATION_EPOCH && staked(chain, seat) >= min_stake(chain)
@@ -274,7 +325,10 @@ pub async fn get_link(State(s): State<AppState>, ConnectInfo(addr): ConnectInfo<
     match found {
         Ok((seat, left)) => (StatusCode::OK, Json(serde_json::json!({
             "seat": seat, "approved": approved(&s.chain, &seat), "expires_in": left.as_secs(),
-            "stake": min_stake(&s.chain).saturating_sub(staked(&s.chain, &seat)) }))),
+            "stake": min_stake(&s.chain).saturating_sub(staked(&s.chain, &seat)),
+            // Storage / AI work (LINKED_DEVICE_ROLES_EPOCH): what the phone offers, and sets aside per job.
+            "roles_open": s.chain.current_epoch() >= crate::tx::linked_device_roles_epoch(),
+            "role_stake": min_stake(&s.chain) }))),
         Err(e) => refuse(e),
     }
 }
@@ -283,7 +337,8 @@ pub async fn get_link(State(s): State<AppState>, ConnectInfo(addr): ConnectInfo<
 pub async fn get_approved(State(s): State<AppState>, UrlPath(seat): UrlPath<String>) -> Json<serde_json::Value> {
     let yes = approved(&s.chain, &seat);
     if yes { s.links.lock().waiting.remove(&seat); }
-    Json(serde_json::json!({ "seat": seat, "approved": yes }))
+    let roles_open = s.chain.current_epoch() >= crate::tx::linked_device_roles_epoch();
+    Json(serde_json::json!({ "seat": seat, "approved": yes, "roles_open": roles_open, "roles": work_roles(&s.chain, &seat) }))
 }
 
 pub type SharedLinks = std::sync::Arc<Mutex<Links>>;
@@ -415,11 +470,103 @@ mod tests {
 
     #[test]
     fn a_device_publishes_no_entries_and_proxies_are_believed_only_on_loopback() {
-        assert!(may_publish("hone/seals") && may_publish("hone/consensus"));
-        assert!(!may_publish("hone/entries") && !may_publish("hone/clock-hello") && !may_publish("hone/blocks"));
+        assert!(may_publish("hone/seals", b"") && may_publish("hone/consensus", b""));
+        assert!(!may_publish("hone/entries", b"") && !may_publish("hone/clock-hello", b"") && !may_publish("hone/blocks", b""));
         let mut h = HeaderMap::new();
         h.insert("x-forwarded-for", "1.1.1.1, 10.0.0.9".parse().unwrap());
         assert_eq!(client_ip("127.0.0.1:1".parse().unwrap(), &h), ip(9), "the address our own web server added");
         assert_eq!(client_ip("10.0.0.5:1".parse().unwrap(), &h), ip(5));
+    }
+
+    /// LINKED_DEVICE_ROLES_EPOCH: off, nothing changes; on, the owner alone opens storage and AI
+    /// work on its seat, the seat signs that work, and the pay goes to the owner.
+    #[test]
+    fn storage_and_ai_work_on_a_linked_computer_is_gated_and_pays_the_owner() {
+        use crate::tx::TEST_LINKED_EPOCH;
+        struct Reset;
+        impl Drop for Reset { fn drop(&mut self) { TEST_LINKED_EPOCH.with(|c| c.set(None)); } }
+        let _reset = Reset;
+        let (c, _d) = chain();
+        let (dev, seat) = (key(7), seat("josh", &key(7)));
+        let beat = |c: &Chain| LedgerEntry::StorageHeartbeat { node_id: seat.clone(), epoch: c.current_epoch(),
+            bytes_proven: 1 << 30, query_count: 0, challenge_response: None, tier: Some(1), signed_by: seat.clone() };
+
+        // Off (the shipped value): refused exactly as before, and no extra work offered.
+        for role in ["storage", "miner"] {
+            let e = stake(&c, &key(2), &seat, role, "josh", 5 * HONE).unwrap_err().to_string();
+            assert!(e.contains("are only valid for the clock role (decide from epoch"), "{e}");
+        }
+        assert!(work_roles(&c, &seat).is_empty());
+
+        // On.
+        TEST_LINKED_EPOCH.with(|cell| cell.set(Some(EPOCH)));
+        assert!(stake(&c, &dev, &seat, "storage", "josh", HONE).is_err(), "the device can't open work itself");
+        assert!(stake(&c, &key(1), &seat, "storage", "josh", HONE).is_err(), "nor can the posting key");
+        c.store.credit("sam", NATIVE_TOKEN, HONE).unwrap();
+        let e = stake(&c, &key(2), &seat, "storage", "sam", HONE).unwrap_err().to_string();
+        assert!(e.contains("only 'josh'"), "{e}");
+        assert!(stake(&c, &key(2), &seat, "sensor", "josh", HONE).is_err(), "other roles stay closed");
+        assert!(signed(&c, &dev, &beat(&c)).is_err(), "no storage stake yet");
+        stake(&c, &key(2), &seat, "storage", "josh", HONE).unwrap();
+        assert_eq!(work_roles(&c, &seat), ["storage"]);
+        assert!(signed(&c, &key(8), &beat(&c)).is_err(), "another key");
+        signed(&c, &dev, &beat(&c)).unwrap();
+        assert!(c.store.state_get(&format!("storage_beat:{EPOCH}:{seat}")).is_some());
+        assert!(c.store.get_account(&seat).unwrap().is_none(), "the seat never becomes an account");
+
+        // The pay is the owner's.
+        let before = c.get_balance("josh", NATIVE_TOKEN);
+        c.apply_entry(&LedgerEntry::StorageReward { node_id: seat.clone(), amount: 11, epoch: EPOCH }).unwrap();
+        c.apply_entry(&LedgerEntry::MineReward { miner: seat.clone(), amount: 13, epoch: EPOCH }).unwrap();
+        assert_eq!(c.get_balance("josh", NATIVE_TOKEN), before + 24);
+        assert_eq!(c.get_balance(&seat, NATIVE_TOKEN), 0);
+
+        // AI: bid, do and get paid for someone else's job, as a worker only; never the owner's own.
+        stake(&c, &key(2), &seat, "miner", "josh", HONE).unwrap();
+        assert_eq!(work_roles(&c, &seat), ["storage", "miner"]);
+        let post = |id: &str, who: &str| LedgerEntry::InferenceJobPost { job_id: id.into(), requester: who.into(),
+            model: "m".into(), mode: "solo".into(), input_hash: "h".into(), max_fee: 50, min_reputation: 0,
+            bid_window_epochs: 2, deadline_epoch: EPOCH + 10, epoch: EPOCH, nonce: 1, signed_by: who.into(),
+            persist_on_fs: None, fs_fee: None, min_verifiers: None, node_fingerprint: None };
+        c.apply_entry(&post("j1", "sam")).unwrap();
+        c.apply_entry(&post("j2", "josh")).unwrap();
+        let bid = |id: &str, role: &str| LedgerEntry::InferenceJobBid { job_id: id.into(), bidder: seat.clone(), fee: 40,
+            role: role.into(), epoch: EPOCH, nonce: 1, signed_by: seat.clone() };
+        assert!(signed(&c, &dev, &bid("j2", "worker")).is_err(), "its owner's job");
+        assert!(signed(&c, &dev, &bid("j1", "verifier")).is_err(), "verifying needs the owner's key");
+        assert!(signed(&c, &key(8), &bid("j1", "worker")).is_err(), "another key");
+        signed(&c, &dev, &bid("j1", "worker")).unwrap();
+        c.apply_entry(&LedgerEntry::InferenceJobAward { job_id: "j1".into(), winner: seat.clone(), role: "worker".into(),
+            fee: 40, epoch: EPOCH }).unwrap();
+        signed(&c, &dev, &LedgerEntry::InferenceJobComplete { job_id: "j1".into(), worker: seat.clone(),
+            result_hash: "r".into(), latency_ms: 1, epoch: EPOCH, signed_by: seat.clone() }).unwrap();
+        let before = c.get_balance("josh", NATIVE_TOKEN);
+        c.apply_entry(&LedgerEntry::InferenceJobPay { job_id: "j1".into(), worker: seat.clone(), worker_amount: 40,
+            verifier_payments: vec![], reviewer_payments: vec![], recycle_amount: 0, refund_amount: 10,
+            dissenter_slashes: vec![], epoch: EPOCH }).unwrap();
+        assert_eq!(c.get_balance("josh", NATIVE_TOKEN), before + 40);
+        assert_eq!(c.get_balance(&seat, NATIVE_TOKEN), 0);
+
+        // What the device itself may send: its own approved work only.
+        let _ = SEAT.set(seat.clone());
+        let wire = |e: &LedgerEntry| serde_json::to_vec(&serde_json::json!({ "entry": e })).unwrap();
+        WORK.store(0, Ordering::Relaxed);
+        assert!(!may_publish("hone/entries", &wire(&beat(&c))), "not before the owner's approval is seen");
+        WORK.store(STORAGE, Ordering::Relaxed);
+        assert!(may_publish("hone/entries", &wire(&beat(&c))));
+        assert!(!may_publish("hone/entries", &wire(&bid("j1", "worker"))), "AI not approved");
+        let mut other = beat(&c);
+        if let LedgerEntry::StorageHeartbeat { node_id, signed_by, .. } = &mut other { *node_id = "josh".into(); *signed_by = "josh".into(); }
+        assert!(!may_publish("hone/entries", &wire(&other)), "never in the owner's name");
+        WORK.store(0, Ordering::Relaxed);
+
+        // Unstaking ends it; switched off again, a seat is paid as itself, as before.
+        let nonce = c.store.get_account("josh").unwrap().unwrap()["nonce"].as_u64().unwrap() + 1;
+        signed(&c, &key(2), &LedgerEntry::NodeRoleUnstake { node: seat.clone(), role: "storage".into(), staker: "josh".into(),
+            amount: HONE, epoch: c.current_epoch(), nonce, signed_by: "josh".into() }).unwrap();
+        assert!(signed(&c, &dev, &beat(&c)).is_err());
+        TEST_LINKED_EPOCH.with(|cell| cell.set(None));
+        c.apply_entry(&LedgerEntry::StorageReward { node_id: seat.clone(), amount: 5, epoch: EPOCH }).unwrap();
+        assert_eq!(c.get_balance(&seat, NATIVE_TOKEN), 5);
     }
 }

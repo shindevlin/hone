@@ -7,7 +7,12 @@ object DeviceLink {
     const val CODE_LEN = 8
     private val SEAT_KEY = Regex("[0-9a-f]{64}")
 
-    data class Ask(val seat: String, val approved: Boolean, val stake: Long)
+    /** `rolesOpen`: the chain lets a linked computer store data or do AI work too (LINKED_DEVICE_ROLES_EPOCH),
+     *  for `roleStake` set aside per job. Off until then. */
+    data class Ask(val seat: String, val approved: Boolean, val stake: Long, val rolesOpen: Boolean = false, val roleStake: Long = 0)
+
+    /** Jobs a linked computer can do: chain role to the words shown. "miner" is the chain's name for AI work. */
+    val JOBS = listOf("clock" to "Timekeeper (clock)", "storage" to "Storage", "miner" to "AI work")
 
     fun clean(code: String) = code.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }.uppercase()
 
@@ -26,7 +31,9 @@ object DeviceLink {
     fun read(account: String, body: String): Ask {
         val o = JSONObject(body)
         val seat = o.getString("seat")
-        val ask = Ask(seat, o.getBoolean("approved"), o.getLong("stake"))
+        val open = o.optBoolean("roles_open", false)
+        val ask = Ask(seat, o.getBoolean("approved"), o.getLong("stake"), open, if (open) o.optLong("role_stake", 0) else 0)
+        require(!open || ask.roleStake > 0) { "The network gave no amount to set aside. Try again." }
         require(seat.startsWith("$account@") && SEAT_KEY.matches(seat.removePrefix("$account@"))) { "That computer asked for another account" }
         require(ask.approved || ask.stake > 0) { "The network gave no amount to set aside. Try again." }
         return ask

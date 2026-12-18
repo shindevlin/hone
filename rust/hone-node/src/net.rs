@@ -996,7 +996,7 @@ impl Network {
         t_clock_hello: &gossipsub::IdentTopic,
     ) {
         match cmd {
-            NetCmd::Broadcast { topic, .. } if crate::device_link::on() && !crate::device_link::may_publish(topic) => {}
+            NetCmd::Broadcast { topic, data } if crate::device_link::on() && !crate::device_link::may_publish(topic, &data) => {}
             NetCmd::Broadcast { topic, data } => {
                 let ident_topic = match topic {
                     TOPIC_BLOCKS     => t_blocks.clone(),

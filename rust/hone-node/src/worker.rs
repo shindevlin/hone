@@ -42,6 +42,10 @@ pub async fn run_worker(
 
     loop {
         let epoch = chain.current_epoch();
+        if crate::device_link::on() && !crate::device_link::may_work("miner") {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            continue;
+        }
 
         bid_on_posted_jobs(&chain, &account, epoch, &cmd_tx, &udp).await;
         execute_awarded_jobs(&chain, &account, epoch, &cmd_tx, &mut completed).await;

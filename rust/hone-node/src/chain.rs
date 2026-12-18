@@ -1153,7 +1153,7 @@ impl Chain {
 
             LedgerEntry::Mine { miner, epoch, model, input_tokens, output_tokens, tool_calls, hw_tier, output_hash, job_id, node_version, software_hash, model_hash } => {
                 self.touch_alive(miner, *epoch);
-                self.ensure_account(miner, *epoch)?;
+                self.ensure_account(&self.payee(miner, *epoch), *epoch)?;
                 // Epoch freshness check: reject Mine entries more than 3 epochs stale.
                 // This allows slow models (26B+) that span 2-3 epochs to still submit.
                 // Far-past entries would never reach the reward scan so there's no benefit
@@ -1256,14 +1256,15 @@ impl Chain {
             }
 
             LedgerEntry::MineReward { miner, amount, epoch } => {
-                self.ensure_account(miner, *epoch)?;
+                let payee = self.payee(miner, *epoch);
+                self.ensure_account(&payee, *epoch)?;
                 if era(*epoch) >= RECYCLE_ERA {
                     // Era 5+: transfer from recycle fund rather than minting.
                     self.store.debit(RECYCLE_FUND_ACCOUNT, NATIVE_TOKEN, *amount)
                         .map_err(|e| anyhow::anyhow!("recycle fund insufficient for era-5 reward: {}", e))?;
                 }
                 let node_credit = self.distribute_role_backer_reward("miner", miner, *amount)?;
-                self.store.credit(miner, NATIVE_TOKEN, node_credit)?;
+                self.store.credit(&payee, NATIVE_TOKEN, node_credit)?;
                 info!("mine reward: {} hunits → {} (epoch {})", amount, miner, epoch);
             }
 
@@ -1815,7 +1816,7 @@ impl Chain {
             // T2-4: when proof is valid, effective_bytes = total_chunks × chunk_size, not
             // self-declared bytes_proven. This prevents inflated reward claims.
             LedgerEntry::StorageHeartbeat { node_id, epoch, bytes_proven, query_count, challenge_response, tier, .. } => {
-                self.ensure_account(node_id, *epoch)?;
+                self.ensure_account(&self.payee(node_id, *epoch), *epoch)?;
                 let (proof_valid, proven_chunks) = challenge_response.as_ref()
                     .map(|p| (verify_storage_proof(&self.store, p, node_id, *epoch, *bytes_proven), p.total_chunks))
                     .unwrap_or((false, 0));
@@ -2795,8 +2796,9 @@ impl Chain {
 
             // ── Layer B epoch rewards ─────────────────────────────────────────
             LedgerEntry::StorageReward { node_id, amount, epoch } => {
-                self.ensure_account(node_id, *epoch)?;
-                self.store.credit(node_id, NATIVE_TOKEN, *amount)?;
+                let payee = self.payee(node_id, *epoch);
+                self.ensure_account(&payee, *epoch)?;
+                self.store.credit(&payee, NATIVE_TOKEN, *amount)?;
             }
             LedgerEntry::SensorReward { node_id, amount, epoch } => {
                 self.ensure_account(node_id, *epoch)?;
@@ -4225,6 +4227,15 @@ impl Chain {
             return "sealed";
         }
         "pending"
+    }
+
+    /// Who is paid for work done as `id`: from LINKED_DEVICE_ROLES_EPOCH a linked computer's
+    /// seat `owner@<key>` works for its owner (no account is made for the seat). `id` before it.
+    pub fn payee(&self, id: &str, epoch: u64) -> AccountId {
+        if epoch >= crate::tx::linked_device_roles_epoch() {
+            if let Some((owner, _)) = hone_types::parse_device_clock_id(id) { return owner.to_string(); }
+        }
+        id.to_string()
     }
 
     fn ensure_account(&self, account: &AccountId, epoch: u64) -> Result<()> {
