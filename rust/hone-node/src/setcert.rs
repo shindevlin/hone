@@ -848,7 +848,7 @@ mod tests {
             let votes = who.iter().map(|v| (v.to_string(), format!("{v}|{}", sha(d.as_bytes())))).collect();
             let c = Cert { epoch: t, round: 0, prev: prev.clone(), content, votes };
             prev = c.digest("hone-test");
-            assert!(e.restore_final(c, &vs, &verify), "restore {t}");
+            e.final_.insert(t, c); // live line has no restore_final (durable certs not shipped)
         }
         // normal case
         let v = e.signers_view(1_260, 1_261);
