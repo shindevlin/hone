@@ -34,8 +34,7 @@ services:
     restart: unless-stopped
     volumes:
       - ollama_models:/root/.ollama
-    ports:
-      - "11434:11434"
+    # No published port: Ollama has no login, and the node reaches it inside this network.
 
   hone:
     # Load this image locally first:
@@ -79,7 +78,7 @@ services:
       HONE_SEED_PEERS: ${HONE_SEED_PEERS:-wss://hone-relay.shindevlin.workers.dev/ws}
       HONE_RELAY_URL: ${HONE_RELAY_URL:-wss://hone-relay.shindevlin.workers.dev/ws}
     ports:
-      - "3000:3000"    # HTTP API (routes, wallet, commerce, services)
+      - "127.0.0.1:3000:3000"  # this computer only: HTTP API (routes, wallet, commerce, services)
       - "4242:4242"    # Explorer
       - "4243:4243"    # HONE-FS storage host HTTP
       - "6942:6942"    # P2P miner

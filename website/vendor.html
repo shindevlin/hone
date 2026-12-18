@@ -724,7 +724,7 @@
             <li><b>JWT Bearer token</b> — generated at login</li>
             <li><b>Posting key</b> — <code style="background:var(--bg2);padding:2px 6px;border-radius:3px">Authorization: PostingKey account:hex64key</code></li>
           </ul>
-          <p>Transactions are recorded on-chain. Your posting key never leaves your device.</p>
+          <p>Transactions are recorded on-chain. Signing in sends your posting key to this site's store server.</p>
         </div>
       </div>
     </div>
@@ -959,7 +959,7 @@
       <label>Posting Key (64 hex characters)</label>
       <input id="login-posting-key" type="password" placeholder="0000…0001" autocomplete="current-password"
              onkeydown="if(event.key==='Enter')submitVendorLogin()" />
-      <div class="hint">Your posting key never leaves this device. It's used to sign store entries on-chain.</div>
+      <div class="hint">Signing in sends your posting key to this site's store server, which signs store entries with it.</div>
     </div>
     <div class="login-err" id="login-err"></div>
     <button class="login-btn" onclick="submitVendorLogin()">Sign In →</button>
@@ -971,11 +971,10 @@
 
 <script>
 // ── NODE CONFIGURATION ───────────────────────────────────────────────────────
-var HONE_NODE = (function() {
-  var p = new URLSearchParams(window.location.search).get('node');
-  if (p) { var n = p.replace(/\/$/, ''); localStorage.setItem('hone_node', n); return n; }
-  return (localStorage.getItem('hone_node') || '').replace(/\/$/, '');
-})();
+// Same origin only. The posting key is sent to this address, so it must never come from a link
+// or from storage (an old ?node= link may have left another host there).
+var HONE_NODE = '';
+localStorage.removeItem('hone_node');
 
 // ── NODE SELECTOR ────────────────────────────────────────────────────────────
 function updateNodeIndicator() {

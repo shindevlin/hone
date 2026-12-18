@@ -43,6 +43,7 @@ export default {
 export class HONERelay {
   constructor(state, env) {
     this.state = state;
+    this.key = env.RELAY_API_KEY || '';  // wrangler secret put RELAY_API_KEY; unset = closed
     this.peers = new Map(); // ws → { nodeId, connectedAt, lastSeen, msgCount }
   }
 
@@ -65,8 +66,8 @@ export class HONERelay {
     // Requires Bearer token authorization
     if (url.pathname === '/v1/inference' && request.method === 'POST') {
       const auth = request.headers.get('Authorization');
-      if (!auth || !auth.startsWith('Bearer hone_')) {
-        return new Response(JSON.stringify({ error: 'Authorization required. Use Bearer hone_<key>' }), {
+      if (!this.key || auth !== 'Bearer ' + this.key) {
+        return new Response(JSON.stringify({ error: 'Authorization required. Use Bearer <key>' }), {
           status: 401, headers: cors,
         });
       }

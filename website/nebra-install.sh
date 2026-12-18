@@ -19,7 +19,7 @@
 set -e
 
 HONE_REPO="https://github.com/shindevlin/hone.git"
-HONE_BRANCH="main"
+HONE_COMMIT="55aa35ed5a3f7cd9b0f21796d56f436dfbf0b252"  # the reviewed commit this installs; change it with every release
 HONE_DIR="$HOME/hone"
 SERVICE_NAME="hone-nebra"
 NVM_VERSION="v0.39.7"
@@ -138,11 +138,13 @@ fi
 # ─── Clone/update repo ──────────────────────────────────────────
 if [[ -d "$HONE_DIR/.git" ]]; then
   info "Updating existing hone repo at $HONE_DIR..."
-  git -C "$HONE_DIR" fetch origin "$HONE_BRANCH" --quiet
-  git -C "$HONE_DIR" reset --hard "origin/$HONE_BRANCH" --quiet
+  git -C "$HONE_DIR" fetch --depth 1 "$HONE_REPO" "$HONE_COMMIT" --quiet
+  git -C "$HONE_DIR" reset --hard "$HONE_COMMIT" --quiet
 else
   info "Cloning hone repo to $HONE_DIR..."
-  git clone --branch "$HONE_BRANCH" --depth 1 "$HONE_REPO" "$HONE_DIR"
+  git init --quiet "$HONE_DIR"
+  git -C "$HONE_DIR" fetch --depth 1 "$HONE_REPO" "$HONE_COMMIT" --quiet
+  git -C "$HONE_DIR" checkout --quiet "$HONE_COMMIT"
 fi
 success "Repo ready at $HONE_DIR"
 

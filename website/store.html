@@ -1480,13 +1480,10 @@
 <script>
 // ── NODE CONFIGURATION ───────────────────────────────────────────────────────
 // HONE_NODE is the base URL of the HONE node serving the API.
-// Defaults to '' (same origin) for local users, but can be pointed at any
-// public HONE gateway via ?node= query param or the node selector below.
-var HONE_NODE = (function() {
-  var p = new URLSearchParams(window.location.search).get('node');
-  if (p) { var n = p.replace(/\/$/, ''); localStorage.setItem('hone_node', n); return n; }
-  return (localStorage.getItem('hone_node') || '').replace(/\/$/, '');
-})();
+// Same origin only. The posting key is sent to this address, so it must never come from a link
+// or from storage (an old ?node= link may have left another host there).
+var HONE_NODE = '';
+localStorage.removeItem('hone_node');
 
 // ── NODE SELECTOR ────────────────────────────────────────────────────
 function updateNodeIndicator() {

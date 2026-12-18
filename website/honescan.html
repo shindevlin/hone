@@ -138,6 +138,16 @@
 <script>
 const API = '';  // same origin
 
+// Everything from the chain goes through esc(); names go in data-account, never inside onclick.
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('[data-account]'), b = ev.target.closest('[data-block]');
+  if (a) showAccount(a.dataset.account);
+  else if (b) showBlock(b.dataset.block);
+});
+
 async function get(path) {
   const r = await fetch(API + path);
   if (!r.ok) throw new Error(r.status);
@@ -171,7 +181,7 @@ function txBadge(type) {
   if (t.includes('unstake')) return `<span class="badge badge-unstake">Unstake</span>`;
   if (t.includes('reward') || t.includes('mine') || t.includes('clock')) return `<span class="badge badge-reward">Reward</span>`;
   if (t.includes('inference') || t.includes('job')) return `<span class="badge badge-inference">Inference</span>`;
-  return `<span class="badge badge-other">${type || '?'}</span>`;
+  return `<span class="badge badge-other">${esc(type || '?')}</span>`;
 }
 
 async function loadStats() {
@@ -200,10 +210,10 @@ async function loadBlocks() {
     const blocks = (data.blocks || []).filter(b => b.epoch > 0);
     tbody.innerHTML = blocks.slice(0, 15).map(b => `
       <tr>
-        <td><span class="epoch-link" onclick="showBlock(${b.epoch})">${b.epoch.toLocaleString()}</span></td>
+        <td><span class="epoch-link" data-block="${esc(b.epoch)}">${esc(b.epoch.toLocaleString())}</span></td>
         <td style="color:var(--muted)">${timeAgo(b.timestamp_ms)}</td>
-        <td>${b.entry_count ?? 0}</td>
-        <td><span class="addr" onclick="showAccount('${b.miner}')">${b.miner ? shortAddr(b.miner) : '—'}</span></td>
+        <td>${esc(b.entry_count ?? 0)}</td>
+        <td><span class="addr" data-account="${esc(b.miner)}">${esc(shortAddr(b.miner))}</span></td>
       </tr>
     `).join('');
   } catch(e) {
@@ -238,10 +248,10 @@ function renderTxns(txns, tbodyId) {
     const epoch = t._epoch || t.epoch || inner.epoch || '';
     return `<tr>
       <td>${txBadge(type)}</td>
-      <td><span class="addr" onclick="showAccount('${from}')">${shortAddr(from)}</span></td>
-      <td><span class="addr" onclick="showAccount('${to}')">${shortAddr(to)}</span></td>
+      <td><span class="addr" data-account="${esc(from)}">${esc(shortAddr(from))}</span></td>
+      <td><span class="addr" data-account="${esc(to)}">${esc(shortAddr(to))}</span></td>
       <td class="amount-pos">${amt != null ? hunits(amt) : '—'}</td>
-      <td><span class="epoch-link" onclick="showBlock(${epoch})">${epoch.toLocaleString ? epoch.toLocaleString() : epoch}</span></td>
+      <td><span class="epoch-link" data-block="${esc(epoch)}">${esc(epoch.toLocaleString ? epoch.toLocaleString() : epoch)}</span></td>
     </tr>`;
   }).join('');
 }
@@ -249,7 +259,7 @@ function renderTxns(txns, tbodyId) {
 async function showBlock(epoch) {
   if (!epoch) return;
   try {
-    const data = await get(`/api/block/${epoch}`);
+    const data = await get(`/api/block/${encodeURIComponent(epoch)}`);
     const detail = document.getElementById('detail');
     document.getElementById('detail-title').textContent = `Block / Epoch ${epoch}`;
     document.getElementById('detail-pre').textContent = JSON.stringify(data, null, 2);
@@ -264,10 +274,10 @@ async function showAccount(account) {
   if (!account) return;
   try {
     const [acct, hist] = await Promise.all([
-      get(`/api/account/${account}`),
-      get(`/api/account/${account}/history?limit=50`),
+      get(`/api/account/${encodeURIComponent(account)}`),
+      get(`/api/account/${encodeURIComponent(account)}/history?limit=50`),
     ]);
-    const bal = await get(`/api/balance/${account}`);
+    const bal = await get(`/api/balance/${encodeURIComponent(account)}`);
     const combined = { account: acct, balance: bal, history: hist.entries };
     const detail = document.getElementById('detail');
     document.getElementById('detail-title').textContent = `Account: ${account}`;

@@ -1,0 +1,25 @@
+# Caddy snippet for honemesh.net and its subdomains (ferryvps). Not installed: Cerberus adds it.
+# In the Caddyfile:  import /etc/caddy/honemesh-security.caddy   then, inside each site block:  import honemesh_security
+# Check with `caddy validate`, then reload. Undo: remove the import lines and reload.
+#
+# Port 80 must also be open on the firewall and answered by Caddy (it redirects to https by itself).
+# On 16 Dec 2026 port 80 did not answer from outside.
+(honemesh_security) {
+	header {
+		# One day first. Raise to 31536000 after a week without trouble: browsers remember this.
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		# Blocks framing, plugins and <base> tricks. The pages still use inline scripts, so script-src has to wait
+		# until those move into files.
+		Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+		-Server
+	}
+	# Served from the website folder by accident.
+	@private path /serve.js /.git* /.env*
+	respond @private 404
+}
+
+# The /chain/api allowlist: keep it to these methods, and tell the node the request came from outside (Caddy's
+# reverse_proxy sets X-Forwarded-For by itself; do not remove it, the node's operator routes depend on it).

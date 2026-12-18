@@ -24,6 +24,20 @@ app.use((req, res, next) => {
   next();
 });
 
+// The node trusts 127.0.0.1 for its operator routes, and everything here reaches it from there. This
+// header tells it the request came from outside.
+function proxied(req) {
+  const before = req.headers["x-forwarded-for"];
+  return { ...req.headers, "x-forwarded-for": (before ? before + ", " : "") + req.socket.remoteAddress };
+}
+
+// This file sits in the folder it serves.
+app.use((req, res, next) => {
+  let name;
+  try { name = path.basename(decodeURIComponent(req.path)); } catch { return res.sendStatus(400); }
+  return /^serve\.js/i.test(name) ? res.sendStatus(404) : next();
+});
+
 // Proxy /api/* to the HONE API for sensor nodes and bot endpoints
 app.use("/api", (req, res) => {
   const options = {
@@ -31,7 +45,7 @@ app.use("/api", (req, res) => {
     port: API_PORT,
     path: "/api" + req.url,
     method: req.method,
-    headers: req.headers,
+    headers: proxied(req),
   };
   const proxyReq = http.request(options, (proxyRes) => {
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
@@ -56,7 +70,7 @@ app.use("/v1", (req, res) => {
     port: API_PORT,
     path: "/v1" + req.url,
     method: req.method,
-    headers: req.headers,
+    headers: proxied(req),
   };
   const proxyReq = http.request(options, (proxyRes) => {
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
@@ -76,7 +90,7 @@ app.use("/node", (req, res) => {
     port: API_PORT,
     path: "/api/node" + req.url,
     method: req.method,
-    headers: req.headers,
+    headers: proxied(req),
   };
   const proxyReq = http.request(options, (proxyRes) => {
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
@@ -95,7 +109,7 @@ app.use("/public", (req, res) => {
     port: API_PORT,
     path: "/public" + req.url,
     method: req.method,
-    headers: req.headers,
+    headers: proxied(req),
   };
   const proxyReq = http.request(options, (proxyRes) => {
     res.writeHead(proxyRes.statusCode, proxyRes.headers);

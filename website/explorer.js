@@ -49,7 +49,7 @@ function badgeRole(role) {
     miner: "badge-miner", storage: "badge-storage",
     clock: "badge-clock", sensor: "badge-sensor",
   };
-  return `<span class="badge ${map[role] || "badge-tx"}">${role}</span>`;
+  return `<span class="badge ${map[role] || "badge-tx"}">${escHtml(role)}</span>`;
 }
 
 function entryTypeBadge(type) {
@@ -59,7 +59,7 @@ function entryTypeBadge(type) {
     : type.includes("Clock") || type.includes("CLOCK") ? "badge-clock"
     : type.includes("Sensor") || type.includes("SENSOR") ? "badge-sensor"
     : "badge-tx";
-  return `<span class="badge ${cls}">${type.replace(/_/g, " ")}</span>`;
+  return `<span class="badge ${cls}">${escHtml(type.replace(/_/g, " "))}</span>`;
 }
 
 // ─── DOM helpers ──────────────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ function empty(id, msg = "No data found.") {
 }
 
 function escHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 // ─── Router ────────────────────────────────────────────────────────────────────
@@ -97,6 +97,13 @@ function showView(name) {
     a.classList.toggle("active", a.dataset.view === name);
   });
 }
+
+// Links carry their target in data-go. Names from the chain must never be put inside onclick: the
+// browser undoes the HTML escaping before it runs the script.
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest && ev.target.closest("[data-go]");
+  if (a) navigate(a.dataset.go);
+});
 
 function navigate(hash) {
   window.location.hash = hash;
@@ -215,10 +222,10 @@ function renderRecentBlocks(blocks) {
         </tr></thead>
         <tbody>${blocks.map(b => `
           <tr>
-            <td><a class="link" onclick="navigate('#block/${b.epoch}')">${fmtInt(b.epoch)}</a></td>
+            <td><a class="link" data-go="#block/${escHtml(b.epoch)}">${fmtInt(b.epoch)}</a></td>
             <td style="color:var(--text-dim)">${fmtAge(b.timestamp_ms)}</td>
-            <td><a class="link" onclick="navigate('#account/${escHtml(b.miner || '')}')">${escHtml(b.miner || "—")}</a></td>
-            <td>${b.entry_count}</td>
+            <td><a class="link" data-go="#account/${escHtml(b.miner || '')}">${escHtml(b.miner || "—")}</a></td>
+            <td>${escHtml(b.entry_count)}</td>
           </tr>`).join("")}
         </tbody>
       </table>
@@ -240,9 +247,9 @@ function renderRecentActivity(entries) {
     const acct = e.to || e.from || e.account || "—";
     const epoch = e.epoch || e._epoch || "—";
     return `<tr>
-            <td><a class="link" onclick="navigate('#block/${epoch}')">${fmtInt(epoch)}</a></td>
+            <td><a class="link" data-go="#block/${escHtml(epoch)}">${fmtInt(epoch)}</a></td>
             <td>${entryTypeBadge(e.type)}</td>
-            <td><a class="link" onclick="navigate('#account/${escHtml(acct)}')">${escHtml(acct)}</a></td>
+            <td><a class="link" data-go="#account/${escHtml(acct)}">${escHtml(acct)}</a></td>
             <td>${e.amount != null ? fmt(e.amount, 4) + " HONE" : "—"}</td>
           </tr>`;
   }).join("")}
@@ -273,12 +280,12 @@ async function loadBlocks() {
           </tr></thead>
           <tbody>${blocks.map(b => `
             <tr>
-              <td><a class="link" onclick="navigate('#block/${b.epoch}')">${fmtInt(b.epoch)}</a></td>
+              <td><a class="link" data-go="#block/${escHtml(b.epoch)}">${fmtInt(b.epoch)}</a></td>
               <td style="color:var(--text-dim);font-size:12px">${fmtDate(b.timestamp_ms)}</td>
-              <td><a class="link" onclick="navigate('#account/${escHtml(b.miner || '')}')">${escHtml(b.miner || "—")}</a></td>
-              <td>${b.entry_count}</td>
+              <td><a class="link" data-go="#account/${escHtml(b.miner || '')}">${escHtml(b.miner || "—")}</a></td>
+              <td>${escHtml(b.entry_count)}</td>
               <td style="font-size:11px">${(b.entry_types || []).map(t => entryTypeBadge(t)).join(" ")}</td>
-              <td style="font-size:11px;color:var(--text-dim)">${b.status || "—"}</td>
+              <td style="font-size:11px;color:var(--text-dim)">${escHtml(b.status || "—")}</td>
             </tr>`).join("")}
           </tbody>
         </table>
@@ -332,8 +339,8 @@ async function loadBlockDetail(num) {
             <tbody>${entries.map(e => `
               <tr>
                 <td>${entryTypeBadge(e.type)}</td>
-                <td>${e.from ? `<a class="link" onclick="navigate('#account/${escHtml(e.from)}')">${escHtml(e.from)}</a>` : "—"}</td>
-                <td>${(e.to || e.account) ? `<a class="link" onclick="navigate('#account/${escHtml(e.to || e.account)}')">${escHtml(e.to || e.account)}</a>` : "—"}</td>
+                <td>${e.from ? `<a class="link" data-go="#account/${escHtml(e.from)}">${escHtml(e.from)}</a>` : "—"}</td>
+                <td>${(e.to || e.account) ? `<a class="link" data-go="#account/${escHtml(e.to || e.account)}">${escHtml(e.to || e.account)}</a>` : "—"}</td>
                 <td>${e.amount != null ? fmt(e.amount, 8) + " HONE" : "—"}</td>
                 <td style="color:var(--text-dim);font-size:11px">${escHtml(e.memo || "")}</td>
               </tr>`).join("")}
@@ -401,9 +408,9 @@ async function loadAccount(name) {
           <span class="dk">Account</span>
           <span class="dv mono">${escHtml(acct.account)}</span>
           <span class="dk">Nonce</span>
-          <span class="dv">${acct.nonce || 0}</span>
+          <span class="dv">${escHtml(acct.nonce || 0)}</span>
           <span class="dk">Created Epoch</span>
-          <span class="dv"><a class="link" onclick="navigate('#block/${acct.created_epoch}')">${fmtInt(acct.created_epoch)}</a></span>
+          <span class="dv"><a class="link" data-go="#block/${escHtml(acct.created_epoch)}">${fmtInt(acct.created_epoch)}</a></span>
           <span class="dk">Stake</span>
           <span class="dv">${fmt(stake, 4)} HONE</span>
           ${(acct.chains_proven || []).length ? `
@@ -423,10 +430,10 @@ async function loadAccount(name) {
     const epoch = e._epoch || e.epoch || "—";
     return `
               <tr>
-                <td><a class="link" onclick="navigate('#block/${epoch}')">${fmtInt(epoch)}</a></td>
+                <td><a class="link" data-go="#block/${escHtml(epoch)}">${fmtInt(epoch)}</a></td>
                 <td>${entryTypeBadge(e.type)}</td>
-                <td>${e.from ? `<a class="link" onclick="navigate('#account/${escHtml(e.from)}')">${escHtml(e.from)}</a>` : "—"}</td>
-                <td>${(e.to || e.account) ? `<a class="link" onclick="navigate('#account/${escHtml(e.to || e.account)}')">${escHtml(e.to || e.account)}</a>` : "—"}</td>
+                <td>${e.from ? `<a class="link" data-go="#account/${escHtml(e.from)}">${escHtml(e.from)}</a>` : "—"}</td>
+                <td>${(e.to || e.account) ? `<a class="link" data-go="#account/${escHtml(e.to || e.account)}">${escHtml(e.to || e.account)}</a>` : "—"}</td>
                 <td>${e.amount != null ? fmt(e.amount, 8) + " HONE" : "—"}</td>
               </tr>`;
   }).join("")}
@@ -473,7 +480,7 @@ async function loadAccounts() {
           <tbody>${rows.map((a, i) => `
             <tr>
               <td style="color:var(--text-dim)">${i + 1}</td>
-              <td><a class="link" onclick="navigate('#account/${escHtml(a.account)}')">${escHtml(a.account)}</a></td>
+              <td><a class="link" data-go="#account/${escHtml(a.account)}">${escHtml(a.account)}</a></td>
               <td class="mono">${fmt(a.hone, 4)}</td>
             </tr>`).join("")}
           </tbody>
@@ -554,11 +561,11 @@ function renderSensors(sensors) {
     const id = s.sensor_id || s.id || "?";
     const status = s.status || "active";
     return `<tr>
-            <td><a class="link" onclick="navigate('#sensor/${encodeURIComponent(id)}')">${escHtml(id)}</a></td>
+            <td><a class="link" data-go="#sensor/${encodeURIComponent(id)}">${escHtml(id)}</a></td>
             <td>${escHtml(s.sensor_type || s.type || "—")}</td>
             <td>${escHtml(s.region || "—")}</td>
-            <td><a class="link" onclick="navigate('#account/${escHtml(s.owner || '')}')">${escHtml(s.owner || "—")}</a></td>
-            <td><span class="badge ${status === "active" ? "badge-active" : "badge-retired"}">${status}</span></td>
+            <td><a class="link" data-go="#account/${escHtml(s.owner || '')}">${escHtml(s.owner || "—")}</a></td>
+            <td><span class="badge ${status === "active" ? "badge-active" : "badge-retired"}">${escHtml(status)}</span></td>
             <td style="color:var(--text-dim);font-size:12px">${s.last_seen ? fmtAge(s.last_seen) : "—"}</td>
           </tr>`;
   }).join("")}
@@ -581,10 +588,10 @@ async function loadSensorDetail(id) {
     const status = sensor.status || "active";
 
     setHTML("sensor-detail-content", `
-      <button class="back-btn" onclick="navigate('#sensors')">← Sensors</button>
+      <button class="back-btn" data-go="#sensors">← Sensors</button>
       <div class="page-header">
         <h2 class="mono">${escHtml(sensor.sensor_id || sensor.id || id)}</h2>
-        <span class="badge ${status === "active" ? "badge-active" : "badge-retired"}">${status}</span>
+        <span class="badge ${status === "active" ? "badge-active" : "badge-retired"}">${escHtml(status)}</span>
       </div>
 
       <div class="card">
@@ -595,11 +602,11 @@ async function loadSensorDetail(id) {
           <span class="dk">Type</span>
           <span class="dv">${escHtml(sensor.sensor_type || sensor.type || "—")}</span>
           <span class="dk">Owner</span>
-          <span class="dv"><a class="link" onclick="navigate('#account/${escHtml(sensor.owner || '')}')">${escHtml(sensor.owner || "—")}</a></span>
+          <span class="dv"><a class="link" data-go="#account/${escHtml(sensor.owner || '')}">${escHtml(sensor.owner || "—")}</a></span>
           <span class="dk">Region</span>
           <span class="dv">${escHtml(sensor.region || "—")}</span>
           <span class="dk">Status</span>
-          <span class="dv">${status}</span>
+          <span class="dv">${escHtml(status)}</span>
           <span class="dk">Registered</span>
           <span class="dv">${sensor.registered_at ? fmtDate(sensor.registered_at) : "—"}</span>
           <span class="dk">Last Seen</span>
@@ -620,7 +627,7 @@ async function loadSensorDetail(id) {
                 <td style="font-size:12px;color:var(--text-dim)">${fmtDate(r.timestamp || r.ts)}</td>
                 <td class="mono">${escHtml(String(r.value != null ? r.value : r.data || "—"))}</td>
                 <td style="color:var(--text-dim)">${escHtml(r.unit || "")}</td>
-                <td>${r.epoch != null ? `<a class="link" onclick="navigate('#block/${r.epoch}')">${fmtInt(r.epoch)}</a>` : "—"}</td>
+                <td>${r.epoch != null ? `<a class="link" data-go="#block/${escHtml(r.epoch)}">${fmtInt(r.epoch)}</a>` : "—"}</td>
               </tr>`).join("")}
             </tbody>
           </table>
@@ -640,7 +647,7 @@ async function doSearch() {
 
   // Block number?
   if (/^\d+$/.test(raw)) {
-    navigate(`#block/${raw}`);
+    navigate(`#block/${escHtml(raw)}`);
     el("search-input").value = "";
     return;
   }

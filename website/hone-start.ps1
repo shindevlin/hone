@@ -19,6 +19,14 @@ Say ""
 Say "  HONE - Windows Starter" "Yellow"
 Say ""
 
+# sha256 of the published hone-image.tar.gz. Set it with every release: nothing else may be loaded.
+$ImageSha256 = ""
+if (-not $ImageSha256) {
+    Info "The Windows package is not published yet. Nothing was installed. See https://honemesh.net/install"
+    return
+}
+function Test-Image { (Get-FileHash "hone-image.tar.gz" -Algorithm SHA256).Hash -eq $ImageSha256 }
+
 $keepRetrying = $true
 $loopCount = 0
 
@@ -156,6 +164,11 @@ do {
             continue
         }
 
+        if (-not (Test-Image)) {
+            Info "The downloaded image is not the one this installer expects. Stopping."
+            Remove-Item "hone-image.tar.gz" -Force
+            return
+        }
         Info "Loading image into Docker (about a minute)..."
         docker load -i hone-image.tar.gz
         if ($LASTEXITCODE -ne 0) {
@@ -164,6 +177,7 @@ do {
             try {
                 $ProgressPreference = "SilentlyContinue"
                 Invoke-WebRequest -Uri "https://honemesh.net/hone-image.tar.gz" -OutFile "hone-image.tar.gz" -UseBasicParsing -ErrorAction Stop
+                if (-not (Test-Image)) { Info "The downloaded image is not the one this installer expects. Stopping."; return }
                 docker load -i hone-image.tar.gz
                 if ($LASTEXITCODE -ne 0) {
                     Info "Second load attempt failed. Restarting in 60 seconds..."

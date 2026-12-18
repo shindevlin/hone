@@ -237,7 +237,7 @@
       readings and submits them once the owner's enrollment lands.</div>`;
 
     setHTML("sensor-detail-content", `
-      <button class="back-btn" onclick="navigate('#sensors')">← Devices</button>
+      <button class="back-btn" data-go="#sensors">← Devices</button>
       <div class="page-header dev-head">
         <span class="dev-kind dev-k-${k}">${TYPE_LABEL[k]}</span>
         <h2 class="mono">${escHtml(name)}</h2>
@@ -252,7 +252,7 @@
         <div class="stat-card"><div class="stat-label">Quiet intervals (${state.range})</div>
           <div class="stat-value">${d ? `${fmtInt(quiet)} of ${fmtInt(inRange.length)}` : "—"}</div></div>
         <div class="stat-card"><div class="stat-label">Owner</div>
-          <div class="stat-value dev-small"><a class="link" onclick="navigate('#account/${escHtml(owner || s.owner || "")}')">${escHtml(owner || s.owner || "—")}</a></div></div>
+          <div class="stat-value dev-small"><a class="link" data-go="#account/${escHtml(owner || s.owner || "")}">${escHtml(owner || s.owner || "—")}</a></div></div>
       </div>
 
       <div class="card">
@@ -285,7 +285,7 @@
         <div class="detail-grid">
           <span class="dk">Device ID</span><span class="dv mono">${escHtml(id)}</span>
           <span class="dk">Type</span><span class="dv">${escHtml(s.sensor_type || "—")}</span>
-          <span class="dk">Registered</span><span class="dv">${s.registered_epoch != null ? `epoch <a class="link" onclick="navigate('#block/${s.registered_epoch}')">${fmtInt(s.registered_epoch)}</a>` : "—"}</span>
+          <span class="dk">Registered</span><span class="dv">${s.registered_epoch != null ? `epoch <a class="link" data-go="#block/${escHtml(s.registered_epoch)}">${fmtInt(s.registered_epoch)}</a>` : "—"}</span>
           <span class="dk">Device key</span><span class="dv mono">${escHtml(truncHash(s.device_pubkey || "", 10))}</span>
         </div>
       </div>
@@ -316,7 +316,7 @@
     return `
             <tr class="${isQuiet(c) ? "dev-row-quiet" : ""}">
               <td style="font-size:12px;color:var(--text-dim)">${fmtDate(commitTime(c, d))}</td>
-              <td><a class="link" onclick="navigate('#block/${c.epoch}')">${fmtInt(c.epoch)}</a></td>
+              <td><a class="link" data-go="#block/${escHtml(c.epoch)}">${fmtInt(c.epoch)}</a></td>
               <td>${isQuiet(c) ? "quiet" : fmtInt(c.epoch_reading_count)}</td>
               <td class="mono">${escHtml(fmtValue(k, c.value))}</td>
               <td><a class="link mono" data-batch="${escHtml(c.batch_hash)}">${escHtml(truncHash(c.batch_hash, 8))}</a></td>

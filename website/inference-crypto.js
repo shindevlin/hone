@@ -17,10 +17,8 @@
  */
 
 (async function () {
-  // Load noble-secp256k1 from CDN
-  const secp = await import(
-    "https://cdn.jsdelivr.net/npm/@noble/secp256k1@2.1.0/+esm"
-  );
+  // Our own copy: this page handles private keys, so no outside server may supply its code.
+  const { secp256k1: secp } = await import("/vendor/noble/curves/secp256k1.js");
 
   // ---------------------------------------------------------------------------
   // Helpers

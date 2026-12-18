@@ -201,7 +201,14 @@
     var params = new URLSearchParams(window.location.search);
     var appName = params.get('app') || 'Unknown App';
     var spendLimit = parseFloat(params.get('limit')) || 1;
-    var callbackUrl = params.get('callback') || '';
+    // Where the session token may be sent. A callback that is not on this list is ignored: an open
+    // callback runs javascript: links on this site and hands tokens to whoever wrote the link.
+    var CALLBACK_ORIGINS = [];  // e.g. 'https://app.example.org', added when an app is registered
+    var callbackUrl = '';
+    try {
+      var cb = new URL(params.get('callback') || '');
+      if (cb.protocol === 'https:' && CALLBACK_ORIGINS.indexOf(cb.origin) >= 0) callbackUrl = cb.href;
+    } catch (e) { /* no callback, or not a full address */ }
 
     document.getElementById('appName').textContent = appName;
     document.getElementById('spendLimit').textContent = spendLimit;
