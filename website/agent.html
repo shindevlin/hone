@@ -22,7 +22,7 @@
         --border: #2a3550;
         --text: #e2e8f0;
         --muted: #94a3b8;
-        --orange: #f7931a;
+        --orange: #f08a3c;
         --green: #22c55e;
         --blue: #38bdf8;
       }
@@ -45,7 +45,7 @@
         align-items: center;
         padding: 10px 16px;
         background: rgba(10, 14, 23, 0.96);
-        border-bottom: 1px solid rgba(247, 147, 26, 0.22);
+        border-bottom: 1px solid rgba(240,138,60, 0.22);
         overflow-x: auto;
         white-space: nowrap;
       }
@@ -115,8 +115,8 @@
         margin: 6px 8px 0 0;
         padding: 4px 10px;
         border-radius: 999px;
-        background: rgba(247, 147, 26, 0.1);
-        border: 1px solid rgba(247, 147, 26, 0.2);
+        background: rgba(240,138,60, 0.1);
+        border: 1px solid rgba(240,138,60, 0.2);
         color: #ffd8a8;
         font-size: 12px;
         font-weight: 700;
@@ -143,14 +143,14 @@
         width: 28px;
         height: 28px;
         border-radius: 50%;
-        background: rgba(247, 147, 26, 0.15);
+        background: rgba(240,138,60, 0.15);
         color: var(--orange);
         font-weight: 800;
         font-size: 13px;
       }
       .code {
         background: #0b1020;
-        border: 1px solid rgba(247, 147, 26, 0.18);
+        border: 1px solid rgba(240,138,60, 0.18);
         border-radius: 10px;
         padding: 14px;
         overflow-x: auto;
@@ -179,7 +179,7 @@
         margin-top: 6px;
         padding: 4px 10px;
         border-radius: 999px;
-        background: rgba(247, 147, 26, 0.12);
+        background: rgba(240,138,60, 0.12);
         color: var(--orange);
         font-size: 12px;
         font-weight: 700;
@@ -189,7 +189,7 @@
         font-size: 12px;
         white-space: pre-wrap;
         background: #0b1020;
-        border: 1px solid rgba(247, 147, 26, 0.18);
+        border: 1px solid rgba(240,138,60, 0.18);
         border-radius: 10px;
         padding: 14px;
       }
@@ -233,8 +233,8 @@
         background: rgba(34, 197, 94, 0.08);
       }
       .wizard-rail button.done {
-        border-color: rgba(247, 147, 26, 0.3);
-        background: rgba(247, 147, 26, 0.08);
+        border-color: rgba(240,138,60, 0.3);
+        background: rgba(240,138,60, 0.08);
       }
       .wizard-title {
         margin: 0;
@@ -305,9 +305,9 @@
       .username-check {
         margin-top: 14px;
         padding: 14px;
-        border: 1px solid rgba(247, 147, 26, 0.2);
+        border: 1px solid rgba(240,138,60, 0.2);
         border-radius: 12px;
-        background: rgba(247, 147, 26, 0.05);
+        background: rgba(240,138,60, 0.05);
         display: none;
       }
       .username-check.active {
@@ -393,7 +393,7 @@
     <script type="module" src="/js/start-state.mjs"></script>
   </head>
   <body>
-<script src="/nav.js?v=2"></script>
+<script src="/nav.js?v=3"></script>
     <div class="nav">
       <a class="brand" href="/">HONE</a>
       <a href="/start">Start</a>
@@ -589,7 +589,7 @@
           </ol>
         </section>
 
-        <details class="card" style="border-color: rgba(247, 147, 26, 0.22)">
+        <details class="card" style="border-color: rgba(240,138,60, 0.22)">
           <summary style="cursor: pointer; font-weight: 800; color: var(--orange)">
             Advanced: secondary inference and controller mode
           </summary>
@@ -973,7 +973,7 @@
 
             stateLabel.textContent = state.completed[state.current] ? "Done" : "Current";
             stateLabel.style.background = state.completed[state.current]
-              ? "rgba(247, 147, 26, 0.12)"
+              ? "rgba(240,138,60, 0.12)"
               : "rgba(34, 197, 94, 0.12)";
             stateLabel.style.color = state.completed[state.current] ? "#ffd8a8" : "#9ef0b4";
 

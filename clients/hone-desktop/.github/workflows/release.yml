@@ -77,7 +77,7 @@ jobs:
           releaseBody: |
             ## HONE Desktop ${{ github.ref_name }}
 
-            One-click mining for the HONE network.
+            Your HONE dashboard, and the installer for the HONE miner.
 
             **Downloads:**
             - macOS (Apple Silicon): `.dmg`
@@ -85,7 +85,7 @@ jobs:
             - Windows: `.msi`
             - Linux: `.AppImage`
 
-            See https://hone.net/install for other install options.
+            See https://honemesh.net/install for other install options.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

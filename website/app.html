@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="HONE">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="description" content="Earn HONE by sharing sensor data from your device. GPS, motion, orientation, battery, network — every reading pays.">
-  <meta name="theme-color" content="#f7931a">
+  <meta name="theme-color" content="#f08a3c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="/app-manifest.json">
@@ -36,7 +36,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
       --bg: #0a0e17; --bg2: #111827; --card: #1a1f2e; --border: #2a3040;
-      --text: #e2e8f0; --muted: #64748b; --orange: #f7931a; --green: #22c55e;
+      --text: #e2e8f0; --muted: #64748b; --orange: #f08a3c; --green: #22c55e;
       --red: #ef4444; --gray: #4b5563;
     }
     html { scroll-behavior: smooth; overscroll-behavior: none; }
@@ -52,12 +52,12 @@
     #nav-bar {
       position: fixed; top: 0; left: 0; right: 0; z-index: 30;
       display: flex; align-items: center; padding: 6px 16px;
-      background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(247,147,26,0.3);
+      background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(240,138,60,0.3);
       font-size: 12px; gap: 16px; overflow-x: auto; white-space: nowrap;
     }
     #nav-bar a { color: #c8ccd4; text-decoration: none; }
     #nav-bar a.nav-brand { color: var(--orange); font-weight: bold; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
-    .brand-mark { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; box-shadow: 0 0 14px rgba(247,147,26,0.35); }
+    .brand-mark { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; box-shadow: 0 0 14px rgba(240,138,60,0.35); }
     #nav-bar a.active { color: var(--orange); }
 
     /* Screens */
@@ -113,12 +113,12 @@
     [data-desktop] #desktop-sidebar {
       display: flex; flex-direction: column;
       position: fixed; left: 0; top: 0; bottom: 0; width: 220px;
-      background: #0d1117; border-right: 1px solid rgba(247,147,26,0.12);
+      background: #0d1117; border-right: 1px solid rgba(240,138,60,0.12);
       z-index: 50; overflow-y: auto;
     }
     .sb-logo {
       display: flex; align-items: center; gap: 10px;
-      padding: 20px 18px 16px; border-bottom: 1px solid rgba(247,147,26,0.1);
+      padding: 20px 18px 16px; border-bottom: 1px solid rgba(240,138,60,0.1);
     }
     .sb-logo img { width: 32px; height: 32px; border-radius: 8px; }
     .sb-logo span { font-size: 16px; font-weight: 700; color: var(--orange); letter-spacing: 1px; }
@@ -149,11 +149,11 @@
       border-left: 3px solid transparent; transition: all 0.15s;
     }
     .sb-nav-item:hover { color: var(--text); background: rgba(255,255,255,0.04); }
-    .sb-nav-item.active { color: var(--orange); border-left-color: var(--orange); background: rgba(247,147,26,0.08); }
+    .sb-nav-item.active { color: var(--orange); border-left-color: var(--orange); background: rgba(240,138,60,0.08); }
     .sb-nav-item .sb-icon { font-size: 15px; width: 20px; text-align: center; }
     .sb-epoch {
       margin: 0 12px 12px; padding: 10px 12px;
-      background: rgba(247,147,26,0.06); border: 1px solid rgba(247,147,26,0.15);
+      background: rgba(240,138,60,0.06); border: 1px solid rgba(240,138,60,0.15);
       border-radius: 8px; font-size: 11px;
     }
     .sb-epoch .sb-ep-num { font-size: 16px; font-weight: 700; color: var(--orange); }
@@ -177,7 +177,7 @@
     .setup-hero { text-align: center; padding: 48px 0 32px; }
     .setup-hex {
       width: 96px; height: 96px; margin: 0 auto 24px; border-radius: 18px; object-fit: cover;
-      box-shadow: 0 0 32px rgba(247,147,26,0.25), 0 0 42px rgba(34,211,238,0.12);
+      box-shadow: 0 0 32px rgba(240,138,60,0.25), 0 0 42px rgba(34,211,238,0.12);
     }
     .setup-hero h1 { font-size: 22px; color: var(--orange); margin-bottom: 8px; }
     .setup-hero p { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
@@ -200,8 +200,8 @@
     .btn-danger { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid var(--red); margin-top: 12px; }
 
     .home-action-btn { border: 1px solid var(--border); background: var(--card); border-radius: 10px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-    .home-action-btn:hover { border-color: var(--orange); background: rgba(247,147,26,0.06); }
-    .home-action-btn:active { background: rgba(247,147,26,0.12); }
+    .home-action-btn:hover { border-color: var(--orange); background: rgba(240,138,60,0.06); }
+    .home-action-btn:active { background: rgba(240,138,60,0.12); }
 
     /* Dashboard */
     .dash-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -287,7 +287,7 @@
     /* Tab Bar */
     #tab-bar {
       display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
-      background: rgba(10,14,23,0.98); border-top: 1px solid rgba(247,147,26,0.3);
+      background: rgba(10,14,23,0.98); border-top: 1px solid rgba(240,138,60,0.3);
       padding: 4px 0 max(4px, env(safe-area-inset-bottom, 4px));
       -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
     }
@@ -429,7 +429,7 @@
     .setting-row:last-child { margin-bottom: 0; }
     .setting-note {
       font-size: 11px; color: var(--muted); padding: 10px 12px; margin-top: 8px;
-      background: rgba(247,147,26,0.08); border: 1px solid rgba(247,147,26,0.2);
+      background: rgba(240,138,60,0.08); border: 1px solid rgba(240,138,60,0.2);
       border-radius: 6px; line-height: 1.6;
     }
   </style>
@@ -492,7 +492,7 @@
   <!-- Auto-login splash (shown instead of login form when session exists) -->
   <div id="autologin-splash">
     <svg viewBox="0 0 120 120" width="60" height="60" xmlns="http://www.w3.org/2000/svg">
-      <polygon points="60,10 110,35 110,85 60,110 10,85 10,35" fill="none" stroke="#f7931a" stroke-width="4"/>
+      <polygon points="60,10 110,35 110,85 60,110 10,85 10,35" fill="none" stroke="#f08a3c" stroke-width="4"/>
       <circle cx="30" cy="42" r="3" fill="#22c55e"><animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite"/></circle>
       <circle cx="90" cy="42" r="3" fill="#22c55e"><animate attributeName="opacity" values="0.3;1;0.3" dur="2s" repeatCount="indefinite"/></circle>
       <circle cx="60" cy="95" r="3" fill="#22c55e"><animate attributeName="opacity" values="0.6;1;0.6" dur="1.5s" repeatCount="indefinite"/></circle>
@@ -527,11 +527,11 @@
   <!-- Screen: Mnemonic (shown once for new accounts) -->
   <div id="screen-mnemonic" class="screen">
     <div style="max-width:400px;margin:0 auto;padding:20px 16px;">
-      <h2 style="color:#f7931a;text-align:center;margin-bottom:16px;">Your Wallet</h2>
-      <div style="background:#1a0a00;border:2px solid #f7931a;border-radius:8px;padding:16px;margin-bottom:16px;">
+      <h2 style="color:#f08a3c;text-align:center;margin-bottom:16px;">Your Wallet</h2>
+      <div style="background:#1a0a00;border:2px solid #f08a3c;border-radius:8px;padding:16px;margin-bottom:16px;">
         <div style="color:#ef4444;font-weight:bold;font-size:14px;margin-bottom:8px;">&#x26A0; SAVE THESE 12 WORDS — SHOWN ONLY ONCE</div>
         <div style="color:#94a3b8;font-size:11px;margin-bottom:12px;">This is your recovery phrase. Write it on paper. Never share it. If you lose it, your HONE is gone forever.</div>
-        <div id="mnemonic-words" style="font-size:16px;line-height:2;color:#f7931a;font-weight:bold;letter-spacing:1px;word-spacing:8px;text-align:center;padding:12px;background:#0a0e17;border-radius:4px;"></div>
+        <div id="mnemonic-words" style="font-size:16px;line-height:2;color:#f08a3c;font-weight:bold;letter-spacing:1px;word-spacing:8px;text-align:center;padding:12px;background:#0a0e17;border-radius:4px;"></div>
       </div>
       <div style="margin-bottom:16px;">
         <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Complete wallet export</div>
@@ -541,7 +541,7 @@
       <div style="margin-bottom:16px;">
         <div style="font-size:12px;color:#64748b;margin-bottom:4px;">Account</div>
         <div id="mnemonic-account" style="color:#22c55e;font-size:14px;"></div>
-        <div id="mnemonic-balance" style="color:#f7931a;font-size:12px;margin-top:4px;">Starter faucet value is delegated for direct network services.</div>
+        <div id="mnemonic-balance" style="color:#f08a3c;font-size:12px;margin-top:4px;">Starter faucet value is delegated for direct network services.</div>
       </div>
       <!-- Key file download -->
       <div style="background:#0d1a0a;border:1px solid rgba(34,197,94,0.3);border-radius:8px;padding:14px;margin-bottom:16px;">
@@ -551,7 +551,7 @@
         <div id="keys-download-status" style="font-size:11px;color:#64748b;margin-top:6px;"></div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;cursor:pointer;">
-        <input type="checkbox" id="mnemonic-confirm" style="accent-color:#f7931a;width:20px;height:20px;">
+        <input type="checkbox" id="mnemonic-confirm" style="accent-color:#f08a3c;width:20px;height:20px;">
         <span style="font-size:13px;">I saved my recovery phrase and private keys somewhere safe</span>
       </label>
       <button class="btn btn-primary" id="btn-mnemonic-continue" disabled style="opacity:0.5;">Open Dashboard</button>
@@ -564,7 +564,7 @@
       <h2>=== HONE Mobile Node ===</h2>
     </div>
     <!-- Chrome recommendation for non-Chrome Android -->
-    <div id="chrome-banner" style="display:none;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#f7931a;">
+    <div id="chrome-banner" style="display:none;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#f08a3c;">
       For the best experience with all sensors, use <strong>Chrome</strong> on Android. <a href="javascript:void(0)" onclick="this.parentElement.style.display='none';localStorage.setItem('hone-chrome-dismissed','1')" style="color:#64748b;margin-left:8px;">dismiss</a>
     </div>
     <script>
@@ -583,8 +583,8 @@
       <div id="role-clock" style="display:flex;align-items:center;gap:4px;padding:4px 10px;border-radius:12px;font-size:11px;background:rgba(34,197,94,0.15);color:#22c55e;border:1px solid rgba(34,197,94,0.3);">
         <span style="width:6px;height:6px;border-radius:50%;background:#22c55e;display:inline-block;"></span> Clock
       </div>
-      <div id="role-sensors" style="display:flex;align-items:center;gap:4px;padding:4px 10px;border-radius:12px;font-size:11px;background:rgba(247,147,26,0.15);color:#f7931a;border:1px solid rgba(247,147,26,0.3);">
-        <span style="width:6px;height:6px;border-radius:50%;background:#f7931a;display:inline-block;"></span> Sensors
+      <div id="role-sensors" style="display:flex;align-items:center;gap:4px;padding:4px 10px;border-radius:12px;font-size:11px;background:rgba(240,138,60,0.15);color:#f08a3c;border:1px solid rgba(240,138,60,0.3);">
+        <span style="width:6px;height:6px;border-radius:50%;background:#f08a3c;display:inline-block;"></span> Sensors
       </div>
       <div id="role-mine" style="display:flex;align-items:center;gap:4px;padding:4px 10px;border-radius:12px;font-size:11px;background:rgba(100,100,100,0.15);color:#64748b;border:1px solid rgba(100,100,100,0.3);">
         <span style="width:6px;height:6px;border-radius:50%;background:#64748b;display:inline-block;"></span> Mining: Off
@@ -631,7 +631,7 @@
           <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Epoch</span>
           <span id="home-epoch-num" style="font-size:14px;font-weight:700;color:var(--text);">—</span>
         </div>
-        <div style="background:rgba(247,147,26,0.1);border-radius:4px;height:6px;overflow:hidden;margin-bottom:6px;">
+        <div style="background:rgba(240,138,60,0.1);border-radius:4px;height:6px;overflow:hidden;margin-bottom:6px;">
           <div id="home-epoch-fill" style="height:100%;width:0%;background:var(--orange);border-radius:4px;transition:width 1s linear;"></div>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);">
@@ -722,17 +722,17 @@
       <div id="relay-status-card" style="display:none;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;">
         <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">External Relay (Flipper / IoT)</div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;text-align:center;">
-          <div id="relay-wifi-box" style="background:rgba(247,147,26,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
+          <div id="relay-wifi-box" style="background:rgba(240,138,60,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
             <div style="font-size:16px;">📶</div>
             <div style="font-size:10px;color:var(--muted);margin-top:2px;">WiFi</div>
             <div id="relay-wifi-status" style="font-size:10px;color:#6b7280;margin-top:1px;">port 6942</div>
           </div>
-          <div id="relay-usb-box" style="background:rgba(247,147,26,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
+          <div id="relay-usb-box" style="background:rgba(240,138,60,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
             <div style="font-size:16px;">🔌</div>
             <div style="font-size:10px;color:var(--muted);margin-top:2px;">USB OTG</div>
             <div id="relay-usb-status" style="font-size:10px;color:#6b7280;margin-top:1px;">watching</div>
           </div>
-          <div id="relay-ble-box" style="background:rgba(247,147,26,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
+          <div id="relay-ble-box" style="background:rgba(240,138,60,0.06);border:1px solid var(--border);border-radius:6px;padding:8px 4px;">
             <div style="font-size:16px;">📡</div>
             <div style="font-size:10px;color:var(--muted);margin-top:2px;">Bluetooth</div>
             <div id="relay-ble-status" style="font-size:10px;color:#6b7280;margin-top:1px;">scanning</div>
@@ -807,12 +807,12 @@
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
         <div class="label">Download Models</div>
         <div class="sublabel">Select models to download. Your device specs are checked automatically.</div>
-        <div id="device-specs" style="font-size:10px;color:var(--muted);margin:6px 0;padding:6px 8px;background:rgba(247,147,26,0.05);border-radius:4px;">
+        <div id="device-specs" style="font-size:10px;color:var(--muted);margin:6px 0;padding:6px 8px;background:rgba(240,138,60,0.05);border-radius:4px;">
           Checking device...
         </div>
         <div id="model-list" style="margin-top:8px;"></div>
         <div style="display:flex;gap:8px;margin-top:8px;">
-          <button id="mine-download-selected" style="flex:1;padding:8px;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.3);color:#f7931a;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Download Selected</button>
+          <button id="mine-download-selected" style="flex:1;padding:8px;background:rgba(240,138,60,0.15);border:1px solid rgba(240,138,60,0.3);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Download Selected</button>
           <button id="mine-load-file-btn" style="flex:1;padding:8px;background:rgba(34,197,94,0.15);border:1px solid rgba(34,197,94,0.3);color:#22c55e;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Load from File</button>
           <input type="file" id="mine-file-input" style="display:none;" accept=".bin,.wasm,.gguf" multiple>
         </div>
@@ -865,7 +865,7 @@
             deviceRAM + 'GB RAM' +
             (hasWebGPU
               ? ' • <span style="color:#22c55e;">WebGPU ✓</span>'
-              : ' • <span style="color:#f7931a;">CPU inference via WASM ✓</span>') +
+              : ' • <span style="color:#f08a3c;">CPU inference via WASM ✓</span>') +
             '<br><span style="color:var(--muted);">Models served from HONE network. Download once, mine forever.</span>';
         }
 
@@ -1009,7 +1009,7 @@
           if (m.tier !== lastTier) {
             lastTier = m.tier;
             var header = document.createElement('div');
-            header.style.cssText = 'font-size:10px;color:var(--orange);text-transform:uppercase;letter-spacing:1px;margin:8px 0 4px;padding:2px 0;border-bottom:1px solid rgba(247,147,26,0.2);';
+            header.style.cssText = 'font-size:10px;color:var(--orange);text-transform:uppercase;letter-spacing:1px;margin:8px 0 4px;padding:2px 0;border-bottom:1px solid rgba(240,138,60,0.2);';
             header.textContent = tierLabels[m.tier] || m.tier;
             listEl.appendChild(header);
           }
@@ -1024,14 +1024,14 @@
           div.innerHTML =
             '<input type="checkbox" class="model-cb" ' + urlAttr + ' data-name="' + m.name + '" data-id="' + m.id + '" ' +
             (canRun ? '' : 'disabled') +
-            ' style="accent-color:#f7931a;width:16px;height:16px;flex-shrink:0;">' +
+            ' style="accent-color:#f08a3c;width:16px;height:16px;flex-shrink:0;">' +
             '<div style="flex:1;min-width:0;">' +
               '<div style="font-size:12px;color:' + (canRun ? 'var(--text)' : '#64748b') + ';display:flex;justify-content:space-between;align-items:center;">' +
                 '<span>' + m.name + ' <span style="color:var(--muted);font-size:10px;">(' + m.size + ')</span></span>' +
                 '<span style="font-size:10px;white-space:nowrap;margin-left:8px;text-align:right;">' +
                   (canRun
-                    ? '<span style="color:#22c55e;">' + m.earning + ' earn</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f7931a;">~' + costLabel + '</span>' : '')
-                    : '<span style="color:#64748b;">needs ' + m.ram + 'GB</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f7931a;opacity:0.6;">~' + costLabel + '</span>' : '')) +
+                    ? '<span style="color:#22c55e;">' + m.earning + ' earn</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f08a3c;">~' + costLabel + '</span>' : '')
+                    : '<span style="color:#64748b;">needs ' + m.ram + 'GB</span>' + (costLabel ? '<br><span id="model-cost-' + m.id.replace(/[^a-z0-9]/g,'_') + '" style="color:#f08a3c;opacity:0.6;">~' + costLabel + '</span>' : '')) +
                 '</span>' +
               '</div>' +
               '<div style="font-size:10px;color:var(--muted);">' + m.desc + '</div>' +
@@ -1108,14 +1108,14 @@
           } catch(_) {}
           // Not running — try to start via Tauri
           if (typeof window.__TAURI__ !== 'undefined') {
-            pullStatus.innerHTML = '<span style="color:#f7931a;">Starting Ollama...</span>';
+            pullStatus.innerHTML = '<span style="color:#f08a3c;">Starting Ollama...</span>';
             try {
               var result = await window.__TAURI__.core.invoke('start_ollama');
               if (result.ok) return true;
               if (result.reason === 'not_installed') {
                 pullStatus.innerHTML =
                   '<div style="color:#ef4444;">Ollama is not installed.<br>' +
-                  '<a href="https://ollama.com" target="_blank" style="color:#f7931a;">Download from ollama.com</a></div>';
+                  '<a href="https://ollama.com" target="_blank" style="color:#f08a3c;">Download from ollama.com</a></div>';
                 return false;
               }
             } catch(_) {}
@@ -1219,7 +1219,7 @@
             if (info.digest) {
               pullStatus.innerHTML =
                 '<div style="color:#22c55e;font-weight:700;margin-bottom:4px;">✓ ' + modelId + ' ready</div>' +
-                '<div style="color:var(--muted);font-size:11px;margin-bottom:2px;">SHA256: <span style="color:#f7931a;">' + info.blob_hash + '</span></div>' +
+                '<div style="color:var(--muted);font-size:11px;margin-bottom:2px;">SHA256: <span style="color:#f08a3c;">' + info.blob_hash + '</span></div>' +
                 '<div style="color:var(--muted);font-size:11px;">' + info.storage_dir + '</div>';
             } else {
               pullStatus.innerHTML = '<div style="color:#22c55e;font-weight:700;">✓ ' + modelId + ' ready</div>';
@@ -1257,7 +1257,7 @@
           var remain = bgQueue.length + (bgRunning ? 1 : 0);
           banner.style.display = 'flex';
           banner.innerHTML =
-            '<span style="color:#f7931a;flex:1;">⬇ ' + label + '</span>' +
+            '<span style="color:#f08a3c;flex:1;">⬇ ' + label + '</span>' +
             '<span style="color:var(--muted);">' + remain + ' left</span>';
         }
 
@@ -1274,7 +1274,7 @@
               if (!pb) return;
               var pct = (ev.completed && ev.total) ? ' ' + Math.round(ev.completed/ev.total*100) + '%' : '';
               pb.textContent = ev.status + pct;
-              pb.style.color = '#f7931a';
+              pb.style.color = '#f08a3c';
             });
 
             if (result.ok) {
@@ -1332,14 +1332,14 @@
 
             // Step 2: Pull first model in foreground
             var pb = document.getElementById('pull-progress-' + firstModel.replace(/[^a-z0-9]/g,'_'));
-            if (pb) { pb.style.display = 'inline'; pb.textContent = 'Starting...'; pb.style.color = '#f7931a'; }
+            if (pb) { pb.style.display = 'inline'; pb.textContent = 'Starting...'; pb.style.color = '#f08a3c'; }
             dlBtn.textContent = 'Pulling ' + firstModel + '...';
-            pullStatus.innerHTML = '<span style="color:#f7931a;">' + firstModel + '</span> — connecting...';
+            pullStatus.innerHTML = '<span style="color:#f08a3c;">' + firstModel + '</span> — connecting...';
 
             var result = await streamPull(firstModel, jwt, function(ev) {
               var pct = (ev.completed && ev.total) ? ' — ' + Math.round(ev.completed/ev.total*100) + '%' : '';
               var mb  = ev.completed ? ' (' + (ev.completed/1024/1024).toFixed(0) + ' MB)' : '';
-              pullStatus.innerHTML = '<span style="color:#f7931a;">' + firstModel + '</span>  ' + ev.status + pct + mb;
+              pullStatus.innerHTML = '<span style="color:#f08a3c;">' + firstModel + '</span>  ' + ev.status + pct + mb;
               if (pb) pb.textContent = ev.status + pct;
             });
 
@@ -1382,7 +1382,7 @@
         <div class="label">Network Demand</div>
         <div class="sublabel">Models users are requesting. Download these to maximize your earnings.</div>
         <div id="network-demand-list" style="margin-top:8px;font-size:12px;color:var(--muted);">Loading demand data...</div>
-        <button id="refresh-demand-btn" style="margin-top:8px;padding:6px 12px;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.2);color:#f7931a;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Refresh Demand</button>
+        <button id="refresh-demand-btn" style="margin-top:8px;padding:6px 12px;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.2);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Refresh Demand</button>
       </div>
     </div>
 
@@ -1395,11 +1395,11 @@
         <!-- Mining state card -->
         <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:130px;">
           <svg id="st-mine-ring" viewBox="0 0 80 80" width="80" height="80" style="display:block;">
-            <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(247,147,26,0.12)" stroke-width="8"/>
-            <circle id="st-mine-arc" cx="40" cy="40" r="32" fill="none" stroke="#f7931a" stroke-width="8"
+            <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(240,138,60,0.12)" stroke-width="8"/>
+            <circle id="st-mine-arc" cx="40" cy="40" r="32" fill="none" stroke="#f08a3c" stroke-width="8"
               stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201"
               transform="rotate(-90 40 40)" style="transition:stroke-dashoffset 1s ease;"/>
-            <text id="st-mine-pct" x="40" y="45" text-anchor="middle" fill="#f7931a" font-size="13" font-family="monospace" font-weight="bold">0%</text>
+            <text id="st-mine-pct" x="40" y="45" text-anchor="middle" fill="#f08a3c" font-size="13" font-family="monospace" font-weight="bold">0%</text>
           </svg>
           <div style="font-size:10px;color:var(--muted);margin-top:4px;text-align:center;">Mining Activity</div>
           <div id="st-mine-label" style="font-size:11px;color:var(--text);margin-top:2px;text-align:center;">Idle</div>
@@ -1456,8 +1456,8 @@
         <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;align-items:center;">
           <div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em;">Epoch</div>
           <svg viewBox="0 0 80 80" width="80" height="80" style="display:block;">
-            <circle cx="40" cy="40" r="30" fill="none" stroke="rgba(247,147,26,0.12)" stroke-width="7"/>
-            <circle id="st-epoch-arc" cx="40" cy="40" r="30" fill="none" stroke="#f7931a" stroke-width="7"
+            <circle cx="40" cy="40" r="30" fill="none" stroke="rgba(240,138,60,0.12)" stroke-width="7"/>
+            <circle id="st-epoch-arc" cx="40" cy="40" r="30" fill="none" stroke="#f08a3c" stroke-width="7"
               stroke-linecap="round" stroke-dasharray="188" stroke-dashoffset="188"
               transform="rotate(-90 40 40)" style="transition:stroke-dashoffset 0.5s linear;"/>
             <text id="st-epoch-num" x="40" y="38" text-anchor="middle" fill="var(--text)" font-size="12" font-family="monospace" font-weight="bold">—</text>
@@ -1472,21 +1472,21 @@
           <div style="font-size:22px;font-weight:700;color:var(--orange);margin-bottom:2px;" id="st-wallet-bal">—</div>
           <div style="font-size:10px;color:var(--muted);margin-bottom:10px;">HONE balance</div>
           <button id="st-delegate-btn" style="width:100%;padding:8px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.3);color:#22c55e;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;margin-bottom:6px;">Delegate HONE</button>
-          <button id="st-send-btn" style="width:100%;padding:8px;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.25);color:#f7931a;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Send HONE</button>
+          <button id="st-send-btn" style="width:100%;padding:8px;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.25);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:11px;cursor:pointer;">Send HONE</button>
         </div>
       </div>
 
       <!-- Delegate modal -->
       <div id="st-delegate-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:200;align-items:center;justify-content:center;">
-        <div style="background:#0d1120;border:1px solid rgba(247,147,26,0.35);border-radius:12px;padding:24px;max-width:360px;width:90%;margin:auto;">
-          <div style="color:#f7931a;font-size:15px;font-weight:700;margin-bottom:14px;">Delegate HONE</div>
+        <div style="background:#0d1120;border:1px solid rgba(240,138,60,0.35);border-radius:12px;padding:24px;max-width:360px;width:90%;margin:auto;">
+          <div style="color:#f08a3c;font-size:15px;font-weight:700;margin-bottom:14px;">Delegate HONE</div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:12px;">Delegate to a miner to earn a share of their rewards. Delegated HONE stays in your wallet — you can undelegate any time.</div>
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Miner account</label>
-          <input type="text" id="st-del-to" placeholder="e.g. shindevlin" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
+          <input type="text" id="st-del-to" placeholder="e.g. shindevlin" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Amount (HONE)</label>
-          <input type="number" id="st-del-amount" placeholder="0.00" min="0.01" step="0.01" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
+          <input type="number" id="st-del-amount" placeholder="0.00" min="0.01" step="0.01" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Purpose</label>
-          <select id="st-del-purpose" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(10,14,23,0.95);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:14px;">
+          <select id="st-del-purpose" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(10,14,23,0.95);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:14px;">
             <option value="mining">Mining support</option>
             <option value="staking">Staking</option>
             <option value="governance">Governance vote</option>
@@ -1501,18 +1501,18 @@
 
       <!-- Send modal -->
       <div id="st-send-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:200;align-items:center;justify-content:center;">
-        <div style="background:#0d1120;border:1px solid rgba(247,147,26,0.35);border-radius:12px;padding:24px;max-width:360px;width:90%;margin:auto;">
-          <div style="color:#f7931a;font-size:15px;font-weight:700;margin-bottom:14px;">Send HONE</div>
+        <div style="background:#0d1120;border:1px solid rgba(240,138,60,0.35);border-radius:12px;padding:24px;max-width:360px;width:90%;margin:auto;">
+          <div style="color:#f08a3c;font-size:15px;font-weight:700;margin-bottom:14px;">Send HONE</div>
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">To account</label>
-          <input type="text" id="st-send-to" placeholder="e.g. natoshisakamoto" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
+          <input type="text" id="st-send-to" placeholder="e.g. natoshisakamoto" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Amount (HONE)</label>
-          <input type="number" id="st-send-amount" placeholder="0.00" min="0.001" step="0.001" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
+          <input type="number" id="st-send-amount" placeholder="0.00" min="0.001" step="0.001" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:10px;">
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Memo (optional)</label>
-          <input type="text" id="st-send-memo" placeholder="optional note" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(247,147,26,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:14px;">
+          <input type="text" id="st-send-memo" placeholder="optional note" style="width:100%;box-sizing:border-box;padding:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(240,138,60,0.25);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;margin-bottom:14px;">
           <div id="st-send-msg" style="font-size:11px;margin-bottom:8px;display:none;"></div>
           <div style="display:flex;gap:8px;">
             <button id="st-send-cancel" style="flex:1;padding:8px;background:rgba(100,100,100,0.1);border:1px solid rgba(100,100,100,0.2);color:var(--muted);border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;">Cancel</button>
-            <button id="st-send-submit" style="flex:1;padding:8px;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.35);color:#f7931a;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;font-weight:700;">Send</button>
+            <button id="st-send-submit" style="flex:1;padding:8px;background:rgba(240,138,60,0.15);border:1px solid rgba(240,138,60,0.35);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;font-weight:700;">Send</button>
           </div>
         </div>
       </div>
@@ -1555,8 +1555,8 @@
               var cy = rowY[row];
               var isMiner = drawn < mCount;
               var isClock = !isMiner && drawn < mCount + cCount;
-              var color = isMiner ? '#f7931a' : (isClock ? '#22c55e' : '#334155');
-              var strokeColor = isMiner ? 'rgba(247,147,26,0.4)' : (isClock ? 'rgba(34,197,94,0.4)' : 'rgba(51,65,85,0.4)');
+              var color = isMiner ? '#f08a3c' : (isClock ? '#22c55e' : '#334155');
+              var strokeColor = isMiner ? 'rgba(240,138,60,0.4)' : (isClock ? 'rgba(34,197,94,0.4)' : 'rgba(51,65,85,0.4)');
               var poly = document.createElementNS(ns, 'polygon');
               poly.setAttribute('points', hexPoints(cx, cy, r));
               poly.setAttribute('fill', color.replace('#', 'rgba(').replace(/(..)(..)(..)/, function(m,r,g,b) {
@@ -1580,7 +1580,7 @@
               label.setAttribute('y', cy + 4);
               label.setAttribute('text-anchor', 'middle');
               label.setAttribute('font-size', '7');
-              label.setAttribute('fill', isMiner ? '#f7931a' : (isClock ? '#22c55e' : '#64748b'));
+              label.setAttribute('fill', isMiner ? '#f08a3c' : (isClock ? '#22c55e' : '#64748b'));
               label.setAttribute('font-family', 'monospace');
               label.textContent = isMiner ? '⛏' : (isClock ? '⏱' : '○');
               svg.appendChild(label);
@@ -1589,7 +1589,7 @@
           }
           // Legend
           var ld = [
-            { color:'#f7931a', label:'Miners' },
+            { color:'#f08a3c', label:'Miners' },
             { color:'#22c55e', label:'Clocks' },
             { color:'#64748b', label:'Nodes' },
           ];
@@ -1624,7 +1624,7 @@
             var x = 5 + i * (barW + 2);
             var y = H - h;
             var alpha = 0.3 + 0.7 * (i / (history.length - 1));
-            ctx.fillStyle = 'rgba(247,147,26,' + alpha.toFixed(2) + ')';
+            ctx.fillStyle = 'rgba(240,138,60,' + alpha.toFixed(2) + ')';
             ctx.beginPath();
             ctx.roundRect ? ctx.roundRect(x, y, barW, h, 2) : ctx.rect(x, y, barW, h);
             ctx.fill();
@@ -1657,7 +1657,7 @@
           var circumference = 201;
           var p = Math.min(1, Math.max(0, pct || 0));
           arc.setAttribute('stroke-dashoffset', (circumference * (1 - p)).toFixed(1));
-          arc.setAttribute('stroke', active ? '#f7931a' : '#334155');
+          arc.setAttribute('stroke', active ? '#f08a3c' : '#334155');
           if (pctEl) pctEl.textContent = Math.round(p * 100) + '%';
           if (labelEl) labelEl.textContent = active ? 'Mining' : 'Idle';
         }
@@ -1844,19 +1844,19 @@
             btn.type = 'button';
             btn.dataset.model = m.id;
             btn.style.cssText = 'padding:5px 10px;border-radius:20px;font-family:inherit;font-size:11px;cursor:pointer;transition:all .15s;' +
-              (i===0 ? 'background:rgba(247,147,26,0.2);border:1px solid #f7931a;color:#f7931a;' :
-                       'background:rgba(247,147,26,0.05);border:1px solid var(--border);color:var(--muted);');
+              (i===0 ? 'background:rgba(240,138,60,0.2);border:1px solid #f08a3c;color:#f08a3c;' :
+                       'background:rgba(240,138,60,0.05);border:1px solid var(--border);color:var(--muted);');
             btn.innerHTML = m.label + ' <span style="font-size:9px;opacity:0.7">(' + m.note + ')</span>';
             btn.onclick = function() {
               document.getElementById('chat-model-input').value = m.id;
               document.querySelectorAll('#chat-model-radios button').forEach(function(b) {
-                b.style.background = 'rgba(247,147,26,0.05)';
+                b.style.background = 'rgba(240,138,60,0.05)';
                 b.style.border = '1px solid var(--border)';
                 b.style.color = 'var(--muted)';
               });
-              this.style.background = 'rgba(247,147,26,0.2)';
-              this.style.border = '1px solid #f7931a';
-              this.style.color = '#f7931a';
+              this.style.background = 'rgba(240,138,60,0.2)';
+              this.style.border = '1px solid #f08a3c';
+              this.style.color = '#f08a3c';
               updateChatSendLabel();
             };
             document.getElementById('chat-model-radios').appendChild(btn);
@@ -1876,20 +1876,20 @@
             btn.id = 'chat-parallel-' + n;
             btn.dataset.n = n;
             btn.style.cssText = 'padding:4px 10px;border-radius:16px;font-family:monospace;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s;' +
-              (n===1 ? 'background:rgba(247,147,26,0.2);border:1px solid #f7931a;color:#f7931a;' :
-                       'background:rgba(247,147,26,0.05);border:1px solid var(--border);color:var(--muted);');
+              (n===1 ? 'background:rgba(240,138,60,0.2);border:1px solid #f08a3c;color:#f08a3c;' :
+                       'background:rgba(240,138,60,0.05);border:1px solid var(--border);color:var(--muted);');
             btn.textContent = '×' + n;
             btn.title = n === 1 ? 'Single model' : ('Ask ' + n + ' models in parallel (~' + n + '× cost, lower latency for complex queries)');
             btn.onclick = function() {
               document.getElementById('chat-parallel-count').value = n;
               document.querySelectorAll('[id^=chat-parallel-]').forEach(function(b) {
-                b.style.background = 'rgba(247,147,26,0.05)';
+                b.style.background = 'rgba(240,138,60,0.05)';
                 b.style.border = '1px solid var(--border)';
                 b.style.color = 'var(--muted)';
               });
-              this.style.background = 'rgba(247,147,26,0.2)';
-              this.style.border = '1px solid #f7931a';
-              this.style.color = '#f7931a';
+              this.style.background = 'rgba(240,138,60,0.2)';
+              this.style.border = '1px solid #f08a3c';
+              this.style.color = '#f08a3c';
               updateChatSendLabel();
             };
             document.currentScript.parentNode.appendChild(btn);
@@ -1911,7 +1911,7 @@
         <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Request a model the network doesn't have yet</div>
         <div style="display:flex;gap:8px;">
           <input type="text" id="model-request-input" placeholder='e.g. "llama3.3:70b", "codestral:22b"' style="flex:1;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;">
-          <button id="model-request-btn" style="padding:8px 14px;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.3);color:#f7931a;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;white-space:nowrap;">Request Model</button>
+          <button id="model-request-btn" style="padding:8px 14px;background:rgba(240,138,60,0.15);border:1px solid rgba(240,138,60,0.3);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;white-space:nowrap;">Request Model</button>
         </div>
         <div id="model-request-status" style="font-size:11px;color:var(--muted);margin-top:6px;display:none;"></div>
       </div>
@@ -1979,15 +1979,15 @@
             <input type="number" id="data-limit" value="100" min="1" max="10000" style="width:100%;box-sizing:border-box;padding:7px 8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:inherit;font-size:12px;">
           </div>
           <div style="display:flex;align-items:flex-end;padding-bottom:1px;">
-            <button id="data-quote-btn" style="width:100%;padding:7px 8px;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.2);color:#f7931a;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;">Estimate</button>
+            <button id="data-quote-btn" style="width:100%;padding:7px 8px;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.2);color:#f08a3c;border-radius:6px;font-family:inherit;font-size:12px;cursor:pointer;">Estimate</button>
           </div>
         </div>
 
         <!-- Cost estimate bar -->
-        <div id="data-quote-bar" style="display:none;background:rgba(247,147,26,0.07);border:1px solid rgba(247,147,26,0.2);border-radius:6px;padding:8px 10px;font-size:12px;">
+        <div id="data-quote-bar" style="display:none;background:rgba(240,138,60,0.07);border:1px solid rgba(240,138,60,0.2);border-radius:6px;padding:8px 10px;font-size:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="color:var(--muted);">Estimated cost</span>
-            <span id="data-quote-cost" style="color:#f7931a;font-weight:600;"></span>
+            <span id="data-quote-cost" style="color:#f08a3c;font-weight:600;"></span>
           </div>
           <div style="font-size:10px;color:var(--muted);margin-top:3px;" id="data-quote-detail"></div>
         </div>
@@ -2021,8 +2021,8 @@
         </div>
 
         <!-- AI analysis output -->
-        <div id="data-analysis-box" style="display:none;background:var(--surface);border:1px solid rgba(247,147,26,0.3);border-radius:10px;padding:12px;margin-bottom:10px;">
-          <div style="font-size:11px;font-weight:600;color:#f7931a;margin-bottom:6px;">AI Analysis</div>
+        <div id="data-analysis-box" style="display:none;background:var(--surface);border:1px solid rgba(240,138,60,0.3);border-radius:10px;padding:12px;margin-bottom:10px;">
+          <div style="font-size:11px;font-weight:600;color:#f08a3c;margin-bottom:6px;">AI Analysis</div>
           <div id="data-analysis-content" style="font-size:12px;color:var(--text);white-space:pre-wrap;line-height:1.6;"></div>
         </div>
 
@@ -2067,7 +2067,7 @@
         <div style="margin-top:8px;font-size:11px;color:var(--muted);">
           Address: <span id="wallet-address" style="color:var(--text);word-break:break-all;"></span>
         </div>
-        <button id="wallet-copy-addr" onclick="(function(){var a=document.getElementById('wallet-address').textContent;if(a){navigator.clipboard.writeText(a);var b=document.getElementById('wallet-copy-addr');b.textContent='Copied!';setTimeout(function(){b.textContent='Copy Address';},1500);}})()" style="margin-top:8px;padding:4px 12px;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.25);color:var(--orange);border-radius:5px;font-family:inherit;font-size:11px;cursor:pointer;">Copy Address</button>
+        <button id="wallet-copy-addr" onclick="(function(){var a=document.getElementById('wallet-address').textContent;if(a){navigator.clipboard.writeText(a);var b=document.getElementById('wallet-copy-addr');b.textContent='Copied!';setTimeout(function(){b.textContent='Copy Address';},1500);}})()" style="margin-top:8px;padding:4px 12px;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.25);color:var(--orange);border-radius:5px;font-family:inherit;font-size:11px;cursor:pointer;">Copy Address</button>
         <button onclick="window._walletRefresh && window._walletRefresh()" style="margin-top:8px;margin-left:6px;padding:4px 12px;background:rgba(255,255,255,0.04);border:1px solid var(--border);color:var(--muted);border-radius:5px;font-family:inherit;font-size:11px;cursor:pointer;">Refresh</button>
       </div>
 
@@ -2176,7 +2176,7 @@
       </div>
 
       <!-- What staking does -->
-      <div style="background:rgba(247,147,26,0.06);border:1px solid rgba(247,147,26,0.15);border-radius:10px;padding:12px;">
+      <div style="background:rgba(240,138,60,0.06);border:1px solid rgba(240,138,60,0.15);border-radius:10px;padding:12px;">
         <div style="font-size:11px;font-weight:600;color:var(--orange);margin-bottom:6px;">Why Stake?</div>
         <div style="font-size:11px;color:var(--muted);line-height:1.6;">
           Staking HONE locks tokens in the network pool, grants elevated trust for job bidding, and earns you a share of protocol fees proportional to your stake weight. A 14-day unbonding period applies when unstaking.
@@ -2262,7 +2262,7 @@
         <button class="btn btn-danger" id="btn-stop">Stop All Sensors</button>
       </div>
 
-      <div class="settings-section" style="background:rgba(247,147,26,0.05);border:1px solid rgba(247,147,26,0.2);border-radius:8px;padding:12px;">
+      <div class="settings-section" style="background:rgba(240,138,60,0.05);border:1px solid rgba(240,138,60,0.2);border-radius:8px;padding:12px;">
         <h3 style="color:var(--orange);">Want to earn more?</h3>
         <div style="font-size:12px;color:var(--text);margin-bottom:8px;">
           This browser app is easy mode. For maximum earnings, install HONE on your computer:
@@ -2290,7 +2290,7 @@
     <!-- Node Dashboard Panel -->
     <div id="panel-node" class="tab-panel">
       <!-- Connection banner -->
-      <div id="node-connection-bar" style="padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:12px;display:flex;align-items:center;gap:8px;background:rgba(247,147,26,0.08);border:1px solid rgba(247,147,26,0.2);">
+      <div id="node-connection-bar" style="padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:12px;display:flex;align-items:center;gap:8px;background:rgba(240,138,60,0.08);border:1px solid rgba(240,138,60,0.2);">
         <span id="node-conn-dot" style="width:8px;height:8px;border-radius:50%;background:#6b7280;flex-shrink:0;"></span>
         <span id="node-conn-label" style="color:var(--muted);">Checking local node...</span>
       </div>
@@ -2353,7 +2353,7 @@
       <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <span class="label">Recent Blocks</span>
-          <button id="node-refresh-btn" onclick="window._nodeRefresh && window._nodeRefresh()" style="padding:3px 8px;background:rgba(247,147,26,0.1);border:1px solid rgba(247,147,26,0.2);color:#f7931a;border-radius:5px;font-family:inherit;font-size:10px;cursor:pointer;">Refresh</button>
+          <button id="node-refresh-btn" onclick="window._nodeRefresh && window._nodeRefresh()" style="padding:3px 8px;background:rgba(240,138,60,0.1);border:1px solid rgba(240,138,60,0.2);color:#f08a3c;border-radius:5px;font-family:inherit;font-size:10px;cursor:pointer;">Refresh</button>
         </div>
         <div id="node-blocks-list" style="font-size:11px;color:var(--muted);">Loading...</div>
       </div>
@@ -2518,7 +2518,7 @@
           var procs = document.getElementById('machine-processes');
           if (procs && d.processes) {
             var roleColors = {
-              mine: '#f7931a', clock: '#22c55e', storage: '#3b82f6',
+              mine: '#f08a3c', clock: '#22c55e', storage: '#3b82f6',
               all: '#8b5cf6', gateway: '#06b6d4', monitor: '#64748b',
               'auto-update': '#64748b', 'gnss-bridge': '#64748b',
               // 'gnss-relay' deprecated — replaced by gnss-bridge
@@ -2642,7 +2642,7 @@
       var el = document.getElementById(id);
       if (!el) return;
       el.style.borderColor = active ? 'rgba(34,197,94,0.4)' : 'var(--border)';
-      el.style.background  = active ? 'rgba(34,197,94,0.07)' : 'rgba(247,147,26,0.06)';
+      el.style.background  = active ? 'rgba(34,197,94,0.07)' : 'rgba(240,138,60,0.06)';
     }
 
     // Poll the local relay service status endpoint (served by LocalRelayService NanoHTTPD)
@@ -3891,9 +3891,9 @@ document.getElementById('btn-settings').addEventListener('click', () => {
   function checkMatch() {
     const match = newEl.value && confEl.value && newEl.value === confEl.value && newEl.value.length >= 6;
     btn.disabled = !match;
-    btn.style.background = match ? 'rgba(247,147,26,0.15)' : 'rgba(100,100,100,0.15)';
-    btn.style.borderColor = match ? 'rgba(247,147,26,0.3)' : 'rgba(100,100,100,0.3)';
-    btn.style.color = match ? '#f7931a' : '#64748b';
+    btn.style.background = match ? 'rgba(240,138,60,0.15)' : 'rgba(100,100,100,0.15)';
+    btn.style.borderColor = match ? 'rgba(240,138,60,0.3)' : 'rgba(100,100,100,0.3)';
+    btn.style.color = match ? '#f08a3c' : '#64748b';
     btn.style.cursor = match ? 'pointer' : 'not-allowed';
     btn.textContent = !newEl.value ? 'Passwords must match' :
       newEl.value.length < 6 ? 'Min 6 characters' :
@@ -4094,8 +4094,8 @@ function loadMyDevices() {
         var dot = d.online ? '#22c55e' : '#ef4444';
         var roleStr = (d.roles || []).join(', ') || 'idle';
         html += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;margin-bottom:4px;border-radius:4px;background:' +
-          (isMe ? 'rgba(247,147,26,0.08)' : 'rgba(100,100,100,0.05)') + ';border:1px solid ' +
-          (isMe ? 'rgba(247,147,26,0.2)' : 'rgba(100,100,100,0.15)') + ';">' +
+          (isMe ? 'rgba(240,138,60,0.08)' : 'rgba(100,100,100,0.05)') + ';border:1px solid ' +
+          (isMe ? 'rgba(240,138,60,0.2)' : 'rgba(100,100,100,0.15)') + ';">' +
           '<span style="width:8px;height:8px;border-radius:50%;background:' + dot + ';flex-shrink:0;"></span>' +
           '<div style="flex:1;min-width:0;">' +
             '<div style="font-size:12px;color:var(--text);">' + (d.name || d.device_id) + (isMe ? ' <span style="color:var(--orange);font-size:10px;">(this device)</span>' : '') + '</div>' +
@@ -4407,7 +4407,7 @@ async function sendChat() {
           localStorage.removeItem('hone-jwt');
           const notice = document.createElement('div');
           notice.className = 'chat-msg assistant';
-          notice.innerHTML = 'Session expired. <a href="#" style="color:#f7931a" onclick="showReauth();return false;">Tap here to re-login</a>.';
+          notice.innerHTML = 'Session expired. <a href="#" style="color:#f08a3c" onclick="showReauth();return false;">Tap here to re-login</a>.';
           container.appendChild(notice);
           container.scrollTop = container.scrollHeight;
           await saveChatMessage('assistant', 'Session expired — please re-login', null, null);
@@ -4517,12 +4517,12 @@ async function loadNetworkDemand() {
     }
     var html = '';
     demand.forEach(function(d, i) {
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-bottom:3px;border-radius:4px;background:rgba(247,147,26,0.05);border:1px solid rgba(247,147,26,0.1);">' +
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-bottom:3px;border-radius:4px;background:rgba(240,138,60,0.05);border:1px solid rgba(240,138,60,0.1);">' +
         '<div>' +
           '<span style="color:var(--text);font-weight:500;">' + d.model + '</span>' +
           '<span style="color:var(--muted);font-size:10px;margin-left:6px;">' + d.unique_accounts + ' user' + (d.unique_accounts !== 1 ? 's' : '') + '</span>' +
         '</div>' +
-        '<div style="color:#f7931a;font-size:11px;font-weight:600;">' + d.count + ' request' + (d.count !== 1 ? 's' : '') + '</div>' +
+        '<div style="color:#f08a3c;font-size:11px;font-weight:600;">' + d.count + ' request' + (d.count !== 1 ? 's' : '') + '</div>' +
       '</div>';
     });
     listEl.innerHTML = html;
@@ -4823,7 +4823,7 @@ function showReauth() {
   if (loginError) {
     loginError.textContent = 'Session expired \u2014 enter your password to continue';
     loginError.style.display = 'block';
-    loginError.style.color = '#f7931a';
+    loginError.style.color = '#f08a3c';
   }
   document.documentElement.removeAttribute('data-autologin');
   showScreen('screen-setup');
@@ -5067,7 +5067,7 @@ if (account) {
       roles.push({ label: 'Clock', color: '#22c55e' });
     }
     if (sensorsEl && sensorsEl.style.display !== 'none') {
-      roles.push({ label: 'Sensors', color: '#f7931a' });
+      roles.push({ label: 'Sensors', color: '#f08a3c' });
     }
     if (mineEl) {
       var mining = /Off/i.test(mineEl.textContent) ? false : true;
@@ -5167,12 +5167,12 @@ if (account) {
     if (document.getElementById('ollama-start-banner')) return; // already shown
     var banner = document.createElement('div');
     banner.id = 'ollama-start-banner';
-    banner.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9998;background:#1a1a1a;border:1px solid #f7931a;border-radius:10px;padding:14px 18px;font-family:monospace;font-size:12px;max-width:320px;box-shadow:0 4px 20px rgba(0,0,0,0.6);';
+    banner.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9998;background:#1a1a1a;border:1px solid #f08a3c;border-radius:10px;padding:14px 18px;font-family:monospace;font-size:12px;max-width:320px;box-shadow:0 4px 20px rgba(0,0,0,0.6);';
     banner.innerHTML =
-      '<div style="color:#f7931a;font-weight:700;margin-bottom:6px;">Ollama is not running</div>' +
+      '<div style="color:#f08a3c;font-weight:700;margin-bottom:6px;">Ollama is not running</div>' +
       '<div style="color:#aaa;margin-bottom:10px;">Start it to pull models and run AI inference.</div>' +
       '<div style="display:flex;gap:8px;">' +
-        '<button id="ollama-start-yes" style="flex:1;background:#f7931a;color:#000;border:none;padding:7px;border-radius:5px;font-weight:700;cursor:pointer;font-size:12px;">Start Ollama</button>' +
+        '<button id="ollama-start-yes" style="flex:1;background:#f08a3c;color:#000;border:none;padding:7px;border-radius:5px;font-weight:700;cursor:pointer;font-size:12px;">Start Ollama</button>' +
         '<button id="ollama-start-no" style="background:transparent;color:#666;border:1px solid #333;padding:7px 12px;border-radius:5px;cursor:pointer;font-size:12px;">Dismiss</button>' +
       '</div>';
     document.body.appendChild(banner);
@@ -5188,7 +5188,7 @@ if (account) {
           banner.innerHTML = '<div style="color:#22c55e;font-weight:700;">✓ Ollama started</div>';
           setTimeout(function() { banner.remove(); }, 3000);
         } else if (result.reason === 'not_installed') {
-          banner.innerHTML = '<div style="color:#ef4444;">Ollama not installed.<br><a href="https://ollama.com" target="_blank" style="color:#f7931a;">ollama.com</a></div>';
+          banner.innerHTML = '<div style="color:#ef4444;">Ollama not installed.<br><a href="https://ollama.com" target="_blank" style="color:#f08a3c;">ollama.com</a></div>';
         } else {
           banner.innerHTML = '<div style="color:#ef4444;">Could not start Ollama.<br><span style="color:#666;font-size:11px;">' + (result.reason || '') + '</span></div>';
         }
@@ -5225,11 +5225,11 @@ if (account) {
           if (banner) return; // already shown
           banner = document.createElement('div');
           banner.id = 'android-update-banner';
-          banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#f7931a;color:#000;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;font-family:monospace;font-size:13px;font-weight:700;';
+          banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#f08a3c;color:#000;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;font-family:monospace;font-size:13px;font-weight:700;';
           banner.innerHTML =
             '<span>HONE v' + tag + ' available</span>' +
             '<div style="display:flex;gap:8px;">' +
-            '<a id="android-update-dl" href="' + apkUrl + '" target="_blank" style="background:#000;color:#f7931a;border:none;padding:6px 14px;border-radius:4px;font-weight:700;font-size:13px;text-decoration:none;">Download</a>' +
+            '<a id="android-update-dl" href="' + apkUrl + '" target="_blank" style="background:#000;color:#f08a3c;border:none;padding:6px 14px;border-radius:4px;font-weight:700;font-size:13px;text-decoration:none;">Download</a>' +
             '<button id="android-update-dismiss" style="background:rgba(0,0,0,0.2);color:#000;border:none;padding:6px 10px;border-radius:4px;font-weight:700;font-size:13px;cursor:pointer;">✕</button>' +
             '</div>';
           document.body.prepend(banner);
@@ -5536,10 +5536,10 @@ if (account) {
   listen('update-available', function(event) {
     var version = event.payload || 'new version';
     var banner = document.createElement('div');
-    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#f7931a;color:#000;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;font-family:monospace;font-size:13px;font-weight:700;';
+    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#f08a3c;color:#000;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;font-family:monospace;font-size:13px;font-weight:700;';
     banner.innerHTML =
       '<span>HONE Desktop ' + version + ' is available.</span>' +
-      '<button id="tauri-update-btn" style="background:#000;color:#f7931a;border:none;padding:6px 16px;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px;">Update Now</button>';
+      '<button id="tauri-update-btn" style="background:#000;color:#f08a3c;border:none;padding:6px 16px;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px;">Update Now</button>';
     document.body.prepend(banner);
 
     document.getElementById('tauri-update-btn').addEventListener('click', async function() {

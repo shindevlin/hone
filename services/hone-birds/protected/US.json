@@ -1,0 +1,1234 @@
+{
+ "country": "US",
+ "source": "U.S. Endangered Species Act: birds listed Endangered or Threatened (USFWS ECOS)",
+ "source_url": "https://ecos.fws.gov/ecp/report/species-listings-by-tax-group?statusCategory=Listed&groupName=Birds",
+ "species": [
+  {
+   "latin": "Accipiter striatus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Accipiter striatus venator",
+     "common": "Puerto Rican sharp-shinned hawk",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "09-09-1994"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Acrocephalus familiaris",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Acrocephalus familiaris kingi",
+     "common": "Nihoa millerbird (old world warbler)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Acrocephalus luscinius",
+   "aliases": [
+    "Acrocephalus luscinia"
+   ],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Acrocephalus luscinia",
+     "common": "Nightingale reed warbler (old world warbler)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-02-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Aerodramus bartschi",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Aerodramus bartschi",
+     "common": "Mariana swiftlet",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "08-27-1984"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Agelaius xanthomus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Agelaius xanthomus",
+     "common": "Yellow-shouldered blackbird",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "12-12-1976"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Amazona vittata",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Amazona vittata",
+     "common": "Puerto Rican parrot",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Ammodramus savannarum",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Ammodramus savannarum floridanus",
+     "common": "Florida grasshopper sparrow",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "07-31-1986"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Ammospiza maritima",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Ammospiza maritima mirabilis",
+     "common": "Cape Sable seaside sparrow",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Anas laysanensis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Anas laysanensis",
+     "common": "Laysan duck",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Anas wyvilliana",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Anas wyvilliana",
+     "common": "Hawaiian duck",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Antrostomus noctitherus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Antrostomus noctitherus",
+     "common": "Puerto Rican nightjar",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-04-1973"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Aphelocoma coerulescens",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Aphelocoma coerulescens",
+     "common": "Florida scrub-jay",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "06-03-1987"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Brachyramphus marmoratus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Brachyramphus marmoratus",
+     "common": "Marbled Murrelet",
+     "status": "threatened",
+     "scope": "U.S.A. (CA, OR, WA)",
+     "since": "10-01-1992"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Branta sandvicensis",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Branta (=Nesochen) sandvicensis",
+     "common": "Hawaiian goose",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Buteo platypterus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Buteo platypterus brunnescens",
+     "common": "Puerto Rican broad-winged hawk",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "09-09-1994"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Calidris canutus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Calidris canutus rufa",
+     "common": "rufa red knot",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "01-12-2015"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Campephilus principalis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Campephilus principalis",
+     "common": "Ivory-billed woodpecker",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Caracara plancus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Caracara plancus audubonii",
+     "common": "Crested caracara (Audubon's) [FL DPS]",
+     "status": "threatened",
+     "scope": "U.S.A. (FL)",
+     "since": "07-06-1987"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Centrocercus minimus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Centrocercus minimus",
+     "common": "Gunnison Sage-grouse",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "12-22-2014"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Charadrius melodus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Charadrius melodus",
+     "common": "Piping Plover",
+     "status": "endangered",
+     "scope": "[Great Lakes watershed DPS] - Great Lakes, watershed in States of IL, IN, MI, MN, NY, OH, PA, and WI and Canada (Ont.)",
+     "since": "12-11-1985"
+    },
+    {
+     "listed_as": "Charadrius melodus",
+     "common": "Piping Plover",
+     "status": "threatened",
+     "scope": "[Atlantic Coast and Northern Great Plains populations] - Wherever found, except those areas where listed as endangered.",
+     "since": "12-11-1985"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Charadrius nivosus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Charadrius nivosus nivosus",
+     "common": "western snowy plover",
+     "status": "threatened",
+     "scope": "Pacific Coast population DPS-U.S.A. (CA, OR, WA), Mexico (within 50 miles of Pacific coast)",
+     "since": "03-05-1993"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Chasiempis ibidis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Chasiempis ibidis",
+     "common": "Oahu elepaio",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "04-18-2000"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Coccyzus americanus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Coccyzus americanus",
+     "common": "Yellow-billed Cuckoo",
+     "status": "threatened",
+     "scope": "Western DPS: U.S.A. (AZ, CA, CO (western), ID, MT (western), NM (western), NV, OR, TX (western), UT, WA, WY (western)); Canada (British Columbia (southwestern); Mexico (Baja California, Baja California Sur, Chihuahua, Durango (western), Sinaloa, Sonora)",
+     "since": "11-03-2014"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Colinus virginianus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Colinus virginianus ridgwayi",
+     "common": "Masked bobwhite (quail)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Corvus kubaryi",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Corvus kubaryi",
+     "common": "Mariana (=aga) Crow",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "08-27-1984"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Empidonax traillii",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Empidonax traillii extimus",
+     "common": "Southwestern willow flycatcher",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "02-27-1995"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Eremophila alpestris",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Eremophila alpestris strigata",
+     "common": "Streaked Horned lark",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "11-04-2013"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Falco femoralis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Falco femoralis septentrionalis",
+     "common": "Northern Aplomado Falcon",
+     "status": "endangered",
+     "scope": "Wherever found, except where listed as an experimental population",
+     "since": "02-25-1986"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Fulica alai",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Fulica alai",
+     "common": "Hawaiian coot (alae ke`oke`o)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Gallinula chloropus",
+   "aliases": [
+    "Gallinula galeata"
+   ],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Gallinula galeata sandvicensis",
+     "common": "Hawaiian common gallinule",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    },
+    {
+     "listed_as": "Gallinula chloropus guami",
+     "common": "Mariana common moorhen (pulattat)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "08-27-1984"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Gallirallus owstoni",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Gallirallus owstoni",
+     "common": "Guam rail",
+     "status": "endangered",
+     "scope": "Wherever found, except where listed as an experimental population",
+     "since": "04-11-1984"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Glaucidium brasilianum",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Glaucidium brasilianum cactorum",
+     "common": "Cactus ferruginous pygmy-owl",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "08-21-2023"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Grus americana",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Grus americana",
+     "common": "Whooping crane",
+     "status": "endangered",
+     "scope": "Wherever found, except where listed as an experimental population",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Grus canadensis",
+   "aliases": [
+    "Antigone canadensis"
+   ],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Antigone canadensis pulla",
+     "common": "Mississippi sandhill crane",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-04-1973"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Gymnogyps californianus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Gymnogyps californianus",
+     "common": "California condor",
+     "status": "endangered",
+     "scope": "Wherever found, except where listed as an experimental population",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Gymnomyza samoensis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Gymnomyza samoensis",
+     "common": "Mao (= maomao) (honeyeater)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-24-2016"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Hemignathus wilsoni",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Hemignathus wilsoni",
+     "common": "akiapolaau",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Himantopus mexicanus",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Himantopus mexicanus knudseni",
+     "common": "Hawaiian stilt",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Lagopus leucura",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Lagopus leucura rainierensis",
+     "common": "Mt. Rainier white-tailed ptarmigan",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "08-02-2024"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Lanius ludovicianus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Lanius ludovicianus mearnsi",
+     "common": "San Clemente loggerhead shrike",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "09-12-1977"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Laterallus jamaicensis",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Laterallus jamaicensis jamaicensis",
+     "common": "Eastern Black rail",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "11-09-2020"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Leuconotopicus borealis",
+   "aliases": [
+    "Dryobates borealis"
+   ],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Dryobates borealis",
+     "common": "Red-cockaded woodpecker",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Loxioides bailleui",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Loxioides bailleui",
+     "common": "Palila (honeycreeper)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Loxops caeruleirostris",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Loxops caeruleirostris",
+     "common": "Akekee",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "05-13-2010"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Loxops coccineus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Loxops coccineus",
+     "common": "Hawaii akepa",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Loxops mana",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Loxops mana",
+     "common": "Hawaii creeper",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-28-1975"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Megapodius laperouse",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Megapodius laperouse",
+     "common": "Micronesian megapode",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-02-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Melozone crissalis",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Melozone crissalis eremophilus",
+     "common": "Inyo California towhee",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "08-03-1987"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Myadestes palmeri",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Myadestes palmeri",
+     "common": "Puaiohi",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Numenius borealis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Numenius borealis",
+     "common": "Eskimo curlew",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Oceanodroma castro",
+   "aliases": [
+    "Hydrobates castro"
+   ],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Hydrobates castro",
+     "common": "Band-rumped Storm-petrel",
+     "status": "endangered",
+     "scope": "USA (HI)",
+     "since": "10-31-2016"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Oreomystis bairdi",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Oreomystis bairdi",
+     "common": "Akikiki",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "05-13-2010"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Palmeria dolei",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Palmeria dolei",
+     "common": "`Akohekohe (crested honeycreeper)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Pampusana stairi",
+   "aliases": [
+    "Gallicolumba stairi"
+   ],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Gallicolumba stairi",
+     "common": "Friendly Ground-Dove",
+     "status": "endangered",
+     "scope": "American Samoa DPS",
+     "since": "10-24-2016"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Patagioenas inornata",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Patagioenas inornata wetmorei",
+     "common": "Puerto Rican plain Pigeon",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Phoebastria albatrus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Phoebastria (=Diomedea) albatrus",
+     "common": "Short-tailed albatross",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-02-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Polioptila californica",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Polioptila californica californica",
+     "common": "Coastal California gnatcatcher",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "03-30-1993"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Polysticta stelleri",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Polysticta stelleri",
+     "common": "Steller's Eider",
+     "status": "threatened",
+     "scope": "U.S. Alaska breeding population only",
+     "since": "06-11-1997"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Pseudonestor xanthophrys",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Pseudonestor xanthophrys",
+     "common": "Maui parrotbill (Kiwikiu)",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Pterodroma cahow",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Pterodroma cahow",
+     "common": "Bermuda petrel",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-02-1970"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Pterodroma hasitata",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Pterodroma hasitata",
+     "common": "Black-capped Petrel",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "01-29-2024"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Pterodroma sandwichensis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Pterodroma sandwichensis",
+     "common": "Hawaiian petrel",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Puffinus newelli",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Puffinus newelli",
+     "common": "Newell''s shearwater",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "10-28-1975"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Rallus obsoletus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Rallus obsoletus obsoletus",
+     "common": "California Ridgway's rail",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    },
+    {
+     "listed_as": "Rallus obsoletus levipes",
+     "common": "Light-footed Ridgway's rail",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "10-13-1970"
+    },
+    {
+     "listed_as": "Rallus obsoletus yumanensis",
+     "common": "Yuma Ridgway's rail",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Rostrhamus sociabilis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Rostrhamus sociabilis plumbeus",
+     "common": "Everglade snail kite",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Setophaga angelae",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Setophaga angelae",
+     "common": "Elfin-woods warbler",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "07-22-2016"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Setophaga chrysoparia",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Setophaga chrysoparia",
+     "common": "golden-cheeked warbler",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "05-04-1990"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Somateria fischeri",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Somateria fischeri",
+     "common": "Spectacled eider",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "05-10-1993"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Sterna dougallii",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Sterna dougallii dougallii",
+     "common": "Roseate tern",
+     "status": "threatened",
+     "scope": "Western Hemisphere and adjacent oceans, incl. U.S.A. (FL, PR, VI), where not listed as endangered",
+     "since": "11-02-1987"
+    },
+    {
+     "listed_as": "Sterna dougallii dougallii",
+     "common": "Roseate tern",
+     "status": "endangered",
+     "scope": "U.S.A. (Atlantic Coast south to NC), Canada (Newf., N.S, Que.), Bermuda",
+     "since": "11-02-1987"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Sternula antillarum",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Sternula antillarum browni",
+     "common": "California least tern",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "06-02-1970"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Strix occidentalis",
+   "aliases": [],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Strix occidentalis lucida",
+     "common": "Mexican spotted owl",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "03-16-1993"
+    },
+    {
+     "listed_as": "Strix occidentalis caurina",
+     "common": "Northern spotted owl",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "06-26-1990"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Telespiza cantans",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Telespiza cantans",
+     "common": "Laysan finch",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Telespiza ultima",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Telespiza ultima",
+     "common": "Nihoa finch",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Todiramphus cinnamominus",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Todiramphus cinnamominus",
+     "common": "Guam kingfisher",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "08-27-1984"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Tympanuchus cupido",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Tympanuchus cupido attwateri",
+     "common": "Attwater's greater prairie-chicken",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "03-11-1967"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Vestiaria coccinea",
+   "aliases": [
+    "Drepanis coccinea"
+   ],
+   "status": "threatened",
+   "listings": [
+    {
+     "listed_as": "Drepanis coccinea",
+     "common": "`I`iwi",
+     "status": "threatened",
+     "scope": "Wherever found",
+     "since": "10-20-2017"
+    }
+   ],
+   "whole_species": true
+  },
+  {
+   "latin": "Vireo bellii",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Vireo bellii pusillus",
+     "common": "Least Bell's vireo",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "05-02-1986"
+    }
+   ],
+   "whole_species": false
+  },
+  {
+   "latin": "Zosterops rotensis",
+   "aliases": [],
+   "status": "endangered",
+   "listings": [
+    {
+     "listed_as": "Zosterops rotensis",
+     "common": "Rota bridled white-eye",
+     "status": "endangered",
+     "scope": "Wherever found",
+     "since": "01-22-2004"
+    }
+   ],
+   "whole_species": true
+  }
+ ],
+ "built": "2026-11-17"
+}

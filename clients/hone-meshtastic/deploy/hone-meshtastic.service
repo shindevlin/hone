@@ -1,0 +1,18 @@
+# systemd user unit for the Meshtastic bridge (nebra, grouchly).
+# Install: copy to ~/.config/systemd/user/, put settings in ~/.hone-meshtastic/env, then
+#   systemctl --user daemon-reload && systemctl --user enable --now hone-meshtastic
+# The user needs serial access: sudo usermod -aG dialout $USER (log in again after).
+[Unit]
+Description=HONE Meshtastic bridge
+After=network-online.target hone-node.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.hone-meshtastic/env
+# Owner, readers and HONE_MESH_HOST (boards on TCP) come from the env file.
+ExecStart=%h/.hone-meshtastic/venv/bin/hone-meshtastic run
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

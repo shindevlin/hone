@@ -1,5 +1,6 @@
 node_modules/
 **/node_modules/
+__pycache__/
 .env
 telegram-bot/.env
 
@@ -112,3 +113,8 @@ reports/health/
 reports/devlog/
 reports/opsec/
 .dryrun/
+services/hone-birds/models/*.onnx
+
+# Python bytecode
+__pycache__/
+*.pyc

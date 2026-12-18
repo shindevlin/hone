@@ -190,6 +190,10 @@ claim on a Rust item since the ICE commit is unverifiable.
   change, not a signature-only fix. **Acceptance:** forged heartbeats for an
   account with a posting key are rejected; a test proves an attacker cannot
   inflate serve_count for reward.
+  **Phase 1 drafted (4 Dec, branch `ash/tsk-serve-signed-1204`, not merged):**
+  optional `signed_by`, must be a registered node signing with its node key;
+  required from `SIGNED_SERVE_HEARTBEAT_EPOCH` (ships OFF). Phase 2 design:
+  `docs/tsk/SERVE_RECEIPTS.md`.
 - [ ] **1.2-followup-C — LinkGit repo-ACL authorization.** The Phase 1.2
   LinkGit fix binds `signed_by == self-declared actor`, which stops anonymous/
   third-party forgery but does NOT verify the actor is *authorized on the repo*

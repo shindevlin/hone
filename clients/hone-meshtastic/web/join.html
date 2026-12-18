@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join Hone with your radios</title>
+<style>
+:root{--bg:#f7f6f2;--card:#fff;--ink:#1d1f1e;--muted:#5d6461;--line:#dcdad3;--accent:#1f6f5c;--accent-ink:#fff;--bad:#a4262c;--ok:#1f6f5c;--warn-bg:#fff6df}
+@media (prefers-color-scheme:dark){:root{--bg:#141716;--card:#1d2120;--ink:#e9ece9;--muted:#a3aba7;--line:#343a38;--accent:#5fc3a4;--accent-ink:#0d1211;--bad:#ff8a8a;--ok:#5fc3a4;--warn-bg:#2d2817}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:1.7rem;margin:0 0 .3em}h2{font-size:1.15rem;margin:0 0 .6em}
+p{margin:.4em 0 .8em}.muted{color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0}
+section.off{opacity:.45;pointer-events:none}
+textarea,input[type=text],input[type=password]{width:100%;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:110px;resize:vertical;word-break:break-all}
+button{font:inherit;font-weight:600;padding:.6em 1.2em;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;margin:.5em .4em .2em 0}
+button.ghost{background:transparent;color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+label.choice{display:flex;gap:.6em;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:8px;margin:.5em 0;cursor:pointer}
+ul.sensors{padding-left:1.2em;margin:.3em 0}ul.sensors li{font:13px ui-monospace,monospace;overflow-wrap:anywhere}
+.msg{font-weight:600}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+.warn{background:var(--warn-bg);border-radius:8px;padding:10px 12px}
+.step{display:inline-block;width:1.7em;height:1.7em;border-radius:50%;background:var(--accent);color:var(--accent-ink);text-align:center;line-height:1.7em;font-size:.9rem;margin-right:.4em}
+</style>
+</head>
+<body>
+<main>
+<h1>Join Hone with your radios</h1>
+<p class="muted">This page signs the enrollment of your Meshtastic radios to your Hone account. It works offline and sends nothing anywhere: your keys stay in this browser tab and are cleared when you are done. You can turn off your internet before you start.</p>
+
+<section id="s1">
+<h2><span class="step">1</span>Paste the request code</h2>
+<p>Your Raspberry Pi printed it at the end of the install (it starts with <code>HONE-JOIN-REQ</code>).</p>
+<textarea id="req" spellcheck="false" placeholder="HONE-JOIN-REQ ..."></textarea>
+<button id="readReq">Read it</button>
+<p id="reqMsg" class="msg"></p>
+<div id="summary" hidden>
+<p>Account <b id="sumOwner"></b> on chain <b id="sumChain"></b>. These sensors will be enrolled to the Pi's key <code id="sumBridge"></code>:</p>
+<ul class="sensors" id="sumSensors"></ul>
+</div>
+</section>
+
+<section id="s2" class="off">
+<h2><span class="step">2</span>Sign with your key</h2>
+<div id="existing" hidden>
+<p>Account <b class="own"></b> is already on the chain. Paste its <b>posting</b> private key (64 hex characters, from your Hone wallet backup).</p>
+<input id="postKey" type="password" autocomplete="off" spellcheck="false">
+<button id="signExisting">Sign</button>
+</div>
+<div id="fresh" hidden>
+<p>Account <b class="own"></b> does not exist yet. This page will make it for you: four new keys, created here in your browser.</p>
+<p class="warn"><b>Save the key file.</b> It is the only way to prove this account is yours. Nobody, including the Hone team, can recover it for you. Keep it somewhere safe and private, and never paste it into a chat.</p>
+<button id="makeKeys">Make my keys and save the file</button>
+<label class="choice" id="savedRow" hidden><input type="checkbox" id="saved"> <span>I saved <code id="fileName"></code> somewhere safe.</span></label>
+<button id="signFresh" disabled>Sign</button>
+</div>
+<p id="signMsg" class="msg"></p>
+</section>
+
+<section id="s3" class="off">
+<h2><span class="step">3</span>Give the signatures to your Pi</h2>
+<p>Copy all of this. It holds only signatures, which are safe to share. On the Pi run <code>hone-join finish</code>, paste it when it asks, and press Enter.</p>
+<textarea id="out" readonly></textarea>
+<button id="copy" class="ghost">Copy</button>
+<p id="copyMsg" class="msg"></p>
+</section>
+</main>
+
+<script id="core">
+// Message building and checks. Kept separate so tests can run it in Node.
+const HoneJoin = (() => {
+  const KINDS = {env:"environment", air:"air_quality", power:"power", device:"device_health", position:"gps", heard:"mesh_radio"};
+  const ROLES = ["owner","active","posting","memo"];
+  const ACCOUNT_RE = /^[a-z][a-z0-9-]{2,31}$/, HEX64 = /^[0-9a-f]{64}$/, CHAIN_RE = /^[a-z0-9-]{1,32}$/;
+  const enc = new TextEncoder();
+  const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,"0")).join("");
+  const unhex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x,16)));
+  const b64uEncode = s => { let bin = ""; for (const c of enc.encode(s)) bin += String.fromCharCode(c);
+    return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+  const b64uDecode = s => { const b = atob(s.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((s.length + 3) % 4));
+    return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); };
+  const sortKeys = v => Array.isArray(v) ? v.map(sortKeys) : (v && typeof v === "object")
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v;
+
+  function decodeCode(prefix, text) {
+    const t = (text || "").replace(/\s+/g, "");
+    if (!t.startsWith(prefix)) throw new Error("That is not a " + prefix + " code.");
+    let obj; try { obj = JSON.parse(b64uDecode(t.slice(prefix.length))); }
+    catch (e) { throw new Error("The code is damaged. Copy all of it, from start to end."); }
+    if (!obj || obj.v !== 1) throw new Error("This code is from a newer version; update this page.");
+    return obj;
+  }
+  const encodeCode = (prefix, obj) => prefix + " " + b64uEncode(JSON.stringify(sortKeys(obj)));
+
+  // Every field is checked, so a request can only ever ask for these three entry types.
+  function checkRequest(r) {
+    if (!CHAIN_RE.test(r.chain_id || "")) throw new Error("Bad chain id.");
+    if (!ACCOUNT_RE.test(r.owner || "")) throw new Error("Bad account name.");
+    if (!HEX64.test(r.bridge_pubkey || "")) throw new Error("Bad bridge key.");
+    const a = r.account || {};
+    if (a.exists && !HEX64.test(a.posting_pub || "")) throw new Error("The account has no posting key on chain.");
+    if (!Array.isArray(r.sensors) || !r.sensors.length || r.sensors.length > 32) throw new Error("No sensors in the request.");
+    for (const s of r.sensors) {
+      const m = /^([a-z0-9-]+)\/mesh-([0-9a-f]{8})-([a-z]+)$/.exec(s.sensor_id || "");
+      if (!m || m[1] !== r.owner || !(m[3] in KINDS) || KINDS[m[3]] !== s.sensor_type)
+        throw new Error("Unexpected sensor " + JSON.stringify(s.sensor_id));
+    }
+    return r;
+  }
+  const registerMsg = (c, sid, owner, type) => JSON.stringify({chain_id:c, type:"SENSOR_REGISTER", sensor_id:sid, owner, sensor_type:type, location:null, signed_by:owner});
+  const keyRegisterMsg = (c, sid, owner, pub) => JSON.stringify({chain_id:c, type:"SENSOR_KEY_REGISTER", sensor_id:sid, owner, device_pubkey:pub, signed_by:owner});
+  const accountCreateMsg = (c, account, keys) => JSON.stringify({chain_id:c, type:"ACCOUNT_CREATE", account, keys:sortKeys(keys), chain_proofs:[], funded_by:null});
+
+  async function importSeed(seedHex) {
+    const key = await crypto.subtle.importKey("pkcs8", unhex("302e020100300506032b657004220420" + seedHex), {name:"Ed25519"}, true, ["sign"]);
+    const jwk = await crypto.subtle.exportKey("jwk", key);
+    return {key, pub: hex(unhex(b64uToHex(jwk.x)))};
+  }
+  function b64uToHex(s) { const b = atob(s.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((s.length + 3) % 4));
+    return [...b].map(c => c.charCodeAt(0).toString(16).padStart(2,"0")).join(""); }
+  async function newKey() {
+    const kp = await crypto.subtle.generateKey({name:"Ed25519"}, true, ["sign"]);
+    const pk8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+    return {key: kp.privateKey, seed: hex(pk8.slice(-32)), pub: hex(await crypto.subtle.exportKey("raw", kp.publicKey))};
+  }
+  const sign = async (key, msg) => hex(await crypto.subtle.sign("Ed25519", key, enc.encode(msg)));
+  async function requestId(reqText) {
+    return hex(await crypto.subtle.digest("SHA-256", enc.encode((reqText || "").replace(/\s+/g, "")))).slice(0, 16);
+  }
+  // roles: {posting:{key,pub}} for an existing account, or all four roles for a new one.
+  async function signAll(req, reqText, roles) {
+    const posting = roles.posting;
+    const out = {v:1, req: await requestId(reqText), owner: req.owner, account_create: null, sensors: {}};
+    if (req.account.exists) {
+      if (posting.pub !== req.account.posting_pub)
+        throw new Error("This is not " + req.owner + "'s posting key (its public key starts " + posting.pub.slice(0,12) + "). Nothing was signed.");
+    } else {
+      const keys = Object.fromEntries(ROLES.map(r => [r, roles[r].pub]));
+      out.account_create = {keys, signature: await sign(roles.owner.key, accountCreateMsg(req.chain_id, req.owner, keys))};
+    }
+    for (const s of req.sensors) out.sensors[s.sensor_id] = {
+      register: await sign(posting.key, registerMsg(req.chain_id, s.sensor_id, req.owner, s.sensor_type)),
+      key_register: await sign(posting.key, keyRegisterMsg(req.chain_id, s.sensor_id, req.owner, req.bridge_pubkey))};
+    return encodeCode("HONE-JOIN-SIGS", out);
+  }
+  return {ROLES, decodeCode, encodeCode, checkRequest, registerMsg, keyRegisterMsg, accountCreateMsg, importSeed, newKey, signAll, requestId};
+})();
+if (typeof module !== "undefined") module.exports = HoneJoin;
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let req = null, reqText = "", fresh = null;
+  const say = (el, text, cls) => { el.textContent = text; el.className = "msg " + (cls || ""); };
+  const enable = (id, on) => $(id).classList.toggle("off", !on);
+
+  $("readReq").onclick = () => {
+    req = null; enable("s2", false); enable("s3", false); $("summary").hidden = true;
+    try {
+      reqText = $("req").value;
+      req = HoneJoin.checkRequest(HoneJoin.decodeCode("HONE-JOIN-REQ", reqText));
+    } catch (e) { say($("reqMsg"), e.message, "bad"); return; }
+    say($("reqMsg"), "Request looks right.", "ok");
+    $("sumOwner").textContent = req.owner; $("sumChain").textContent = req.chain_id;
+    $("sumBridge").textContent = req.bridge_pubkey.slice(0, 16) + "...";
+    $("sumSensors").replaceChildren(...req.sensors.map(s => { const li = document.createElement("li");
+      li.textContent = s.sensor_id + (s.label ? "  (" + s.label + ")" : ""); return li; }));
+    $("summary").hidden = false;
+    document.querySelectorAll(".own").forEach(e => e.textContent = req.owner);
+    $("existing").hidden = !req.account.exists; $("fresh").hidden = req.account.exists;
+    enable("s2", true);
+  };
+
+  const finish = code => { $("out").value = code; enable("s3", true);
+    say($("signMsg"), "Signed " + req.sensors.length + " sensor(s). Your keys were cleared from this page.", "ok"); };
+
+  $("signExisting").onclick = async () => {
+    const k = $("postKey").value.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(k)) { say($("signMsg"), "That is not 64 hex characters.", "bad"); return; }
+    try { const posting = await HoneJoin.importSeed(k); $("postKey").value = "";
+      finish(await HoneJoin.signAll(req, reqText, {posting}));
+    } catch (e) { say($("signMsg"), e.message || ("This browser could not sign: " + e), "bad"); }
+  };
+
+  $("makeKeys").onclick = async () => {
+    try {
+      fresh = {};
+      for (const r of HoneJoin.ROLES) fresh[r] = await HoneJoin.newKey();
+      const backup = {hone_account: req.owner, chain_id: req.chain_id, created: new Date().toISOString(),
+        note: "Private keys for this Hone account. Anyone with this file controls the account. Keep it private.",
+        keys: Object.fromEntries(HoneJoin.ROLES.map(r => [r, {private_key: fresh[r].seed, public_key: fresh[r].pub}]))};
+      const name = "hone-" + req.owner + "-keys.json";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], {type:"application/json"}));
+      a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      $("fileName").textContent = name; $("savedRow").hidden = false; $("makeKeys").disabled = true;
+      say($("signMsg"), "Keys made. Check that the file downloaded, then tick the box.", "");
+    } catch (e) { say($("signMsg"), "This browser could not make keys (use a current Chrome, Edge, Firefox or Safari): " + e, "bad"); }
+  };
+  $("saved").onchange = () => { $("signFresh").disabled = !$("saved").checked; };
+  $("signFresh").onclick = async () => {
+    try { finish(await HoneJoin.signAll(req, reqText, fresh)); fresh = null; }
+    catch (e) { say($("signMsg"), e.message || String(e), "bad"); }
+  };
+
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("out").value); say($("copyMsg"), "Copied.", "ok"); }
+    catch (e) { $("out").select(); say($("copyMsg"), "Select all and copy by hand.", ""); }
+  };
+})();
+</script>
+</body>
+</html>

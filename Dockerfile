@@ -1,5 +1,9 @@
 # ── Stage 1: build Rust binaries ─────────────────────────────────────────────
-FROM rust:1.80-bookworm AS builder
+FROM rust:1.90-bookworm AS builder
+
+# librocksdb-sys runs bindgen, which needs libclang
+RUN apt-get update && apt-get install -y --no-install-recommends clang libclang-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
 
@@ -13,7 +17,8 @@ RUN mkdir -p rust/hone-node/src && echo "fn main(){}" > rust/hone-node/src/main.
     mkdir -p rust/hone-contract-runtime/src && echo "" > rust/hone-contract-runtime/src/lib.rs && \
     cd rust/hone-node && cargo build --release 2>/dev/null; true
 
-# Full source build
+# Full source build (LICENSE is embedded by rust/hone-license)
+COPY LICENSE NOTICE ./
 COPY rust ./rust
 RUN cd rust/hone-node && cargo build --release && \
     cd /build/rust/hone-cli && cargo build --release
@@ -27,12 +32,14 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-COPY --from=builder /build/rust/hone-node/target/release/hone-node /usr/local/bin/hone-node
+# hone-node is a member of the rust/ workspace, so it builds into rust/target
+COPY --from=builder /build/rust/target/release/hone-node /usr/local/bin/hone-node
 COPY --from=builder /build/rust/hone-cli/target/release/hone      /usr/local/bin/hone
 
 COPY rust/hone-node/genesis.json         /app/genesis.json
 COPY rust/hone-node/testnet-genesis.json /app/testnet-genesis.json
 COPY website /app/website
+COPY LICENSE NOTICE /app/
 
 RUN mkdir -p /app/data /app/.hone
 

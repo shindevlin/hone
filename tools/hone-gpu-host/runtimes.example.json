@@ -1,0 +1,40 @@
+{
+  "rt-gpu-selftest": {
+    "kind": "render_command",
+    "artifact": "X:\\ferry\\hone-data\\gpu-jobs\\selftest.py",
+    "command": [
+      "X:\\Python\\python.exe",
+      "{artifact}",
+      "--payload", "{payload}",
+      "--out", "{outdir}"
+    ],
+    "outputs": ["*.txt"],
+    "timeout_secs": 600
+  },
+  "rt-blender-frame": {
+    "kind": "render_command",
+    "artifact": "X:\\ferry\\hone-data\\gpu-jobs\\render_blender.py",
+    "command": [
+      "X:\\ferry\\tools\\blender-4.2.23-windows-x64\\blender.exe",
+      "--background", "--python", "{artifact}", "--",
+      "--job", "{payload}", "--out", "{outdir}"
+    ],
+    "outputs": ["*.png"],
+    "timeout_secs": 3600
+  },
+  "rt-comfy-portrait": {
+    "kind": "comfy_workflow",
+    "artifact": "X:\\ferry\\hone-data\\gpu-jobs\\portrait.json",
+    "workflow": "portrait.json",
+    "server": "http://127.0.0.1:8188",
+    "timeout_secs": 3600
+  },
+  "rt-llama-batch": {
+    "kind": "llama_batch",
+    "artifact": "X:\\ferry\\llama\\llama-server.exe",
+    "server": "http://127.0.0.1:8080",
+    "n_predict": 256,
+    "temperature": 0,
+    "timeout_secs": 3600
+  }
+}

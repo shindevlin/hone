@@ -1,398 +1,347 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HONE Reward Dashboard</title>
-  <meta name="description" content="Live HONE network stats, top earners leaderboard, and recent block rewards.">
-  <meta name="theme-color" content="#0a0e17">
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0a0e17;
-      color: #e2e8f0;
-      font-family: 'SF Mono', Monaco, 'Courier New', monospace;
-      min-height: 100vh;
-      padding: 24px;
-    }
-    a { color: #f7931a; text-decoration: none; }
-    a:hover { color: #fbbf24; }
-
-    .header {
-      text-align: center;
-      margin-bottom: 40px;
-      padding-top: 16px;
-    }
-    .header h1 {
-      font-size: 28px;
-      font-weight: 800;
-      color: #f7931a;
-      margin-bottom: 4px;
-    }
-    .header p {
-      color: #94a3b8;
-      font-size: 13px;
-    }
-    .nav-links {
-      margin-top: 12px;
-      display: flex;
-      gap: 16px;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-    .nav-links a {
-      font-size: 13px;
-      padding: 4px 12px;
-      border: 1px solid rgba(247,147,26,0.3);
-      border-radius: 6px;
-    }
-    .nav-links a:hover {
-      background: rgba(247,147,26,0.1);
-    }
-
-    .container { max-width: 960px; margin: 0 auto; }
-
-    /* Network status grid */
-    .status-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 12px;
-      margin-bottom: 36px;
-    }
-    .status-card {
-      background: #111827;
-      border: 1px solid #1e293b;
-      border-radius: 10px;
-      padding: 16px;
-      text-align: center;
-    }
-    .status-card .value {
-      font-size: 24px;
-      font-weight: 700;
-      color: #f7931a;
-    }
-    .status-card .label {
-      font-size: 11px;
-      color: #64748b;
-      margin-top: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .status-card .value.alive { color: #22c55e; }
-    .status-card .value.dead { color: #ef4444; }
-
-    /* Section headers */
-    .section-title {
-      font-size: 16px;
-      font-weight: 700;
-      color: #f7931a;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #1e293b;
-    }
-
-    /* Leaderboard table */
-    .table-wrap {
-      overflow-x: auto;
-      margin-bottom: 36px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th {
-      text-align: left;
-      color: #64748b;
-      font-weight: 600;
-      padding: 8px 12px;
-      border-bottom: 1px solid #1e293b;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    td {
-      padding: 10px 12px;
-      border-bottom: 1px solid rgba(30,41,59,0.5);
-    }
-    tr:hover td {
-      background: rgba(247,147,26,0.04);
-    }
-    .rank { color: #64748b; font-weight: 600; width: 36px; }
-    .account-name { color: #e2e8f0; font-weight: 600; }
-    .balance-val { color: #f7931a; font-weight: 700; text-align: right; }
-    .role-tag {
-      display: inline-block;
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 4px;
-      margin-right: 4px;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-    .role-miner { background: rgba(247,147,26,0.15); color: #f7931a; }
-    .role-clock { background: rgba(59,130,246,0.15); color: #3b82f6; }
-    .role-storage { background: rgba(168,85,247,0.15); color: #a855f7; }
-    .role-gateway { background: rgba(34,197,94,0.15); color: #22c55e; }
-    .role-verifier { background: rgba(236,72,153,0.15); color: #ec4899; }
-
-    /* Recent blocks */
-    .blocks-list { margin-bottom: 36px; }
-    .block-item {
-      background: #111827;
-      border: 1px solid #1e293b;
-      border-radius: 8px;
-      padding: 12px 16px;
-      margin-bottom: 8px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .block-epoch {
-      font-weight: 700;
-      color: #f7931a;
-      font-size: 14px;
-    }
-    .block-meta {
-      font-size: 12px;
-      color: #94a3b8;
-    }
-    .block-reward {
-      font-weight: 700;
-      color: #22c55e;
-      font-size: 13px;
-    }
-    .block-age {
-      font-size: 11px;
-      color: #64748b;
-    }
-
-    /* Refresh indicator */
-    .refresh-bar {
-      text-align: center;
-      font-size: 11px;
-      color: #475569;
-      margin-top: 24px;
-      padding-bottom: 24px;
-    }
-
-    .loading {
-      text-align: center;
-      color: #64748b;
-      padding: 32px;
-      font-size: 13px;
-    }
-
-    @media (max-width: 600px) {
-      .status-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
-      .status-card { padding: 12px 8px; }
-      .status-card .value { font-size: 18px; }
-      table { font-size: 12px; }
-      td, th { padding: 6px 8px; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="hone-theme" content="auto">
+<title>hone: your dashboard</title>
+<meta name="description" content="see what your machines earn on hone. sign in with your username. read only.">
+<link rel="icon" type="image/svg+xml" href="/assets/hone-mark.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+  /* Teal here, whatever site.css uses; one dark look. */
+  :root[data-theme="dark"] { --paper: #0e1420; --card: #151d2c; --line: #243044; --ink: #eef0f2; --dim: #a7adb4; --faint: #8a93a0;
+    --brand: #36d3a0; --brand-ink: #0e1420; --warn: #e6b450; color-scheme: dark; }
+  html #hone-nav { --nbs: #0e1420; --nb: #0e1420f2; --nl: #243044; --ni: #eef0f2; --nd: #a7adb4; --na: #36d3a0; }
+  [hidden] { display: none !important; }
+  main.wrap { padding-top: 32px; padding-bottom: 56px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--dim); font-size: 15px; margin: 0 0 14px; }
+  .top { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 22px; }
+  .top .gap { flex: 1; }
+  .top p { margin: 4px 0 0; color: var(--dim); font-size: 15px; }
+  select, input, button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 44px; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  #signin { max-width: 440px; margin: 8vh auto 0; }
+  #signin form { display: flex; gap: 10px; margin: 18px 0 10px; }
+  #signin input { flex: 1; min-width: 0; font-size: 17px; }
+  .go { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); font-weight: 600; }
+  .err { color: var(--warn); min-height: 1.6em; margin: 0; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; margin-top: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tile { text-align: start; padding: 16px 18px; border-radius: var(--radius); }
+  .tile[aria-pressed="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+  .tile span { display: block; color: var(--dim); font-size: 15px; }
+  .tile b { display: block; font-size: clamp(22px, 5vw, 34px); line-height: 1.25; font-weight: 650; }
+  .tile small { color: var(--faint); font-size: 13px; }
+  .why { border-inline-start: 4px solid var(--brand); }
+  .why.warn { border-inline-start-color: var(--warn); }
+  .why ul { margin: 6px 0 0; padding-inline-start: 20px; } .why li { margin: 4px 0; }
+  .bar { display: grid; grid-template-columns: 9em 1fr 7em; gap: 12px; align-items: center; padding: 7px 0; font-size: 15px; }
+  .bar i { display: block; height: 10px; background: var(--brand); border-radius: 0 4px 4px 0; min-width: 2px; }
+  [dir="rtl"] .bar i { border-radius: 4px 0 0 4px; }
+  .bar i.zero { background: var(--line); }
+  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: start; font-weight: 500; color: var(--faint); font-size: 13px; padding: 6px 14px 6px 0; }
+  td { border-top: 1px solid var(--line); padding: 11px 14px 11px 0; vertical-align: top; }
+  th.num { text-align: end; } th:last-child, td:last-child { padding-inline-end: 0; }
+  td small { display: block; color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
+  .st { white-space: nowrap; } .st::before { content: "●"; margin-inline-end: 6px; color: var(--faint); }
+  .st.up::before { color: var(--brand); } .st.down::before { content: "▲"; color: var(--warn); }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 14px; }
+  .facts div { border-top: 1px solid var(--line); padding-top: 10px; }
+  .facts dt { color: var(--dim); font-size: 14px; } .facts dd { margin: 0; font-size: 22px; font-weight: 600; }
+  .foot { color: var(--faint); font-size: 14px; margin: 22px 0 0; }
+  @media (max-width: 640px) {
+    main.wrap { padding-top: 22px; } section { padding: 16px; }
+    .tiles { gap: 8px; } .tile { padding: 12px 10px; }
+    .bar { grid-template-columns: 6.5em 1fr 5.6em; gap: 8px; }
+    #machines thead, #devices thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #machines tr, #devices tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+    #machines td, #devices td { border: 0; padding: 0; }
+    #machines td:last-child, #devices td:last-child { grid-column: 2; grid-row: 1; }
+    #who { flex: 1 1 100%; } .top .gap { display: none; }
+  }
+</style>
 </head>
 <body>
-<script src="/nav.js?v=2"></script>
-
-<a href="/app" style="background:#f7931a;color:#000;padding:6px 16px;border-radius:6px;font-weight:700;text-decoration:none;font-size:12px;white-space:nowrap;">Create Wallet &rarr;</a>
-</div>
-
-<div class="container">
-  <div class="header">
-    <h1>HONE Dashboard</h1>
-    <p>Network rewards and leaderboard</p>
+<script src="/nav.js"></script>
+<main class="wrap">
+  <div class="top">
+    <div id="who" hidden><h1 id="name"></h1><p><span id="balance"></span></p></div>
+    <span class="gap"></span>
+    <button id="switch" type="button" data-t="switch" hidden></button>
+    <select id="lang" aria-label="language"></select>
   </div>
 
-  <!-- Network Status -->
-  <div class="section-title">Network Status</div>
-  <div class="status-grid" id="status-grid">
-    <div class="status-card">
-      <div class="value" id="s-epoch">--</div>
-      <div class="label">Epoch</div>
-    </div>
-    <div class="status-card">
-      <div class="value" id="s-nodes">--</div>
-      <div class="label">Nodes</div>
-    </div>
-    <div class="status-card">
-      <div class="value" id="s-miners">--</div>
-      <div class="label">Miners</div>
-    </div>
-    <div class="status-card">
-      <div class="value" id="s-clocks">--</div>
-      <div class="label">Clocks</div>
-    </div>
-    <div class="status-card">
-      <div class="value" id="s-storage">--</div>
-      <div class="label">Storage</div>
-    </div>
-    <div class="status-card">
-      <div class="value" id="s-alive">--</div>
-      <div class="label">Status</div>
-    </div>
+  <div id="signin" hidden>
+    <h1 data-t="title"></h1>
+    <p class="sub" data-t="intro"></p>
+    <form id="form"><input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+      <button class="go" data-t="show"></button></form>
+    <p class="err" id="err" role="alert"></p>
   </div>
 
-  <!-- Leaderboard -->
-  <div class="section-title">Top Earners</div>
-  <div class="table-wrap" id="leaderboard-wrap">
-    <div class="loading">Loading leaderboard...</div>
+  <div id="dash" hidden>
+    <div class="tiles" id="tiles"></div>
+    <section class="why" id="why" aria-live="polite"></section>
+    <section><h2 data-t="kinds"></h2><p class="sub" id="kindsub"></p><div id="kinds"></div></section>
+    <section><h2 data-t="machines"></h2><p class="sub" data-t="machinesSub"></p><div class="scroll"><table id="machines"></table></div>
+      <p class="foot"><a href="/run-a-node" data-t="add"></a></p></section>
+    <section><h2 data-t="storage"></h2><div id="storage"></div></section>
+    <section><h2 data-t="readings"></h2><p class="sub" data-t="readingsSub"></p><dl class="facts" id="useful"></dl><div class="scroll"><table id="devices"></table></div></section>
+    <p class="foot" data-t="readonly"></p>
   </div>
-
-  <!-- Recent Blocks -->
-  <div class="section-title">Recent Blocks</div>
-  <div class="blocks-list" id="blocks-list">
-    <div class="loading">Loading blocks...</div>
-  </div>
-
-  <div class="refresh-bar" id="refresh-bar">Auto-refreshes every 30 seconds</div>
-</div>
-
+</main>
+<script src="/dashboard-strings.js"></script>
 <script>
-(function() {
-  var API_BASE = window.location.origin;
+"use strict";
+(() => {
+  // The public site reaches the chain through /chain; a node serves its own API at the root. The desktop app sets HONE_API.
+  const API = window.HONE_API ?? (/(^|\.)honemesh\.net$/.test(location.hostname) ? "/chain" : "");
+  const HUNITS = 1e10, EPOCH_MS = 30000, DAY = 2880;
+  const DOWN = 60;        // a clock is paid every epoch; 30 minutes without pay is down
+  const BEHIND = 60;      // epochs the chain copy may trail before we say so
+  const WINDOWS = ["today", "7d", "30d"], KINDS = ["clock", "storage", "inference", "sensors", "other"];
+  const $ = id => document.getElementById(id);
+  let lang = "en", win = "today", view = null, run = 0;
 
-  function formatBalance(n) {
-    if (typeof n !== 'number') return '0';
-    if (n >= 1000) return n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    if (n >= 1) return n.toFixed(4);
-    return n.toFixed(8);
+  // Names and ids come from the chain, so everything is written as text, never as html.
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
+  const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } } };
+  const t = (k, vars = {}) => (HONE_T[lang][k] ?? HONE_T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v]);
+
+  // Chain amounts and times, in the reader's language.
+  const hone = h => h == null ? "…" : new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: h > 0 && h < HUNITS / 100 ? 4 : 2 }).format(h / HUNITS);
+  const count = n => new Intl.NumberFormat(lang).format(n);
+  const size = b => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(b / 1e9) + " GB";
+  function ago(epoch) {
+    if (epoch == null) return t("never");
+    const min = Math.max(0, (view.now - epoch) * EPOCH_MS / 60000), f = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+    return (min < 60 ? f.format(-Math.round(min), "minute") : min < 2880 ? f.format(-Math.round(min / 60), "hour") : f.format(-Math.round(min / 1440), "day")).toLocaleLowerCase(lang === "de" ? "en" : lang);
   }
 
-  function roleTag(role) {
-    var cls = 'role-' + role;
-    return '<span class="role-tag ' + cls + '">' + role + '</span>';
+  // ok: json came back. Anything else (404, 403, an html page) means "this node cannot say".
+  async function get(path) {
+    try {
+      const r = await fetch(API + path, { cache: "no-store" });
+      if (!r.ok) return { status: r.status };
+      return { status: 200, data: await r.json() };
+    } catch { return { status: 0 }; }
+  }
+  const zero = () => ({ total: 0, by_kind: Object.fromEntries(KINDS.map(k => [k, 0])) });
+
+  // Nodes without the earnings route: add up the last 24 hours from /history. Only today, because
+  // the node re-reads the whole history for every page, and only the account's own rows.
+  const ROLE = { clock_reward: "clock", storage_reward: "storage", mine_reward: "inference", inference_fee: "inference", verifier_fee: "inference", verify_reward: "inference", sensor_reward: "sensors", service_reward: "other" };
+  async function fromHistory(account, now) {
+    const sum = zero(), last = {}, first = now - DAY;
+    let before = now + 1, done = false;
+    for (let page = 0; page < 8 && !done; page++) {
+      const r = await get(`/api/account/${encodeURIComponent(account)}/history?limit=1000&before_epoch=${before}`);
+      if (!r.data) return null;
+      let rows = r.data.entries;
+      const low = rows.length ? rows[rows.length - 1]._epoch : 0;
+      done = rows.length < 1000 || low <= first;
+      // A full page may cut its oldest epoch in half; read that epoch again on the next page.
+      if (!done) { rows = rows.filter(x => x._epoch > low); if (!rows.length) return null; before = low + 1; }
+      for (const x of rows) {
+        const kind = ROLE[x._role], e = x.entry || {};
+        if (!kind || x._epoch <= first) continue;
+        const paid = x._role === "inference_fee" ? e.worker_amount : x._role === "verifier_fee"
+          ? (e.verifier_payments || []).filter(p => p[0] === account).reduce((a, p) => a + p[1], 0) : e.amount;
+        sum.by_kind[kind] += paid || 0; sum.total += paid || 0;
+        last[kind] = Math.max(last[kind] || 0, x._epoch);
+      }
+    }
+    if (!done) return null; // a part of the day must not pass for the whole day
+    const w = { today: sum, "7d": null, "30d": null };
+    return { totals: w, machines: Object.keys(last).length ? [{ machine: account, device_seat: false, last_paid_epoch: last, ...w }] : [] };
   }
 
-  function timeAgo(seconds) {
-    if (seconds < 60) return seconds + 's ago';
-    if (seconds < 3600) return Math.floor(seconds / 60) + 'm ago';
-    if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
-    return Math.floor(seconds / 86400) + 'd ago';
+  // Which device a sensor belongs to: "josh/mesh-a35ac7e4-heard" and "...-gps" are one board.
+  function deviceOf(id) {
+    const s = id.replace(/^[^/]*\//, ""), m = s.match(/^(mesh-[0-9a-f]+|flipper-[0-9a-f]+)/i);
+    return m ? m[1] : s.includes("-") ? s.slice(0, s.lastIndexOf("-")) : s;
   }
 
-  function fetchNetwork() {
-    // Rust node: GET /api/explorer/status
-    // Returns: { chain_height, current_epoch, epoch_ms, accounts,
-    //   circulating_hone, active_nodes_last_100, miners, clock_nodes, storage_nodes }
-    fetch(API_BASE + '/api/explorer/status')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        document.getElementById('s-epoch').textContent = d.current_epoch || d.chain_height || 0;
-        document.getElementById('s-nodes').textContent = d.active_nodes_last_100 || 0;
-        document.getElementById('s-miners').textContent = d.miners || 0;
-        document.getElementById('s-clocks').textContent = d.clock_nodes || 0;
-        document.getElementById('s-storage').textContent = d.storage_nodes || 0;
+  async function load(account) {
+    const me = ++run, a = encodeURIComponent(account);
+    const acct = await get(`/api/account/${a}`);
+    if (me !== run) return;
+    if (!acct.data) return signin(t(acct.status === 404 ? "noAccount" : "noNode"), account);
+    store.set("hone.dashboard.user", account);
+    const [info, bal, earn, healer, network, sensors, useful, storage] = await Promise.all([
+      get("/api/node/info"), get(`/api/balance/${a}`), get(`/api/account/${a}/earnings?days=30`), get("/api/chain/healer"),
+      get("/public/network"), get("/api/sensors"), get(`/api/sensor/usefulness/${a}`), get(`/api/storage/useful/${a}`)]);
+    if (me !== run) return;
+    const now = earn.data?.now_epoch ?? info.data?.epoch ?? network.data?.epoch ?? healer.data?.applying?.tip;
+    const mine = (sensors.data?.sensors || []).filter(s => s.owner === account);
+    view = { account, now, balance: bal.data?.hunits, earn: earn.data, partial: false, loading: !earn.data, lag: healer.data?.applying?.lag,
+      halted: healer.data?.halted === true, seats: (network.data?.registered_clocks || []).filter(c => c === account || c.startsWith(account + "@")),
+      knowSeats: !!network.data, sensors: sensors.data ? mine : null, useful: useful.data, storage: [], seen: null };
+    draw();
 
-        var aliveEl = document.getElementById('s-alive');
-        if (d.chain_height != null) {
-          aliveEl.textContent = 'ALIVE';
-          aliveEl.className = 'value alive';
-        } else {
-          aliveEl.textContent = 'DOWN';
-          aliveEl.className = 'value dead';
+    const jobs = [];
+    if (!earn.data) jobs.push((async () => {
+      const h = now == null ? null : await fromHistory(account, now);
+      if (me === run) { Object.assign(view, { earn: h, partial: true, loading: false }); draw(); }
+    })());
+    if (storage.data?.active) jobs.push((async () => {
+      const ids = [...new Set([account, ...view.seats, ...(view.earn?.machines || []).map(m => m.machine)])];
+      const all = await Promise.all(ids.map(async id => ({ id, ...(id === account ? storage : await get(`/api/storage/useful/${encodeURIComponent(id)}`)).data })));
+      if (me === run) { view.storage = all.filter(s => s.enrolled_cap_bytes); draw(); }
+    })());
+    if (mine.length) jobs.push((async () => {
+      // One small call per sensor, four at a time; stop at the first refusal (older node).
+      const todo = [...mine], seen = {}; let off = false;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let s; !off && (s = todo.pop());) {
+          const r = await get(`/api/sensor-commits?limit=1&id=${encodeURIComponent(s.sensor_id)}`);
+          if (!r.data) off = true; else seen[s.sensor_id] = { epoch: r.data.commits[0]?.epoch ?? null, total: r.data.total };
         }
-      })
-      .catch(function() {
-        document.getElementById('s-alive').textContent = '?';
-      });
+      }));
+      if (me === run && !off) { view.seen = seen; draw(); }
+    })());
+    await Promise.all(jobs);
   }
 
-  function fetchLeaderboard() {
-    // Rust node: GET /api/accounts
-    // Returns: { count, accounts: [{account, keys, balances: {HONE: hunits_int}}] }
-    // No dedicated leaderboard endpoint — derive from accounts list.
-    var HUNITS_PER_HONE = 10000000000;
-    fetch(API_BASE + '/api/accounts')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        var accounts = d.accounts || [];
-        if (accounts.length === 0) {
-          document.getElementById('leaderboard-wrap').innerHTML =
-            '<div class="loading">No accounts yet</div>';
-          return;
-        }
+  const label = id => id === view.account ? t("mainNode") : t("phone", { id: id.split("@")[1].slice(0, 6) });
 
-        // Sort by balance descending
-        accounts = accounts.map(function(a) {
-          var hunits = (a.balances && a.balances.HONE) ? Number(a.balances.HONE) : 0;
-          return { account: a.account, balance: hunits / HUNITS_PER_HONE };
-        });
-        accounts.sort(function(a, b) { return b.balance - a.balance; });
-        var top = accounts.slice(0, 20);
-
-        var html = '<table><thead><tr>'
-          + '<th>#</th><th>Account</th><th style="text-align:right">Balance (HONE)</th>'
-          + '</tr></thead><tbody>';
-
-        top.forEach(function(entry, i) {
-          html += '<tr>'
-            + '<td class="rank">' + (i + 1) + '</td>'
-            + '<td class="account-name">' + entry.account + '</td>'
-            + '<td class="balance-val">' + formatBalance(entry.balance) + '</td>'
-            + '</tr>';
-        });
-
-        html += '</tbody></table>';
-        html += '<div style="text-align:right;font-size:11px;color:#475569;margin-top:8px;">'
-          + accounts.length + ' total accounts</div>';
-        document.getElementById('leaderboard-wrap').innerHTML = html;
-      })
-      .catch(function() {
-        document.getElementById('leaderboard-wrap').innerHTML =
-          '<div class="loading">Could not load leaderboard</div>';
-      });
+  // One row per signing name, plus one for sensor pay: the chain pays sensors to the account,
+  // not to a machine, so it would be wrong to credit them to the main node.
+  function machineRows() {
+    const paid = new Map((view.earn?.machines || []).map(m => [m.machine, m]));
+    const rows = [...new Set([...paid.keys(), ...view.seats])].map(id => {
+      const m = paid.get(id), last = { ...m?.last_paid_epoch }, clock = view.seats.includes(id) || last.clock != null;
+      delete last.sensors;
+      const w = m?.[win], own = Object.values(last), newest = own.length ? Math.max(...own) : null;
+      const unseen = !view.earn || (view.partial && id !== view.account); // pay we cannot read (yet)
+      return { id, unseen, last: newest, roles: KINDS.filter(k => last[k] != null || (k === "clock" && clock)),
+        pay: unseen ? null : w ? w.total - w.by_kind.sensors : view.partial && win !== "today" ? null : 0,
+        up: unseen || !clock || view.now == null ? null : last.clock != null && view.now - last.clock - Math.max(0, view.lag || 0) <= DOWN };
+    }).filter(r => r.roles.length);
+    return rows;
   }
 
-  function fetchBlocks() {
-    // Rust node: GET /api/explorer/blocks?limit=10
-    // Returns: { blocks: [{epoch, hash, timestamp_ms, entry_count, entry_types, miner, status}] }
-    fetch(API_BASE + '/api/explorer/blocks?limit=10')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        var blocks = d.blocks || [];
-        if (blocks.length === 0) {
-          document.getElementById('blocks-list').innerHTML =
-            '<div class="loading">No blocks yet</div>';
-          return;
-        }
-
-        var now = Date.now();
-        var html = '';
-        blocks.forEach(function(b) {
-          var ageS = b.timestamp_ms ? Math.round((now - b.timestamp_ms) / 1000) : 0;
-          html += '<div class="block-item">'
-            + '<div>'
-            + '<span class="block-epoch">Epoch ' + b.epoch + '</span>'
-            + (b.miner ? ' <span class="block-meta">' + b.miner + '</span>' : '')
-            + '</div>'
-            + '<span class="block-meta">' + (b.entry_count || 0) + ' entries</span>'
-            + '<div class="block-age">' + timeAgo(ageS) + '</div>'
-            + '</div>';
-        });
-
-        document.getElementById('blocks-list').innerHTML = html;
-      })
-      .catch(function() {
-        document.getElementById('blocks-list').innerHTML =
-          '<div class="loading">Could not load blocks</div>';
-      });
+  function reasons(rows) {
+    const out = [], e = view.earn;
+    if (view.halted) out.push(t("whyHalted"));
+    else if (view.lag > BEHIND) out.push(t("whyBehind", { min: count(Math.round(view.lag / 2)) }));
+    for (const r of rows) if (r.up === false) out.push(t(r.last == null ? "whyNever" : "whyDown", { name: label(r.id), when: r.last == null ? "" : ago(r.last) }));
+    if (e?.totals.today && !e.totals.today.by_kind.sensors && view.sensors?.length) out.push(t("whySensors"));
+    if (e?.totals["7d"] && e.totals.today.total < e.totals["7d"].total / 7 * 0.7) out.push(t("whyLess", { avg: hone(e.totals["7d"].total / 7) }));
+    return out;
   }
 
-  function refreshAll() {
-    fetchNetwork();
-    fetchLeaderboard();
-    fetchBlocks();
-    document.getElementById('refresh-bar').textContent =
-      'Last updated: ' + new Date().toLocaleTimeString() + ' — auto-refreshes every 30s';
+  const table = (node, heads, rows) => node.replaceChildren(
+    el("thead", {}, el("tr", {}, ...heads.map(([h, c]) => el("th", { className: c || "", scope: "col", textContent: h })))), el("tbody", {}, ...rows));
+
+  function draw() {
+    if (!view) return;
+    $("signin").hidden = true; $("dash").hidden = $("who").hidden = $("switch").hidden = false;
+    const e = view.earn, rows = machineRows();
+    $("name").textContent = view.account;
+    $("balance").textContent = t("balance", { n: hone(view.balance) });
+
+    $("tiles").replaceChildren(...WINDOWS.map(w => {
+      const v = e?.totals[w];
+      const b = el("button", { type: "button", className: "tile", onclick: () => { win = w; draw(); $("tiles").children[WINDOWS.indexOf(w)].focus(); } },
+        el("span", { textContent: t(w) }), el("b", { textContent: v ? hone(v.total) : view.loading ? "…" : t("na") }),
+        el("small", { textContent: v ? "HONE" : view.loading ? t("adding") : t("needsUpgrade") }));
+      b.setAttribute("aria-pressed", w === win);
+      return b;
+    }));
+
+    const why = reasons(rows);
+    $("why").className = why.length ? "why warn" : "why";
+    // Without the earnings route a phone could be down and we would not see it, so do not say all is well.
+    $("why").replaceChildren(...(why.length || !view.partial ? [el("h2", { textContent: t(why.length ? "why" : view.loading ? "adding" : "whyFine") })] : []),
+      ...(why.length ? [el("ul", {}, ...why.map(x => el("li", { textContent: x })))] : []),
+      ...(view.partial ? [el("p", { className: "sub", textContent: t("partial") })] : []));
+
+    const k = e?.totals[win];
+    $("kindsub").textContent = t(win) + (k ? "" : `: ${view.loading ? t("adding") : t("needsUpgrade")}`);
+    const top = k ? Math.max(1, ...Object.values(k.by_kind)) : 1;
+    $("kinds").replaceChildren(...(k ? KINDS : []).map(x => {
+      const bar = el("i", { className: k.by_kind[x] ? "" : "zero" });
+      bar.style.width = 100 * k.by_kind[x] / top + "%";
+      return el("div", { className: "bar" }, el("span", { textContent: t(x) }), el("span", {}, bar), el("span", { className: "num", textContent: hone(k.by_kind[x]) }));
+    }));
+
+    const num = v => el("td", { className: "num", textContent: v == null ? t("na") : hone(v) });
+    const body = rows.map(r => el("tr", {},
+      el("td", {}, label(r.id), el("small", { textContent: r.id.length > 40 ? r.id.slice(0, r.id.indexOf("@") + 9) + "…" : r.id })),
+      el("td", { textContent: r.roles.map(x => t(x)).join(", ") }),
+      el("td", {}, el("span", { className: "st " + (r.up == null ? "" : r.up ? "up" : "down"), textContent: t(r.up == null ? "unknown" : r.up ? "up" : "down") })),
+      el("td", { textContent: r.unseen ? t(view.loading ? "adding" : "needsUpgrade") : ago(r.last) }), num(r.pay)));
+    const sensorPay = k?.by_kind.sensors, lastSensor = (e?.machines || []).find(m => m.machine === view.account)?.last_paid_epoch.sensors;
+    if (sensorPay || lastSensor != null) body.push(el("tr", {}, el("td", {}, t("allSensors"), el("small", { textContent: t("allSensorsSub") })),
+      el("td", { textContent: t("sensors") }), el("td"), el("td", { textContent: ago(lastSensor) }), num(k ? sensorPay : null)));
+    if (!body.length) body.push(el("tr", {}, el("td", { colSpan: 5, textContent: view.loading ? t("adding") : t("noMachines") })));
+    table($("machines"), [[t("machine")], [t("role")], [t("state")], [t("lastPaid")], [t("earned") + " · " + t(win), "num"]], body);
+
+    const st = view.storage;
+    $("storage").replaceChildren(...(st.length ? [el("dl", { className: "facts" },
+      ...[["offered", size(st.reduce((a, s) => a + s.enrolled_cap_bytes, 0))], ["pieces", count(st.reduce((a, s) => a + (s.segments || []).length, 0))],
+        ["passed", `${count(st.filter(s => s.passed).length)} / ${count(st.filter(s => s.passed || s.challenge).length)}`]]
+        .map(([n, v]) => el("div", {}, el("dt", { textContent: t(n) }), el("dd", { textContent: v }))))]
+      : [el("p", { className: "sub", textContent: t("storageOff") })]),
+      ...(!st.length && e?.totals[win]?.by_kind.storage ? [el("p", { className: "sub", textContent: t("storageOld", { n: hone(e.totals[win].by_kind.storage) }) })] : []));
+
+    const c = view.useful?.counts;
+    $("useful").replaceChildren(...(c ? [["useful", c.proven], ["waiting", c.pending], ["notCounted", c.void]] : [])
+      .map(([n, v]) => el("div", {}, el("dt", { textContent: t(n) }), el("dd", { textContent: count(v || 0) }))));
+
+    // Useful claims name a measurement, not a device: flipper.* comes from a flipper, the rest from phones.
+    const groups = new Map();
+    const group = d => groups.get(d) || groups.set(d, { types: new Set(), ids: [], useful: false }).get(d);
+    for (const s of view.sensors || []) { const g = group(deviceOf(s.sensor_id)); g.types.add(s.sensor_id.slice(s.sensor_id.lastIndexOf("-") + 1)); g.ids.push(s.sensor_id); }
+    for (const m of new Set((view.useful?.claims || []).filter(x => x.status !== "void").map(x => x.metric))) {
+      const flippers = m.startsWith("flipper.") ? [...groups.keys()].filter(d => d.startsWith("flipper-")) : [];
+      for (const d of flippers.length ? flippers : [t("phones")]) { const g = group(d); g.useful = true; if (!flippers.length) g.types.add(m); }
+    }
+    const devs = [...groups].sort((x, y) => y[1].useful - x[1].useful || x[0].localeCompare(y[0])).map(([d, g]) => {
+      const seen = g.ids.map(i => view.seen?.[i]).filter(Boolean), last = Math.max(-1, ...seen.map(s => s.epoch ?? -1));
+      return el("tr", {}, el("td", {}, d, el("small", { textContent: [...g.types].join(", ") })),
+        el("td", {}, el("span", { className: "st " + (g.useful ? "up" : ""), textContent: t(g.useful ? "isUseful" : "notYet") })),
+        el("td", { textContent: !view.seen || !g.ids.length ? t("na") : last < 0 ? t("never") : ago(last) }),
+        el("td", { className: "num", textContent: view.seen && g.ids.length ? count(seen.reduce((n, s) => n + s.total, 0)) : t("na") }));
+    });
+    if (!devs.length) devs.push(el("tr", {}, el("td", { colSpan: 4, textContent: t(view.sensors ? "noDevices" : "needsUpgrade") })));
+    table($("devices"), [[t("device")], [t("state")], [t("lastReading")], [t("batches"), "num"]], devs);
   }
 
-  refreshAll();
-  setInterval(refreshAll, 30000);
+  function signin(error = "", name = "") {
+    view = null;
+    $("dash").hidden = $("who").hidden = $("switch").hidden = true; $("signin").hidden = false;
+    $("err").textContent = error; $("user").value = name; $("user").focus();
+  }
+
+  function setLang(l) {
+    lang = HONE_T[l] ? l : "en";
+    document.documentElement.lang = lang; document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.title = t("pageTitle"); $("lang").value = lang; $("user").setAttribute("aria-label", t("username")); $("user").placeholder = t("username");
+    for (const n of document.querySelectorAll("[data-t]")) n.textContent = t(n.dataset.t);
+    draw();
+  }
+
+  $("lang").append(...Object.entries(HONE_T).map(([k, v]) => el("option", { value: k, textContent: v.name })));
+  $("lang").onchange = ev => { store.set("hone.lang", ev.target.value); setLang(ev.target.value); };
+  $("switch").onclick = () => { run++; store.set("hone.dashboard.user", null); history.replaceState(null, "", location.pathname); signin(); };
+  $("form").onsubmit = ev => { ev.preventDefault(); $("err").textContent = t("looking"); load($("user").value.trim().replace(/^@/, "").toLowerCase()); };
+  setLang(store.get("hone.lang") || (navigator.languages || [navigator.language]).map(l => l.slice(0, 2).toLowerCase()).find(l => HONE_T[l]) || "en");
+
+  const user = new URLSearchParams(location.search).get("account") || store.get("hone.dashboard.user");
+  if (user) load(user); else signin();
+  // Summing history is heavy for an old node, so only a node with the earnings route is polled.
+  setInterval(() => { if (view && !view.partial && !document.hidden) load(view.account); }, 5 * 60000);
 })();
 </script>
-
 </body>
 </html>

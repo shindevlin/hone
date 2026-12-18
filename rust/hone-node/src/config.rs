@@ -27,6 +27,8 @@ pub struct Config {
     pub bootstrap_peers: Vec<String>,
     pub is_miner: bool,
     pub is_clock: bool,
+    /// Run as a device of this account (HONE_DEVICE_OF): own device key, clock seals only. See device_link.rs.
+    pub device_of: Option<String>,
     pub genesis_file: Option<PathBuf>,
     pub log_level: String,
     pub chain_id: String,
@@ -107,6 +109,7 @@ impl Config {
                 .map(|v| v == "true" || v == "1").unwrap_or(false),
             is_clock: std::env::var("HONE_CLOCK")
                 .map(|v| v == "true" || v == "1").unwrap_or(false),
+            device_of: std::env::var("HONE_DEVICE_OF").ok().filter(|a| !a.is_empty()),
             genesis_file: std::env::var("HONE_GENESIS_FILE").ok().map(PathBuf::from),
             log_level: std::env::var("HONE_LOG_LEVEL")
                 .unwrap_or_else(|_| "hone_node=info".to_string()),

@@ -1,0 +1,605 @@
+{
+ "country": "SV",
+ "source": "MARN Acuerdo No. 257 (Diario Oficial No. 194, Tomo 441, 18 Oct 2023), Listado Oficial de Especies de Vida Silvestre Amenazadas o en Peligro de Extinción, birds",
+ "source_url": "https://faolex.fao.org/docs/pdf/els231367.pdf",
+ "species": [
+  {
+   "latin": "Abeillia abeillei",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Abeillia abeillei",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Accipiter striatus",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Accipiter striatus",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Aegolius ridgwayi",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Aegolius ridgwayi",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Amazona albifrons",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Amazona albifrons",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Amazona auropalliata",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Amazona auropalliata",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Antrostomus carolinensis",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Antrostomus carolinensis",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Antrostomus vociferus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Antrostomus vociferus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Aratinga canicularis",
+   "aliases": [
+    "Eupsittula canicularis"
+   ],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Eupsittula canicularis",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Aratinga holochlora",
+   "aliases": [
+    "Psittacara holochlorus"
+   ],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Psittacara holochlorus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Aratinga strenua",
+   "aliases": [
+    "Psittacara strenuus"
+   ],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Psittacara strenuus",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Aspatha gularis",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Aspatha gularis",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Brotogeris jugularis",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Brotogeris jugularis",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Buteogallus urubitinga",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Buteogallus urubitinga",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Cairina moschata",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Cairina moschata",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Calidris canutus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Calidris canutus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Calidris pusilla",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Calidris pusilla",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Campephilus guatemalensis",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Campephilus guatemalensis",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Charadrius collaris",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Charadrius collaris",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Charadrius nivosus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Charadrius nivosus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Charadrius wilsonia",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Charadrius wilsonia",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Crax rubra",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Crax rubra",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Doricha enicura",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Doricha enicura",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Grallaria guatimalensis",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Grallaria guatimalensis",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Haematopus palliatus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Haematopus palliatus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Harpagus bidentatus",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Harpagus bidentatus",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Hylomanes momotula",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Hylomanes momotula",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Jabiru mycteria",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Jabiru mycteria",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Lamprolaima rhami",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Lamprolaima rhami",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Leucopternis albicollis",
+   "aliases": [
+    "Pseudastur albicollis"
+   ],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Pseudastur albicollis",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Nomonyx dominicus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Nomonyx dominicus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Parabuteo unicinctus",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Parabuteo unicinctus",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Penelope purpurascens",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Penelope purpurascens",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Penelopina nigra",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Penelopina nigra",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Pharomachrus mocinno",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Pharomachrus mocinno",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Porzana flaviventer",
+   "aliases": [
+    "Hapalocrex flaviventer"
+   ],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Hapalocrex flaviventer",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Rynchops niger",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Rynchops niger",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Sarcoramphus papa",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Sarcoramphus papa",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Selasphorus ellioti",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Selasphorus ellioti",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Setophaga chrysoparia",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Setophaga chrysoparia",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Spizaetus tyrannus",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Spizaetus tyrannus",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Sternula antillarum",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Sternula antillarum",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Strix fulvescens",
+   "aliases": [],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Strix fulvescens",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Strix nigrolineata",
+   "aliases": [
+    "Ciccaba nigrolineata"
+   ],
+   "status": "endangered",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Ciccaba nigrolineata",
+     "status": "endangered",
+     "category": "En Peligro"
+    }
+   ]
+  },
+  {
+   "latin": "Tilmatura dupontii",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Tilmatura dupontii",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  },
+  {
+   "latin": "Vermivora chrysoptera",
+   "aliases": [],
+   "status": "threatened",
+   "whole_species": true,
+   "listings": [
+    {
+     "listed_as": "Vermivora chrysoptera",
+     "status": "threatened",
+     "category": "Amenazada"
+    }
+   ]
+  }
+ ],
+ "built": "2026-11-17"
+}

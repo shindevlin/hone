@@ -43,6 +43,9 @@ mod clock;
 mod config;
 mod mem_profile;
 mod usefulness;
+mod earnings;
+#[cfg(test)]
+mod trust_golden;
 mod sign_guard;
 mod sensor_seat;
 mod heard_at;
@@ -60,6 +63,7 @@ mod setcert_apply;
 mod setcert_node;
 mod decide_jury;
 mod local_submit;
+mod device_link;
 mod state_healer;
 mod contracts;
 mod discovery;
@@ -190,6 +194,12 @@ fn main() -> Result<()> {
         return tokio::runtime::Builder::new_multi_thread().enable_all().build()?
             .block_on(inference_sidecar::serve());
     }
+    // `hone-node device-request <account>`: make this computer's device key, print a signed link request.
+    if std::env::args().nth(1).as_deref() == Some("device-request") {
+        let cfg = Config::from_env();
+        hone_license::require_acceptance_or_exit(&cfg.data_dir);
+        return device_link::print_request(&cfg, &std::env::args().nth(2).unwrap_or_default());
+    }
     let prof = mem_profile::get();
     mem_profile::spawn_trimmer();
     let mut rt = tokio::runtime::Builder::new_multi_thread();
@@ -211,7 +221,11 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // Required when multiple providers (ring + aws-lc-rs) are in the dep tree.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let cfg = Config::from_env();
+    let mut cfg = Config::from_env();
+
+    // UFL 3.8 Decentralized acceptance gate (UFL Section 9): nothing runs
+    // until the license is accepted. See docs/LICENSE_ACCEPTANCE.md.
+    hone_license::require_acceptance_or_exit(&cfg.data_dir);
 
     // Prevent multiple instances on the same machine.
     // Port pre-check works everywhere including WSL↔Windows cross-instance conflicts,
@@ -286,23 +300,45 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         )
         .init();
 
+    // Device of an account (device_link.rs): this node is the seat `account@device key`, never the
+    // account. Everything below that would speak for an account sees the seat, which has no funds,
+    // and no signer is installed for it, so the device can only seal.
+    let device_key = match cfg.device_of.clone() {
+        Some(account) => {
+            let (key, seat) = device_link::start(&cfg.data_dir, &account)?;
+            cfg.node_id = seat.clone();
+            cfg.account = seat;
+            cfg.is_clock = true;
+            cfg.is_miner = false;
+            Some(key)
+        }
+        None => None,
+    };
+
     info!("hone-node starting — account={} chain={} data={:?}", cfg.account, cfg.chain_id, cfg.data_dir);
 
     // Wallet: restore / load / generate all chain keys (HONE, Bitcoin, Ethereum).
-    let mut wallet_keys = wallet::init(&cfg.data_dir)?;
-    // Backfill ton_address if missing (async call to tonapi.io).
-    wallet::ensure_ton_address(&cfg.data_dir, &mut wallet_keys).await;
-    // Keep ~/.hone/{account}.wallet.key in sync so TUI/CLI can find keys without knowing data_dir.
-    wallet::backup_to_home(&cfg.account, &wallet_keys);
+    // A device has no wallet: its owner's keys never come here, and it must not make new ones.
+    let mut wallet_keys = wallet::WalletKeys::default();
+    if device_key.is_none() {
+        wallet_keys = wallet::init(&cfg.data_dir)?;
+        // Backfill ton_address if missing (async call to tonapi.io).
+        wallet::ensure_ton_address(&cfg.data_dir, &mut wallet_keys).await;
+        // Keep ~/.hone/{account}.wallet.key in sync so TUI/CLI can find keys without knowing data_dir.
+        wallet::backup_to_home(&cfg.account, &wallet_keys);
+    }
 
     // Seal-signing key = the wallet's posting role key (SLIP-10 m/44'/6942'/2'/0').
     // This is the SAME key registered on-chain as the account's posting key, so
     // seals and clock self-registration are signed by the on-chain identity —
     // not a raw-seed reinterpretation of HONE_POSTING_KEY (BUG 1).
     let signing_key: Arc<Option<ed25519_dalek::SigningKey>> = Arc::new(
-        load_signing_key(&wallet_keys.hone_private_key)
+        device_key.clone().or_else(|| load_signing_key(&wallet_keys.hone_private_key))
     );
-    if let Some(sk) = signing_key.as_ref().as_ref() {
+    // Signs everything that is not a seal: entries, votes, checkpoints. A device has none.
+    let entry_key: Arc<Option<ed25519_dalek::SigningKey>> =
+        if device_link::on() { Arc::new(None) } else { Arc::clone(&signing_key) };
+    if let Some(sk) = entry_key.as_ref().as_ref() {
         local_submit::set_signer(sk);
     }
     let signing_pubkey_hex: Arc<Option<String>> = Arc::new(
@@ -347,7 +383,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     repair_recycled_cumulative(&chain);
 
     // Register this account on-chain (no-op if already exists) — links all public keys.
-    if let Err(e) = wallet::register_account(&chain, &cfg.account, &wallet_keys) {
+    if device_link::on() {
+        tokio::spawn(device_link::watch(chain.clone(), cfg.node_id.clone()));
+    } else if let Err(e) = wallet::register_account(&chain, &cfg.account, &wallet_keys) {
         warn!("wallet: account registration failed (non-fatal): {}", e);
     }
 
@@ -356,7 +394,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // At the next epoch seal, all nodes apply pending entries in the same deterministic
     // hash order — the first valid claim per fingerprint wins network-wide.
     let hw = hardware::detect();
-    let hw_fingerprint_for_seal = hw.fingerprint.clone();
+    let hw_fingerprint_for_seal = if device_link::on() { String::new() } else { hw.fingerprint.clone() };
     let hw_account_for_seal = cfg.account.clone();
 
     // Resource throttling: automatically drop CPU/GPU usage when the operator
@@ -393,7 +431,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // back and sent through the normal gossip path once peers are connected, so it
     // lands in every node's pending pool, not just ours.
     let mut deferred_hw_claim: Option<LedgerEntry> = None;
-    if !hw.fingerprint.is_empty() {
+    if device_link::on() {
+        info!("[hardware] linked device — no hardware claim");
+    } else if !hw.fingerprint.is_empty() {
         let fp_short = &hw.fingerprint[..hw.fingerprint.len().min(16)];
         let existing = chain.store.state_get(&format!("hw_claim:{}", hw.fingerprint))
             .map(|b| String::from_utf8_lossy(&b).into_owned());
@@ -431,7 +471,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // ── Self-announce to Hive + honemesh.net (best-effort, fire-and-forget) ───────
     // Skipped in isolated mode — an isolated node must make no outbound discovery
     // calls, so it neither registers itself nor pulls in live-network peers.
-    if !cfg.isolated {
+    if !cfg.isolated && !device_link::on() {
         let chain_id = cfg.chain_id.clone();
         let node_id = cfg.node_id.clone();
         tokio::spawn(async move {
@@ -471,7 +511,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         let fin_cmd_tx = net_handle.cmd_tx.clone();
         let fin_node_id = cfg.node_id.clone();
         tokio::spawn(setcert_node::driver(chain.clone(), net_handle.cmd_tx.clone(), cfg.node_id.clone(),
-            if cfg.is_clock { Arc::clone(&signing_key) } else { Arc::new(None) }, cfg.is_clock,
+            if cfg.is_clock { Arc::clone(&entry_key) } else { Arc::new(None) }, cfg.is_clock && !device_link::on(),
             setcert_node::body_http_sources(&fin_sync_peers)));
         tokio::spawn(async move {
             // Track the last epoch we've seeded so empty epochs are only tracked once.
@@ -850,7 +890,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         let node_id_c = cfg.node_id.clone();
         let cmd_tx_for_seal = net_handle.cmd_tx.clone();
         let healer_s = healer.clone();
-        let ckpt_sk = if cfg.is_clock { Arc::clone(&signing_key) } else { Arc::new(None) };
+        let ckpt_sk = if cfg.is_clock { Arc::clone(&entry_key) } else { Arc::new(None) };
         let ckpt_dir = cfg.data_dir.clone();
         // Hardware conflict check: after each epoch seal we verify our fingerprint is still ours.
         let hw_fp  = hw_fingerprint_for_seal;
@@ -1122,6 +1162,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
                             }
                         }
 
+                        // A device seat has no vote on rewards (clock.rs full_voters).
+                        if device_link::on() { continue; }
+
                         // Compute reward hash and broadcast consensus proposal.
                         let rewards_hash = clock::compute_rewards_hash(sealed_epoch, &chain_ref.store);
                         let proposal = clock::RewardProposal {
@@ -1236,7 +1279,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // same rule as live finalization (clock.rs receive_catchup_votes) and emits the
     // EpochFinalize itself. Only epochs older than the live window are touched — recent
     // ones belong to the live seal-time consensus.
-    if cfg.is_clock && signing_key.is_some() {
+    if cfg.is_clock && entry_key.is_some() {
         let chain_c = chain.clone();
         let clock_c = clock.clone();
         let cmd_tx_c = net_handle.cmd_tx.clone();
@@ -1322,7 +1365,8 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     // hits an empty gossip mesh and is dropped, never retried). Populated on a
     // successful auto-register below. See DRYRUN_2CLOCK — registration propagation.
     let self_register_envelope: Arc<Option<Vec<u8>>>;
-    if cfg.is_clock {
+    // A device seat is registered by its owner's stake, never by itself.
+    if cfg.is_clock && !device_link::on() {
         let reg_key = format!("clock_reg:{}", cfg.node_id);
         let already_registered = chain.store.state_get(&reg_key).is_some();
         let mut captured_envelope: Option<Vec<u8>> = None;
@@ -1432,6 +1476,8 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
                 let epoch = elapsed / hone_types::EPOCH_MS;
                 if epoch > last_sent {
                     last_sent = epoch;
+                    // Nothing is signed under a username before its owner approved this computer.
+                    if device_link::on() && !device_link::is_approved() { continue; }
 
                     // Re-announce ourselves as a clock so peers that connected AFTER our
                     // one-shot boot broadcast still learn we exist (gossipsub does not
@@ -1509,7 +1555,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     }
 
     // ── Cross-chain finality announcer ────────────────────────────────────────
-    {
+    if !device_link::on() {
         let cc_module = Arc::new(cross_chain_finality::CrossChainFinalityModule::new(
             chain.clone(),
             cfg.data_dir.to_str().unwrap_or("."),
@@ -1550,12 +1596,14 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
             Err(_) => detected,
         }
     }
+    // The chain lets a device seat do clock work only.
+    let own_roles = !device_link::on();
     // Light (small-RAM) nodes default storage/worker off; an explicit env var still wins.
-    let enable_storage = env_or_probe("HONE_STORAGE", prof.role_default(capabilities.disk_gb >= 10));
-    let enable_service = env_or_probe("HONE_SERVICE", false);
-    let enable_sensor  = env_or_probe("HONE_SENSOR",  capabilities.has_gnss);
-    let enable_worker  = env_or_probe("HONE_WORKER",  prof.role_default(capabilities.has_ollama));
-    let enable_mempool = env_or_probe("HONE_MEMPOOL", false);
+    let enable_storage = own_roles && env_or_probe("HONE_STORAGE", prof.role_default(capabilities.disk_gb >= 10));
+    let enable_service = own_roles && env_or_probe("HONE_SERVICE", false);
+    let enable_sensor  = own_roles && env_or_probe("HONE_SENSOR",  capabilities.has_gnss);
+    let enable_worker  = own_roles && env_or_probe("HONE_WORKER",  prof.role_default(capabilities.has_ollama));
+    let enable_mempool = own_roles && env_or_probe("HONE_MEMPOOL", false);
     info!(
         "roles — miner={} clock={} storage={} service={} sensor={} worker={} mempool={}",
         cfg.is_miner, cfg.is_clock, enable_storage, enable_service,
@@ -1804,7 +1852,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         }
         let gossip_genesis_ts = cfg.genesis_timestamp.unwrap_or(0);
         let echo_node_id = cfg.node_id.clone();
-        let echo_sk = if cfg.is_clock { Arc::clone(&signing_key) } else { Arc::new(None) };
+        let echo_sk = if cfg.is_clock { Arc::clone(&entry_key) } else { Arc::new(None) };
         let echo_cmd_tx = net_handle.cmd_tx.clone();
         let healer_n = healer.clone();
         let healer_dir = cfg.data_dir.clone();
@@ -2203,7 +2251,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     }
 
     // ── Inference verifier ────────────────────────────────────────────────────
-    {
+    if own_roles {
         let chain_ref = chain.clone();
         let account   = cfg.account.clone();
         let cmd_tx    = net_handle.cmd_tx.clone();
@@ -2227,8 +2275,8 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     }
 
     // ── Agent worker / verifier daemon ───────────────────────────────────────
-    if std::env::var("HONE_AGENT_WORKER").map(|v| v == "true" || v == "1").unwrap_or(false)
-        || std::env::var("HONE_AGENT_VERIFIER").map(|v| v == "true" || v == "1").unwrap_or(false)
+    if own_roles && (std::env::var("HONE_AGENT_WORKER").map(|v| v == "true" || v == "1").unwrap_or(false)
+        || std::env::var("HONE_AGENT_VERIFIER").map(|v| v == "true" || v == "1").unwrap_or(false))
     {
         let chain_ref = chain.clone();
         let account   = cfg.account.clone();
@@ -2240,7 +2288,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
     }
 
     // ── Work generator (synthetic inference demand) ───────────────────────────
-    if std::env::var("HONE_WORK_GENERATOR").map(|v| v == "true" || v == "1").unwrap_or(false) {
+    if own_roles && std::env::var("HONE_WORK_GENERATOR").map(|v| v == "true" || v == "1").unwrap_or(false) {
         let chain_ref   = chain.clone();
         let account     = cfg.account.clone();
         let genesis_ts  = cfg.genesis_timestamp.unwrap_or(0);
@@ -2351,6 +2399,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         faucet_ip_claims:  Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new())),
         agent_rate:        Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new())),
         post_rate:         Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new())),
+        links:             Default::default(),
         chain_challenges:  Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new())),
         current_model:     Arc::new(tokio::sync::RwLock::new(default_model)),
         hw_fingerprint:    Arc::new(hw.fingerprint),
@@ -2360,7 +2409,7 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         software_hash:     Arc::new(software_hash),
         git_serve_queries: git_serve_queries.clone(),
         node_account:      Arc::new(cfg.account.clone()),
-        signing_key:       signing_key.clone(),
+        signing_key:       entry_key.clone(),
         scientific:        Arc::new(scientific::ScientificEngine::new(chain.clone())),
         cross_chain:       Arc::new(cross_chain_finality::CrossChainFinalityModule::new(
             chain.clone(),

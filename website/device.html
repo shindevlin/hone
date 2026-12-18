@@ -7,53 +7,53 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #0a0e17; color: #c8ccd4; font-family: 'Courier New', Courier, monospace; font-size: 14px; line-height: 1.6; }
-    a { color: #f7931a; text-decoration: none; }
+    a { color: #f08a3c; text-decoration: none; }
     a:hover { text-decoration: underline; }
-    #nav-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; padding: 6px 16px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(247,147,26,0.3); font-size: 12px; gap: 16px; }
-    .nav-logo { color: #f7931a; font-weight: bold; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+    #nav-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; padding: 6px 16px; background: rgba(10,14,23,0.95); border-bottom: 1px solid rgba(240,138,60,0.3); font-size: 12px; gap: 16px; }
+    .nav-logo { color: #f08a3c; font-weight: bold; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
     .nav-link { color: #c8ccd4; }
     .container { max-width: 1100px; margin: 0 auto; padding: 80px 16px 48px; }
-    h1 { color: #f7931a; font-size: 22px; margin-bottom: 8px; }
-    h2 { color: #f7931a; font-size: 16px; margin: 28px 0 10px; border-bottom: 1px solid rgba(247,147,26,0.2); padding-bottom: 6px; }
-    .section { background: rgba(255,255,255,0.03); border: 1px solid rgba(247,147,26,0.15); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    h1 { color: #f08a3c; font-size: 22px; margin-bottom: 8px; }
+    h2 { color: #f08a3c; font-size: 16px; margin: 28px 0 10px; border-bottom: 1px solid rgba(240,138,60,0.2); padding-bottom: 6px; }
+    .section { background: rgba(255,255,255,0.03); border: 1px solid rgba(240,138,60,0.15); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
     label { display: block; color: #8892a0; font-size: 12px; margin-bottom: 4px; margin-top: 12px; }
-    input, select { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(247,147,26,0.25); border-radius: 6px; padding: 8px 10px; color: #e2e8f0; font-family: 'Courier New', monospace; font-size: 13px; outline: none; }
-    input:focus, select:focus { border-color: #f7931a; }
-    button { background: #f7931a; color: #000; border: none; padding: 9px 22px; border-radius: 6px; font-weight: bold; font-family: 'Courier New', monospace; font-size: 13px; cursor: pointer; margin-top: 12px; }
+    input, select { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(240,138,60,0.25); border-radius: 6px; padding: 8px 10px; color: #e2e8f0; font-family: 'Courier New', monospace; font-size: 13px; outline: none; }
+    input:focus, select:focus { border-color: #f08a3c; }
+    button { background: #f08a3c; color: #000; border: none; padding: 9px 22px; border-radius: 6px; font-weight: bold; font-family: 'Courier New', monospace; font-size: 13px; cursor: pointer; margin-top: 12px; }
     button:hover { background: #e8841a; }
-    button.secondary { background: rgba(247,147,26,0.12); color: #f7931a; border: 1px solid rgba(247,147,26,0.4); }
+    button.secondary { background: rgba(240,138,60,0.12); color: #f08a3c; border: 1px solid rgba(240,138,60,0.4); }
     button.danger { background: rgba(239,68,68,0.12); color: #ef4444; border: 1px solid rgba(239,68,68,0.4); }
     .msg { margin-top: 10px; padding: 8px 12px; border-radius: 6px; font-size: 12px; }
     .msg.ok { background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.3); color: #22c55e; }
     .msg.err { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; }
     .msg.info { background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); color: #60a5fa; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th { color: #8892a0; font-weight: normal; text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(247,147,26,0.15); }
+    th { color: #8892a0; font-weight: normal; text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(240,138,60,0.15); }
     td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: middle; }
-    tr:hover td { background: rgba(247,147,26,0.04); }
+    tr:hover td { background: rgba(240,138,60,0.04); }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
     .badge-earnings { background: rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
     .badge-stake { background: rgba(147,51,234,0.15); color: #a855f7; border: 1px solid rgba(147,51,234,0.3); }
-    .badge-free { background: rgba(247,147,26,0.15); color: #f7931a; border: 1px solid rgba(247,147,26,0.3); }
+    .badge-free { background: rgba(240,138,60,0.15); color: #f08a3c; border: 1px solid rgba(240,138,60,0.3); }
     .badge-active { background: rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
     .badge-dormant { background: rgba(234,179,8,0.15); color: #eab308; border: 1px solid rgba(234,179,8,0.3); }
     .badge-unavail { background: rgba(100,116,139,0.15); color: #64748b; border: 1px solid rgba(100,116,139,0.2); }
     .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 8px; }
-    .stat-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(247,147,26,0.12); border-radius: 8px; padding: 14px; }
+    .stat-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(240,138,60,0.12); border-radius: 8px; padding: 14px; }
     .stat-label { color: #64748b; font-size: 11px; margin-bottom: 4px; }
-    .stat-value { color: #f7931a; font-size: 18px; font-weight: bold; }
+    .stat-value { color: #f08a3c; font-size: 18px; font-weight: bold; }
     .slot-avail { color: #334155; font-style: italic; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     @media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
-    .calc-preview { background: rgba(247,147,26,0.06); border: 1px solid rgba(247,147,26,0.2); border-radius: 6px; padding: 12px; margin-top: 12px; font-size: 12px; }
+    .calc-preview { background: rgba(240,138,60,0.06); border: 1px solid rgba(240,138,60,0.2); border-radius: 6px; padding: 12px; margin-top: 12px; font-size: 12px; }
     .calc-row { display: flex; justify-content: space-between; padding: 3px 0; }
-    .calc-row .val { color: #f7931a; }
+    .calc-row .val { color: #f08a3c; }
     .calc-row.net .val { color: #22c55e; }
     .calc-row.neg .val { color: #ef4444; }
     #bar-chart { width: 100%; height: 80px; display: flex; align-items: flex-end; gap: 2px; margin-top: 10px; }
-    .bar { flex: 1; background: rgba(247,147,26,0.5); border-radius: 2px 2px 0 0; min-height: 2px; position: relative; cursor: pointer; }
-    .bar:hover { background: #f7931a; }
-    .bar-tip { display: none; position: absolute; bottom: 105%; left: 50%; transform: translateX(-50%); background: #1e293b; border: 1px solid rgba(247,147,26,0.4); border-radius: 4px; padding: 4px 8px; font-size: 10px; white-space: nowrap; z-index: 10; color: #c8ccd4; }
+    .bar { flex: 1; background: rgba(240,138,60,0.5); border-radius: 2px 2px 0 0; min-height: 2px; position: relative; cursor: pointer; }
+    .bar:hover { background: #f08a3c; }
+    .bar-tip { display: none; position: absolute; bottom: 105%; left: 50%; transform: translateX(-50%); background: #1e293b; border: 1px solid rgba(240,138,60,0.4); border-radius: 4px; padding: 4px 8px; font-size: 10px; white-space: nowrap; z-index: 10; color: #c8ccd4; }
     .bar:hover .bar-tip { display: block; }
     .info-row { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 16px; }
     .info-item { }
@@ -61,10 +61,10 @@
     .info-item .val { color: #c8ccd4; }
     #mode-toggle { display: flex; gap: 10px; margin-top: 10px; }
     #mode-toggle button { margin: 0; padding: 6px 14px; font-size: 12px; }
-    #mode-toggle button.active { background: #f7931a; color: #000; }
-    #mode-toggle button:not(.active) { background: transparent; color: #f7931a; border: 1px solid rgba(247,147,26,0.4); }
+    #mode-toggle button.active { background: #f08a3c; color: #000; }
+    #mode-toggle button:not(.active) { background: transparent; color: #f08a3c; border: 1px solid rgba(240,138,60,0.4); }
     .slot-rank { display: inline-block; width: 20px; text-align: center; color: #64748b; }
-    .slot-rank.s1 { color: #f7931a; font-weight: bold; }
+    .slot-rank.s1 { color: #f08a3c; font-weight: bold; }
   </style>
 </head>
 <body>
@@ -104,7 +104,7 @@
     <!-- Rent floor -->
     <div class="section" id="rent-floor-section">
       <div style="font-size:12px;color:#8892a0;">Minimum rent bid (floor):</div>
-      <div style="font-size:20px;color:#f7931a;margin-top:4px;" id="rent-floor-display">—</div>
+      <div style="font-size:20px;color:#f08a3c;margin-top:4px;" id="rent-floor-display">—</div>
       <div style="font-size:11px;color:#64748b;margin-top:2px;" id="rent-floor-monthly">— per month</div>
     </div>
 
@@ -149,7 +149,7 @@
             <div class="calc-row"><span>Est. Monthly Rent:</span> <span class="val" id="calc-rent-cost">—</span></div>
             <div class="calc-row net"><span>Est. Net (your mode):</span> <span class="val" id="calc-net">—</span></div>
             <div class="calc-row" style="margin-top:8px;"><span>Entry tribute (1%):</span> <span class="val" id="calc-tribute">—</span></div>
-            <div style="margin-top:10px;padding:8px;background:rgba(247,147,26,0.08);border-radius:4px;font-size:11px;color:#f7931a;">
+            <div style="margin-top:10px;padding:8px;background:rgba(240,138,60,0.08);border-radius:4px;font-size:11px;color:#f08a3c;">
               ✓ You get free access to this device's sensor data while staked
             </div>
           </div>
@@ -483,7 +483,7 @@ async function lookupMyPosition() {
       '<div class="stat-box"><div class="stat-label">Rent Bid/epoch</div><div class="stat-value">' + fmt(mySlot.rent_bid, 8) + '</div></div>',
       '<div class="stat-box"><div class="stat-label">Mode</div><div class="stat-value">' + modeBadge + '</div></div>',
       '</div>',
-      '<div style="margin-top:8px;padding:8px;background:rgba(247,147,26,0.08);border-radius:4px;font-size:11px;color:#f7931a;">✓ Free access to this device\'s sensor data</div>',
+      '<div style="margin-top:8px;padding:8px;background:rgba(240,138,60,0.08);border-radius:4px;font-size:11px;color:#f08a3c;">✓ Free access to this device\'s sensor data</div>',
     ].join('');
     contentEl.dataset.account = account;
     contentEl.dataset.rentMode = mySlot.rent_mode;

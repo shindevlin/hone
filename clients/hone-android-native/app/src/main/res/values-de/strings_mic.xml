@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microphone, per-sensor switches and Turn app off. Machine-translated; corrections welcome. -->
+<resources>
+    <string name="nt_turn_app_off">App ausschalten</string>
+    <string name="nt_listening_bg">HONE hört im Hintergrund zu</string>
+    <string name="bg_title">Im Hintergrund zuhören</string>
+    <string name="bg_desc">Aus: Das Mikrofon wird nur benutzt, solange HONE auf dem Bildschirm ist. An: Es hört weiter zu, nachdem du HONE verlässt, die Benachrichtigung zeigt es an, und App ausschalten beendet es.</string>
+    <string name="sensors_title">Sensoren</string>
+    <string name="sensors_each_note">Das Mikrofon und jeder andere Sensor haben jeweils einen eigenen Schalter.</string>
+    <string name="sw_title">Jeder Sensor</string>
+    <string name="sw_note">Schalte einen aus, die anderen laufen weiter.</string>
+    <string name="sw_location">Standort</string>
+    <string name="sw_location_d">GPS- und Netzwerkpositionen, die deine Messwerte verorten</string>
+    <string name="sw_wifi">WLAN</string>
+    <string name="sw_wifi_d">Netze in der Nähe, auf dem Telefon verschlüsselt</string>
+    <string name="sw_bluetooth">Bluetooth</string>
+    <string name="sw_bluetooth_d">Geräte in der Nähe, HONE-Geräte und die wechselnde ID dieses Telefons</string>
+    <string name="sw_cell">Mobilfunk</string>
+    <string name="sw_cell_d">Funkmasten und Signal</string>
+    <string name="sw_climate">Klima</string>
+    <string name="sw_climate_d">Luftdruck, Feuchte, Lufttemperatur und Licht</string>
+    <string name="sw_motion">Bewegung</string>
+    <string name="sw_motion_d">Erschütterung, Stillstand und Kompass</string>
+    <string name="sound_notice">Prüfe die Gesetze vor Ort, bevor du die Geräuscherkennung einschaltest.\n\nDie Geräuscherkennung (Vögel und Umgebungslärm) nutzt dein Mikrofon nur, solange HONE auf dem Bildschirm ist, außer du schaltest Im Hintergrund zuhören ein. Verlässt du HONE, sperrst das Telefon oder tippst auf App ausschalten, wird das Mikrofon sofort freigegeben.\n\nWir haben sie so gebaut, dass menschliche Sprache verworfen wird: Stimmen werden auf deinem Telefon erkannt und gelöscht, und kein Ton wird gespeichert oder gesendet. Nur Lärmpegel und Arten verlassen das Gerät.\n\nDu kannst das selbst prüfen. Der Code ist offen:\n%1$s\n\nManche Orte schränken Aufnahmen ein, auch wenn keine Stimme gespeichert wird. Du bist dafür verantwortlich, die Gesetze dort zu prüfen, wo du HONE nutzt.</string>
+    <string name="sensors_still_on">Deine Sensoren sind noch an</string>
+    <string name="sensors_still_on_body">Zum Ausschalten tippe auf App ausschalten oder schalte jeden einzeln in HONE unter Einstellungen, Sensoren aus. Solange sie aus sind, sendest du keine Sensordaten und leitest keine weiter.</string>
+</resources>

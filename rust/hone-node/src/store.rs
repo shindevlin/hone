@@ -455,6 +455,33 @@ impl Store {
         }
     }
 
+    /// Like `for_each_meta_prefix`, but starts at key `from` and stops when `f` returns false,
+    /// so a caller can read one range of a long index.
+    pub fn for_each_meta_from(&self, prefix: &str, from: &str, mut f: impl FnMut(&str, &[u8]) -> bool) {
+        let Some(cf) = self.db.cf_handle(CF_META) else { return };
+        let iter = self.db.iterator_cf(&cf, IteratorMode::From(from.as_bytes(), Direction::Forward));
+        for item in iter {
+            let Ok((k, v)) = item else { break };
+            if !k.starts_with(prefix.as_bytes()) { break; }
+            if let Ok(key) = std::str::from_utf8(&k) { if !f(key, &v) { break; } }
+        }
+    }
+
+    /// Tests: every key and value of every column family (and the default one), hex-encoded,
+    /// one `cf key value` line each, in key order.
+    #[cfg(test)]
+    pub fn dump_all(&self) -> String {
+        let mut out = String::new();
+        for cf in [CF_BLOCKS, CF_FINALITY, CF_ACCOUNTS, CF_BALANCES, CF_STAKES, CF_EPOCHS, CF_META, CF_GIT_OBJECTS, "default"] {
+            let iter = match self.db.cf_handle(cf) {
+                Some(h) if cf != "default" => self.db.iterator_cf(&h, IteratorMode::Start),
+                _ => self.db.iterator(IteratorMode::Start),
+            };
+            for (k, v) in iter.flatten() { out.push_str(&format!("{cf} {} {}\n", hex::encode(&k), hex::encode(&v))); }
+        }
+        out
+    }
+
     pub fn state_scan_prefix(&self, prefix: &str) -> Vec<(String, Vec<u8>)> {
         let Some(cf) = self.db.cf_handle(CF_META) else { return vec![] };
         let iter = self.db.iterator_cf(

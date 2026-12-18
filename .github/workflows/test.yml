@@ -8,8 +8,11 @@ on:
 
 jobs:
   rust-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, hone]
+    # self-hosted runner on grouchly: never run code from a fork there
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # a cold build on the self-hosted runner (rocksdb from source) takes ~20 min
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -33,12 +36,14 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Install RocksDB deps
-        run: sudo apt-get install -y librocksdb-dev clang libclang-dev
+        run: sudo apt-get update -q && sudo apt-get install -y -q build-essential pkg-config libssl-dev librocksdb-dev clang libclang-dev
 
       # Default features only (matrix off) — this is what nodes ship and what
       # builds on 1.90. A PR that doesn't compile fails here and cannot merge.
+      # grouchly also runs the live clock node: CI builds at nice 19 and at most 4 jobs
+      # so it can never starve it (Josh, 15 Nov 2026).
       - name: cargo check (workspace)
-        run: cd rust && cargo check --workspace --all-targets
+        run: cd rust && nice -n 19 cargo check -j 4 --workspace --all-targets
 
       - name: cargo test (hone-node)
-        run: cd rust && cargo test -p hone-node --bin hone-node -- --test-threads=2
+        run: cd rust && nice -n 19 cargo test -j 4 -p hone-node --bin hone-node -- --test-threads=2

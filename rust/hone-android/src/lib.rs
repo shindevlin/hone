@@ -300,10 +300,12 @@ pub(crate) fn init_logcat() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
             use tracing_subscriber::prelude::*;
-            // HONE_LOG_DEBUG_GOSSIP=1 (or a hone-node/debug_gossip file) adds gossipsub debug
+            // gossipsub at DEBUG wrote several logcat lines per message all day (battery, 23 Nov):
+            // warnings only, unless HONE_LOG_DEBUG_GOSSIP is set for a debugging session.
+            let gossip = if std::env::var_os("HONE_LOG_DEBUG_GOSSIP").is_some() { tracing::Level::DEBUG } else { tracing::Level::WARN };
             let targets = tracing_subscriber::filter::Targets::new()
                 .with_default(tracing::Level::INFO)
-                .with_target("libp2p_gossipsub", tracing::Level::DEBUG);
+                .with_target("libp2p_gossipsub", gossip);
             let _ = tracing_subscriber::registry()
                 .with(tracing_subscriber::fmt::layer()
                     .with_writer(|| logcat::Writer)

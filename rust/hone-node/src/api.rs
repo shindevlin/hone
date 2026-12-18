@@ -52,6 +52,8 @@ pub struct AppState {
     /// Per-IP POST rate limiter: IP → list of request timestamps in the current window.
     /// Shared with the rate_limit middleware; initialized empty in main.
     pub post_rate: Arc<parking_lot::Mutex<HashMap<String, Vec<Instant>>>>,
+    /// One-time codes for linking a computer to an account.
+    pub links: crate::device_link::SharedLinks,
     /// Faucet IP limiter: ip → (claims_in_window, window_start).
     /// Max 3 claims per 24-hour rolling window per IP.
     pub faucet_ip_claims: Arc<parking_lot::Mutex<HashMap<String, (u32, Instant)>>>,
@@ -107,6 +109,11 @@ async fn rate_limit_middleware(
     req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
+    // A linked device signs nothing but its clock seals and sends no entries, so it takes none either:
+    // an entry accepted here would never reach the network.
+    if crate::device_link::on() && !req.method().is_safe() {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error": "this node is a linked device and takes no entries"}))).into_response();
+    }
     if req.method() == Method::POST || req.method() == Method::PATCH {
         let ip = addr.ip().to_string();
         let now = Instant::now();
@@ -132,6 +139,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/balances/:account", get(get_all_balances))
         .route("/api/account/:account", get(get_account))
         .route("/api/account/:account/history", get(get_account_history))
+        .route("/api/account/:account/earnings", get(get_account_earnings))
         .route("/api/block/:epoch", get(get_block))
         .route("/api/latest", get(get_latest))
         .route("/api/sync/snapshot", get(get_sync_snapshot))
@@ -209,6 +217,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/node/testnet/status/:account", get(get_testnet_status))
         .route("/api/node/testnet/toggle", post(post_testnet_toggle))
         .route("/api/node/role/stake", post(post_node_role_stake))
+        .route("/api/device/link", post(crate::device_link::post_link))
+        .route("/api/device/link/:account/:code", get(crate::device_link::get_link))
+        .route("/api/device/approved/:seat", get(crate::device_link::get_approved))
         .route("/api/node/role/self-stake", post(post_node_role_self_stake))
         .route("/api/node/role/unstake", post(post_node_role_unstake))
         .route("/api/entry/:hash", get(get_entry_by_hash))
@@ -257,6 +268,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ens/repos/:name", get(get_ens_repos))
         // ── Verasens: Sensors / IoT ───────────────────────────────────────
         .route("/api/sensors", get(get_all_sensors))
+        .route("/api/sensor-commits", get(get_sensor_commits))
+        .route("/api/sensor-batch/:hash", get(get_sensor_batch))
         .route("/api/sensor/register", post(post_sensor_register))
         .route("/api/sensor/key-register", post(post_sensor_key_register))
         .route("/api/sensor/commit", post(post_sensor_commit))
@@ -391,6 +404,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/runtime/job/enqueue", post(post_runtime_job_enqueue))
         .route("/api/runtime/job/claim", post(post_runtime_job_claim))
         .route("/api/runtime/job/attest", post(post_runtime_job_attest))
+        .route("/api/runtime/jobs", get(get_runtime_jobs_all))
         .route("/api/runtime/challenge", post(post_runtime_challenge))
         .route("/api/runtime/:id", get(get_runtime))
         .route("/api/runtime/:id/jobs", get(get_runtime_jobs))
@@ -678,6 +692,26 @@ async fn get_account_history(
         "count": entries.len(),
         "entries": entries,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct EarningsQuery { #[serde(default)] days: Option<u64> }
+
+/// GET /api/account/:account/earnings?days=N (1 to 30, default 30) — pay for the last 24 hours,
+/// 7 and 30 days, split by machine and kind of work, phone clock seats included. Read-only.
+async fn get_account_earnings(
+    State(s): State<AppState>,
+    Path(account): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<EarningsQuery>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if s.chain.store.get_account(&account).ok().flatten().is_none() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let days = q.days.unwrap_or(crate::earnings::MAX_DAYS);
+    // A 30-day scan is too long for an async worker thread.
+    tokio::task::spawn_blocking(move || {
+        crate::earnings::view(&s.chain.store, &account, s.chain.current_epoch(), days)
+    }).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // ── Hard-mode chain linking ───────────────────────────────────────────────────
@@ -3837,6 +3871,109 @@ async fn get_all_sensors(State(s): State<AppState>) -> Json<serde_json::Value> {
         .filter_map(|(_, v)| serde_json::from_slice::<serde_json::Value>(&v).ok())
         .collect();
     Json(serde_json::json!({ "count": sensors.len(), "sensors": sensors }))
+}
+
+#[derive(Debug, Deserialize)]
+struct SensorCommitsQuery {
+    id: String,
+    #[serde(default)]
+    limit: Option<usize>,
+    /// Only batches committed before this epoch (for paging back in time).
+    #[serde(default)]
+    before: Option<u64>,
+}
+
+/// GET /api/sensor-commits?id=<sensor_id>&limit=<n>&before=<epoch>
+/// Every data batch a sensor committed, newest first: epoch, batch hash, the
+/// epoch's reading count and the representative value. Read-only. The explorer's
+/// device pages draw their timeline from this; quiet batches are listed too.
+/// The batch bodies stay off-chain (GET /api/sensor-batch/:hash when kept here).
+async fn get_sensor_commits(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<SensorCommitsQuery>,
+) -> Json<serde_json::Value> {
+    Json(sensor_commits_json(&s.chain, &q))
+}
+
+fn sensor_commits_json(chain: &Chain, q: &SensorCommitsQuery) -> serde_json::Value {
+    let limit = q.limit.unwrap_or(500).clamp(1, 5000);
+    let prefix = format!("sensor_batch:{}:", q.id);
+    let mut batches: Vec<(u64, String)> = chain.store.state_scan_prefix(&prefix)
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let hash = k.strip_prefix(&prefix)?;
+            // A longer sensor id that starts with this one ("a/b:c") is not ours.
+            if hash.contains(':') { return None; }
+            let epoch = u64::from_le_bytes(v.get(..8)?.try_into().ok()?);
+            Some((epoch, hash.to_owned()))
+        })
+        .filter(|(e, _)| q.before.map_or(true, |b| *e < b))
+        .collect();
+    batches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let total = batches.len();
+    batches.truncate(limit);
+    let owner = chain.store.get_meta(&format!("sensor:{}", q.id))
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["owner"].as_str().map(str::to_owned));
+    let commits: Vec<serde_json::Value> = batches.into_iter().map(|(epoch, hash)| {
+        let rec = chain.store.state_get(&format!("sensor_commit:{}:{}", epoch, q.id))
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .unwrap_or(serde_json::Value::Null);
+        // The value travels outside the ledger entry; it is known only when this
+        // node took the commit itself and it was the owner's last one that epoch.
+        let value = owner.as_ref()
+            .and_then(|o| chain.store.state_get(&format!("sensor_readings:{}:{}:{}", epoch, q.id, o)))
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .filter(|r| r["batch_hash"].as_str() == Some(hash.as_str()))
+            .map(|r| r["value"].clone())
+            .unwrap_or(serde_json::Value::Null);
+        serde_json::json!({
+            "epoch": epoch,
+            "batch_hash": hash,
+            "epoch_reading_count": rec["reading_count"],
+            "sensor_type": rec["sensor_type"],
+            "gateway_account": rec["gateway_account"],
+            "value": value,
+        })
+    }).collect();
+    serde_json::json!({
+        "sensor_id": q.id,
+        "owner": owner,
+        "now_epoch": chain.current_epoch(),
+        "epoch_ms": EPOCH_MS,
+        "total": total,
+        "commits": commits,
+    })
+}
+
+/// GET /api/sensor-batch/:hash
+/// The off-chain body of a committed batch, when this node keeps a copy in
+/// HONE_SENSOR_BATCH_DIR (files named <hash>.json, as the hone-meshtastic
+/// recorder writes them). Served only if its SHA-256 matches the name, so what
+/// comes back is exactly what the chain committed to. 404 otherwise.
+async fn get_sensor_batch(Path(hash): Path<String>) -> axum::response::Response {
+    use sha2::Digest;
+    let hash = hash.to_ascii_lowercase();
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Ok(dir) = std::env::var("HONE_SENSOR_BATCH_DIR") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = std::path::Path::new(&dir).join(format!("{}.json", hash));
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if hex::encode(sha2::Sha256::digest(&bytes)) != hash {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json"),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    ).into_response()
 }
 
 /// GET /api/linkgit/repo/:owner/:repo
@@ -8086,6 +8223,116 @@ async fn get_runtime_jobs(
     Json(serde_json::json!({ "runtime_id": runtime_id, "jobs": all_jobs }))
 }
 
+/// GET /api/runtime/jobs — every runtime job the node knows about, with the
+/// counts that tell a host (or a person) what is queued, leased and done.
+///
+/// Optional query params, all plain strings so the route is easy to call from
+/// PowerShell or curl:
+///   `status=queued,claimed`   keep only these job states
+///   `class_prefix=gpu/`       keep only job classes starting with this prefix
+///   `runtime_id=rt-1`         keep only one runtime's jobs
+///   `limit=100`               cap the returned list (default 500)
+///
+/// `summary` and `classes` are always computed over every job on the node, so a
+/// host can see the whole market even when it filters, and `age_epochs` /
+/// `lease_expired` are derived here rather than at claim time so the answer is
+/// the same for everyone asking in the same epoch.
+async fn get_runtime_jobs_all(
+    State(s): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Json<serde_json::Value> {
+    let status_filter: Option<Vec<String>> = params.get("status").map(|v| {
+        v.split(',')
+            .map(|x| x.trim().to_ascii_lowercase())
+            .filter(|x| !x.is_empty())
+            .collect()
+    });
+    let class_prefix = params.get("class_prefix").cloned().unwrap_or_default();
+    let runtime_filter = params.get("runtime_id").cloned().unwrap_or_default();
+    let limit: usize = params.get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(500)
+        .clamp(1, 5000);
+    let current = s.chain.current_epoch();
+    let epoch_secs = hone_types::EPOCH_MS / 1000;
+
+    let mut all: Vec<serde_json::Value> = s.chain.store
+        .state_scan_prefix("runtime_job:")
+        .into_iter()
+        .filter_map(|(_, v)| serde_json::from_slice::<serde_json::Value>(&v).ok())
+        .collect();
+
+    // Enrich in place: age and whether the recorded lease has run out. A job that
+    // is "claimed" with an expired lease is claimable again (RuntimeClaim
+    // reclaims it), which is exactly what a host needs to know before claiming.
+    let mut summary = serde_json::Map::new();
+    let mut classes = serde_json::Map::new();
+    for job in all.iter_mut() {
+        let enqueued = job["enqueued_epoch"].as_u64().unwrap_or(0);
+        let age_epochs = current.saturating_sub(enqueued);
+        job["age_epochs"] = serde_json::json!(age_epochs);
+        job["age_secs"] = serde_json::json!(age_epochs.saturating_mul(epoch_secs));
+        let status = job["status"].as_str().unwrap_or("unknown").to_ascii_lowercase();
+        let lease_expired = if status == "claimed" {
+            job["lease_id"].as_str()
+                .filter(|l| !l.is_empty())
+                .map(|lease_id| {
+                    let key = format!("runtime_lease:{}", lease_id);
+                    match s.chain.store.state_get(&key)
+                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                    {
+                        Some(lease) => {
+                            let active = lease["status"].as_str() == Some("active");
+                            let expires = lease["expires_epoch"].as_u64().unwrap_or(0);
+                            !active || expires <= current
+                        }
+                        None => true,
+                    }
+                })
+                .unwrap_or(true)
+        } else {
+            false
+        };
+        job["lease_expired"] = serde_json::json!(lease_expired);
+
+        *summary.entry(status.clone()).or_insert_with(|| serde_json::json!(0)) =
+            serde_json::json!(summary[&status].as_u64().unwrap_or(0) + 1);
+        let class = job["job_class"].as_str().unwrap_or("").to_owned();
+        let entry = classes.entry(class).or_insert_with(|| serde_json::json!({}));
+        let prev = entry[&status].as_u64().unwrap_or(0);
+        entry[&status] = serde_json::json!(prev + 1);
+    }
+
+    let total = all.len();
+    all.sort_by_key(|j| j["enqueued_epoch"].as_u64().unwrap_or(0));
+
+    let shown: Vec<serde_json::Value> = all.into_iter()
+        .filter(|j| match &status_filter {
+            Some(want) => j["status"].as_str()
+                .map(|s| want.iter().any(|w| w == &s.to_ascii_lowercase()))
+                .unwrap_or(false),
+            None => true,
+        })
+        .filter(|j| class_prefix.is_empty()
+            || j["job_class"].as_str().map(|c| c.starts_with(&class_prefix)).unwrap_or(false))
+        .filter(|j| runtime_filter.is_empty()
+            || j["runtime_id"].as_str() == Some(runtime_filter.as_str()))
+        .take(limit)
+        .collect();
+
+    Json(serde_json::json!({
+        "ok": true,
+        "chain_id": s.chain.chain_id,
+        "current_epoch": current,
+        "epoch_secs": epoch_secs,
+        "total": total,
+        "count": shown.len(),
+        "summary": serde_json::Value::Object(summary),
+        "classes": serde_json::Value::Object(classes),
+        "jobs": shown,
+    }))
+}
+
 async fn get_runtime_host(
     State(s): State<AppState>,
     Path(host_id): Path<String>,
@@ -8226,15 +8473,25 @@ async fn git_upload_pack(
                         .state_get(&format!("linkgit:repo:{}", repo_id))
                         .and_then(|b| serde_json::from_slice(&b).ok());
                     if let Some(owner_acct) = repo_json.and_then(|v| v["owner"].as_str().map(str::to_owned)) {
+                        // From SIGNED_SERVE_HEARTBEAT_EPOCH the serving node signs it with its
+                        // node key; before, it stays unsigned so un-upgraded peers hash and
+                        // count it exactly as they do today.
+                        let signed = epoch >= crate::tx::signed_serve_heartbeat_epoch();
                         let entry = LedgerEntry::LinkGitServeHeartbeat {
                             repo_id: repo_id.clone(),
                             owner: owner_acct,
                             requester_hash: hash,
                             epoch,
+                            signed_by: signed.then(|| s.node_account.as_str().to_owned()),
                         };
                         // Queued for seal on every node (was applied here only; it feeds
                         // the LinkGit serve-reward pool, so a local apply forked balances).
-                        if s.peer_count.load(std::sync::atomic::Ordering::Relaxed) > 0
+                        if signed {
+                            match crate::local_submit::queue_own(&s.chain, &entry, true) {
+                                Ok((_, sig)) => { let _ = s.tx_broadcast.send((entry, sig)); }
+                                Err(e) => tracing::warn!("linkgit serve heartbeat not queued: {}", e),
+                            }
+                        } else if s.peer_count.load(std::sync::atomic::Ordering::Relaxed) > 0
                             && s.chain.push_pending(entry.clone(), None)
                         {
                             let _ = s.tx_broadcast.send((entry, None));
@@ -11256,7 +11513,7 @@ async fn get_ton_activation_status(
 
 pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
     let app = router(state);
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", if crate::device_link::on() { "127.0.0.1" } else { "0.0.0.0" }, port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("API listening on http://{}", addr);
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
@@ -11336,6 +11593,7 @@ mod partition_tests {
             faucet_ip_claims: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             agent_rate: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             post_rate: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            links: Default::default(),
             chain_challenges: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             current_model: std::sync::Arc::new(tokio::sync::RwLock::new("test-model".to_string())),
             hw_fingerprint: std::sync::Arc::new("test-fingerprint".to_string()),
@@ -11484,6 +11742,38 @@ mod partition_tests {
         assert!(h.state.chain.store.state_get("sensor_net:phone-gnss:0").is_none());
         assert!(h.state.chain.store.state_get("sensor_readings:0:phone-gnss:josh").is_none());
         assert!(h.state.chain.store.state_get("sensor_strikes:phone-gnss").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_sensor_commits_lists_batches_newest_first() {
+        let h = build_harness("sensor-commits");
+        let st = &h.state.chain.store;
+        st.set_meta("sensor:josh/nebra-gps", br#"{"sensor_id":"josh/nebra-gps","owner":"josh","sensor_type":"gps"}"#).unwrap();
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:{}", a), &5u64.to_le_bytes()).unwrap();
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:{}", b), &9u64.to_le_bytes()).unwrap();
+        // A different sensor whose id starts with this one must not leak in.
+        st.state_set(&format!("sensor_batch:josh/nebra-gps:x:{}", a), &7u64.to_le_bytes()).unwrap();
+        st.state_set("sensor_commit:9:josh/nebra-gps", br#"{"reading_count":3,"sensor_type":"sampled"}"#).unwrap();
+        st.state_set("sensor_readings:9:josh/nebra-gps:josh",
+            format!(r#"{{"value":3.0,"batch_hash":"{}"}}"#, b).as_bytes()).unwrap();
+
+        let q = SensorCommitsQuery { id: "josh/nebra-gps".into(), limit: None, before: None };
+        let v = sensor_commits_json(&h.state.chain, &q);
+        assert_eq!(v["total"], 2);
+        assert_eq!(v["owner"], "josh");
+        assert_eq!(v["commits"][0]["epoch"], 9);
+        assert_eq!(v["commits"][0]["batch_hash"], b);
+        assert_eq!(v["commits"][0]["epoch_reading_count"], 3);
+        assert_eq!(v["commits"][0]["value"], 3.0);
+        assert_eq!(v["commits"][1]["epoch"], 5);
+        assert!(v["commits"][1]["value"].is_null());
+
+        let q = SensorCommitsQuery { id: "josh/nebra-gps".into(), limit: Some(1), before: Some(9) };
+        let v = sensor_commits_json(&h.state.chain, &q);
+        assert_eq!(v["commits"].as_array().unwrap().len(), 1);
+        assert_eq!(v["commits"][0]["epoch"], 5);
     }
 
     /// Same hardline, exercised through the §0 contract-replay handlers

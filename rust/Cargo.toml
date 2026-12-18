@@ -2,10 +2,12 @@
 members = [
     "hone-node",
     "hone-node/crates/hone-types",
+    "hone-license",
     "hone-p2p",
     "hone-market",
     "hone-contract-runtime",
     "linkgit",
+    "hone-zk",
 ]
 resolver = "2"
 
@@ -13,4 +15,4 @@ resolver = "2"
 version = "1.2.2"
 edition = "2021"
 authors = ["Shin Devlin <shindevlin@proton.me>"]
-license = "MIT OR Apache-2.0"
+license = "LicenseRef-UFL-3.8-D"
