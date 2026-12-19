@@ -2452,16 +2452,8 @@ async fn run_inference_verifier(
     // considered comparable.
     let local_model = crate::miner::detect_model().await.unwrap_or_default();
 
-    // Peers to try when IO text is not stored locally (worker node has the actual output).
-    let peer_apis: Vec<String> = std::env::var("HONE_PEER_APIS")
-        .unwrap_or_else(|_| "http://192.168.68.72:4242,http://192.168.68.75:4242".to_owned())
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-
-    let http = reqwest::Client::new();
+    // Verdicts queued by this process and not sealed yet (a sealed one is in job.verdicts).
+    let mut submitted: std::collections::HashSet<String> = Default::default();
 
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
@@ -2480,41 +2472,11 @@ async fn run_inference_verifier(
             if job.status != inference::JobStatus::Completed { continue; }
 
             let job_id = &job.job_id;
-            let verdict_key = format!("infer_verdict:{}:{}", job_id, account);
-            if chain.store.state_get(&verdict_key).is_some() { continue; }
+            if submitted.contains(job_id) || job.verdicts.iter().any(|(v, _)| v == &account) { continue; }
 
-            // Fetch IO text: check local store first, then fall back to peer APIs.
-            let (input_text, output_text) = {
-                let local_in = chain.store.state_get(&format!("infer_input:{}", job_id))
-                    .and_then(|b| String::from_utf8(b).ok());
-                let local_out = chain.store.state_get(&format!("infer_output:{}", job_id))
-                    .and_then(|b| String::from_utf8(b).ok());
-
-                if local_in.is_some() && local_out.is_some() {
-                    (local_in.unwrap(), local_out.unwrap())
-                } else {
-                    let mut fetched_in = local_in;
-                    let mut fetched_out = local_out;
-                    for peer in &peer_apis {
-                        if fetched_in.is_some() && fetched_out.is_some() { break; }
-                        let url = format!("{}/api/inference/job/{}/io", peer, job_id);
-                        if let Ok(r) = http.get(&url).timeout(Duration::from_secs(10)).send().await {
-                            if let Ok(body) = r.json::<serde_json::Value>().await {
-                                if fetched_in.is_none() {
-                                    fetched_in = body["input_text"].as_str().map(str::to_owned);
-                                }
-                                if fetched_out.is_none() {
-                                    fetched_out = body["output_text"].as_str().map(str::to_owned);
-                                }
-                            }
-                        }
-                    }
-                    match (fetched_in, fetched_out) {
-                        (Some(i), Some(o)) => (i, o),
-                        _ => continue,
-                    }
-                }
-            };
+            use inference::{job_text, JobText};
+            let Some(input_text) = job_text(&chain, &job, JobText::Input).await else { continue };
+            let Some(output_text) = job_text(&chain, &job, JobText::Output).await else { continue };
 
             // Ask the local model to evaluate whether the work was done.
             let meta_prompt = format!(
@@ -2559,17 +2521,12 @@ async fn run_inference_verifier(
                 epoch,
                 signed_by:   account.clone(),
             };
-            if let Err(e) = chain.apply_entry(&entry) {
-                warn!("verifier: apply failed for job {}: {}", job_id, e);
+            // Signed and applied at seal on every node. Applying it here forked this node's state.
+            if let Err(e) = local_submit::submit_own(&chain, &cmd_tx, &entry).await {
+                warn!("verifier: submit failed for job {}: {}", job_id, e);
                 continue;
             }
-            let envelope = serde_json::json!({ "entry": entry });
-            if let Ok(data) = serde_json::to_vec(&envelope) {
-                let _ = cmd_tx.send(NetCmd::Broadcast {
-                    topic: "hone/entries", data,
-                }).await; // tokio mpsc: no-op if not awaited (BUG 6)
-            }
-            let _ = chain.store.state_set(&verdict_key, verdict.as_bytes());
+            submitted.insert(job_id.clone());
             info!("verifier: job {} → {}", job_id, verdict);
 
             break; // one verdict per cycle

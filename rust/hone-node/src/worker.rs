@@ -27,7 +27,6 @@ use crate::inference::{self, JobStatus};
 use crate::inference_engine::{self, ChatRequest, Message};
 use crate::net::NetCmd;
 use crate::udp_gossip::UdpGossipHandle;
-use crate::utils::now_ms;
 
 pub async fn run_worker(
     chain: Arc<Chain>,
@@ -70,6 +69,13 @@ async fn bid_on_posted_jobs(
         })
         .collect();
 
+    // Bids are numbered like any account entry. A timestamp here was refused at every seal, so
+    // no automatic bid ever counted. Several bids in one round take consecutive numbers.
+    let mut nonce = match crate::tx::next_nonce(chain, account) {
+        Ok(n) => n,
+        Err(e) => return warn!("worker: cannot read account nonce: {}", e),
+    };
+
     for job in posted_jobs {
         // Skip if already bid on this job.
         let bid_key = format!("infer_bid:{}:{}", job.job_id, account);
@@ -91,12 +97,13 @@ async fn bid_on_posted_jobs(
             fee:        bid_fee,
             role:       "worker".to_owned(),
             epoch,
-            nonce:      now_ms(),
+            nonce,
             signed_by:  account.to_owned(),
         };
 
         match crate::local_submit::submit_own(chain, cmd_tx, &entry).await {
             Ok(_) => {
+                nonce += 1;
                 udp.send_if_light(entry);
                 info!("worker: bid on job {} fee={} model={}", job.job_id, bid_fee, job.model);
             }
@@ -127,17 +134,11 @@ async fn execute_awarded_jobs(
             continue;
         }
 
-        // Retrieve input text from chain state (stored at job post time).
-        let input_text = chain.store
-            .state_get(&format!("infer_input:{}", job.job_id))
-            .and_then(|b| String::from_utf8(b).ok())
-            .unwrap_or_default();
-
-        if input_text.is_empty() {
-            warn!("worker: no input text for job {} — skipping", job.job_id);
-            completed.insert(job.job_id.clone());
+        // The prompt is kept by the node the job was posted on. Try again next round if no peer has it yet.
+        let Some(input_text) = inference::job_text(chain, &job, inference::JobText::Input).await else {
+            warn!("worker: no input text for job {} yet", job.job_id);
             continue;
-        }
+        };
 
         info!("worker: executing job {} model={}", job.job_id, job.model);
 
@@ -188,6 +189,11 @@ async fn run_inference(model: &str, prompt: &str) -> (String, String, u64) {
     };
 
     let latency_ms = match inference_engine::chat(req).await {
+        // No answer is a failure, not a result: a thinking model can spend every token before answering.
+        Ok(resp) if resp.content.trim().is_empty() => {
+            warn!("worker: model returned an empty answer");
+            start.elapsed().as_millis() as u64
+        }
         Ok(resp) => {
             let latency_ms = start.elapsed().as_millis() as u64;
             let hash = hex::encode(Sha256::digest(resp.content.as_bytes()));
@@ -211,5 +217,52 @@ async fn broadcast(entry: &LedgerEntry, cmd_tx: &tokio::sync::mpsc::Sender<NetCm
             topic: "hone/entries",
             data,
         }).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    /// A worker's own bid must pass the check every node runs at the seal.
+    #[tokio::test]
+    async fn own_bid_is_accepted_at_the_seal() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let _g = crate::state_healer::TEST_GLOBALS.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let chain = Arc::new(Chain::new(crate::store::Store::open(dir.path()).unwrap(), "n".into(), "hone-test".into()));
+        let sk = SigningKey::from_bytes(&[7u8; 32]); // the key every signing test installs: the signer is set once
+        crate::local_submit::set_signer(&sk);
+        let keys = [("posting".to_string(), hex::encode(sk.verifying_key().to_bytes()))];
+        for a in ["ns", "shin"] {
+            chain.apply_entry(&LedgerEntry::AccountCreate {
+                account: a.into(), keys: keys.iter().cloned().collect(), chain_proofs: vec![], epoch: 0,
+                funded_by: None, machine_fingerprint: None,
+            }).unwrap();
+        }
+        chain.store.credit("ns", hone_types::NATIVE_TOKEN, 1_000).unwrap();
+        for id in ["j1", "j2"] {
+            chain.apply_entry(&LedgerEntry::InferenceJobPost {
+                job_id: id.into(), requester: "ns".into(), model: "auto".into(), mode: "solo".into(),
+                input_hash: "h".into(), max_fee: 100, min_reputation: 0, bid_window_epochs: 4, deadline_epoch: 40,
+                epoch: 0, nonce: 1, signed_by: "ns".into(), persist_on_fs: None, fs_fee: None,
+                min_verifiers: None, node_fingerprint: None,
+            }).unwrap();
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (_gossip, udp) = crate::udp_gossip::UdpGossip::new(chain.clone(), tx.clone(), "hone-test".into());
+        crate::local_submit::PEER_COUNT.store(1, Relaxed);
+        bid_on_posted_jobs(&chain, "shin", 0, &tx, &udp).await;
+        crate::local_submit::PEER_COUNT.store(0, Relaxed);
+        for _ in 0..2 {
+            let NetCmd::Broadcast { data, .. } = rx.try_recv().unwrap() else { panic!("not a broadcast") };
+            let v: serde_json::Value = serde_json::from_slice(&data).unwrap();
+            let entry: LedgerEntry = serde_json::from_value(v["entry"].clone()).unwrap();
+            crate::tx::validate_and_apply(&chain, &entry, v["sig"].as_str()).unwrap();
+        }
+        for id in ["j1", "j2"] {
+            assert!(chain.store.state_get(&format!("infer_bid:{id}:shin")).is_some(), "{id}");
+        }
     }
 }

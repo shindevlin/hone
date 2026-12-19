@@ -192,7 +192,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/task/cancel", post(post_inference_cancel))
         .route("/api/task/jobs", get(get_inference_jobs))
         .route("/api/task/job/:id", get(get_inference_job))
-        .route("/api/task/job/:id/io", get(get_inference_job_io))
+        .route(JOB_IO_ROUTE, get(get_inference_job_io))
         .route("/api/task/reputation/:node", get(get_inference_reputation))
         // ── Public onboarding agent (no auth, rate-limited) ──────────────
         .route("/public/agent-chat", post(post_agent_chat))
@@ -2790,6 +2790,7 @@ async fn post_inference_job(
     Json(body): Json<InferencePostBody>,
 ) -> Json<serde_json::Value> {
     let epoch = s.chain.current_epoch();
+    let input_hash = body.input_hash.clone();
     let job_id = {
         use sha2::Digest;
         let mut h = sha2::Sha256::new();
@@ -2804,7 +2805,7 @@ async fn post_inference_job(
         requester: body.requester,
         model: body.model,
         mode: body.mode,
-        input_hash: body.input_hash,
+        input_hash: input_hash.clone(),
         max_fee: body.max_fee,
         min_reputation: body.min_reputation,
         bid_window_epochs: body.bid_window_epochs,
@@ -2821,18 +2822,21 @@ async fn post_inference_job(
         },
     };
     let sig = non_empty(&body.signature);
+    // Saved before submitting: the broadcast reads it to carry the prompt to the worker.
+    // Only text matching the signed hash is kept, so nobody can replace another job's prompt.
+    let input_key = format!("infer_input:{}", job_id);
+    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(body.input_text.as_bytes()));
+    if !body.input_text.is_empty() && hash != input_hash {
+        return Json(serde_json::json!({ "hash": null, "job_id": null, "accepted": false, "error": "input_text does not match input_hash" }));
+    }
+    let saved = !body.input_text.is_empty() && s.chain.store.state_get(&input_key).is_none();
+    if saved { let _ = s.chain.store.state_set(&input_key, body.input_text.as_bytes()); }
     match submit_entry(&s, entry, sig) {
-        Ok(hash) => {
-            // Store actual input text so verifiers can assess quality.
-            if !body.input_text.is_empty() {
-                let _ = s.chain.store.state_set(
-                    &format!("infer_input:{}", job_id),
-                    body.input_text.as_bytes(),
-                );
-            }
-            Json(serde_json::json!({ "hash": hash, "job_id": job_id, "accepted": true, "status": "pending", "error": null }))
+        Ok(hash) => Json(serde_json::json!({ "hash": hash, "job_id": job_id, "accepted": true, "status": "pending", "error": null })),
+        Err(e) => {
+            if saved { let _ = s.chain.store.state_delete(&input_key); }
+            Json(serde_json::json!({ "hash": null, "job_id": null, "accepted": false, "error": e }))
         }
-        Err(e) => Json(serde_json::json!({ "hash": null, "job_id": null, "accepted": false, "error": e })),
     }
 }
 
@@ -3036,6 +3040,9 @@ async fn get_inference_job(
         None => Err(StatusCode::NOT_FOUND),
     }
 }
+
+/// Shared with the verifier's peer fetch, so the two cannot drift apart.
+pub const JOB_IO_ROUTE: &str = "/api/task/job/:id/io";
 
 // GET /api/task/job/:id/io — exposes input/output text so remote verifiers can assess quality
 async fn get_inference_job_io(

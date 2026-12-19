@@ -2798,8 +2798,9 @@ fn check_not_empty(s: &str, field: &str) -> Result<()> {
 
 /// Ensure the submitted nonce is exactly `stored_nonce + 1`.
 /// If the account doesn't exist yet the expected nonce is 1.
-pub fn check_nonce(chain: &Chain, account: &str, submitted: u64) -> Result<()> {
-    let expected = match chain.store.get_account(account)? {
+/// The only nonce `check_nonce` accepts next from `account`.
+pub fn next_nonce(chain: &Chain, account: &str) -> Result<u64> {
+    Ok(match chain.store.get_account(account)? {
         Some(state) => {
             let current = state
                 .get("nonce")
@@ -2808,7 +2809,11 @@ pub fn check_nonce(chain: &Chain, account: &str, submitted: u64) -> Result<()> {
             current + 1
         }
         None => 1,
-    };
+    })
+}
+
+pub fn check_nonce(chain: &Chain, account: &str, submitted: u64) -> Result<()> {
+    let expected = next_nonce(chain, account)?;
     if submitted != expected {
         bail!("invalid nonce: got {}, expected {}", submitted, expected);
     }

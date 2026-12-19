@@ -1030,6 +1030,49 @@ pub fn build_pay_entry_disputed(
     })
 }
 
+/// A job's prompt or answer. Both travel off-chain, so only text matching the hash on chain counts.
+#[derive(Clone, Copy, PartialEq)]
+pub enum JobText { Input, Output }
+
+pub fn text_matches(job: &JobState, which: JobText, text: &str) -> bool {
+    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()));
+    match which {
+        JobText::Input => job.input_hash == hash,
+        JobText::Output => job.result_hash.as_deref() == Some(hash.as_str()),
+    }
+}
+
+/// The job's text from this node's store, else from the peers in HONE_PEER_APIS.
+pub async fn job_text(chain: &Chain, job: &JobState, which: JobText) -> Option<String> {
+    let (prefix, field) = match which {
+        JobText::Input => ("infer_input", "input_text"),
+        JobText::Output => ("infer_output", "output_text"),
+    };
+    // The testnet fund's benchmark jobs carry a counter in place of a prompt hash.
+    let unhashed = which == JobText::Input && job.requester == hone_types::TESTNET_FUND_ACCOUNT;
+    let ok = |t: &String| !t.is_empty() && (unhashed || text_matches(job, which, t));
+
+    let local = chain.store.state_get(&format!("{prefix}:{}", job.job_id))
+        .and_then(|b| String::from_utf8(b).ok()).filter(ok);
+    if local.is_some() { return local; }
+
+    let peers = std::env::var("HONE_PEER_APIS")
+        .unwrap_or_else(|_| "http://192.168.68.72:4242,http://192.168.68.75:4242".to_owned());
+    let http = reqwest::Client::new();
+    for peer in peers.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let url = format!("{}{}", peer, crate::api::JOB_IO_ROUTE.replace(":id", &job.job_id));
+        let Ok(r) = http.get(&url).timeout(std::time::Duration::from_secs(10)).send().await else { continue };
+        let Ok(body) = r.json::<serde_json::Value>().await else { continue };
+        let text = body[field].as_str().map(str::to_owned).filter(ok);
+        if let Some(t) = text {
+            // Kept, so this node can show its own job's answer.
+            let _ = chain.store.state_set(&format!("{prefix}:{}", job.job_id), t.as_bytes());
+            return Some(t);
+        }
+    }
+    None
+}
+
 /// Return the quorum verdict for a board, exposed for tests.
 #[cfg(test)]
 pub fn quorum_verdict_for_test(verdicts: &[(String, String)], min: u64) -> Option<&'static str> {
@@ -1117,6 +1160,66 @@ mod tests {
     /// Fund an account directly through the store.
     fn fund(chain: &Chain, account: &str, amount: u64) {
         chain.store.credit(account, NATIVE_TOKEN, amount).unwrap();
+    }
+
+    /// The prompt lives on the requester's node: a worker elsewhere asks its peers, and a peer
+    /// that answers with other text is passed over.
+    #[tokio::test]
+    async fn prompt_comes_from_a_peer_and_must_match_the_chain() {
+        use std::io::{Read, Write};
+        let peer = |text: &'static str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", l.local_addr().unwrap());
+            std::thread::spawn(move || for s in l.incoming() {
+                let mut s = s.unwrap();
+                let _ = s.read(&mut [0u8; 2048]);
+                let body = serde_json::json!({ "input_text": text }).to_string();
+                let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", body.len(), body);
+            });
+            url
+        };
+        let (chain, _dir) = make_chain("prompt");
+        let mut job: JobState = serde_json::from_value(serde_json::json!({
+            "job_id": "j", "requester": "ns", "model": "auto", "mode": "solo", "max_fee": 1, "min_reputation": 0,
+            "bid_window_epochs": 4, "deadline_epoch": 9, "posted_epoch": 0, "status": "awarded", "verifiers": [],
+            "input_hash": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"hello")),
+        })).unwrap();
+        std::env::set_var("HONE_PEER_APIS", format!("{},{}", peer("forged"), peer("hello")));
+        assert_eq!(job_text(&chain, &job, JobText::Input).await.as_deref(), Some("hello"));
+        job.input_hash = "other".into();
+        assert_eq!(job_text(&chain, &job, JobText::Input).await, None);
+        std::env::remove_var("HONE_PEER_APIS");
+    }
+
+    /// The verifier used to apply its verdict on its own node and gossip it unsigned, which
+    /// forked state. It must be signed and wait for the seal, like any other entry.
+    #[test]
+    fn own_verdict_is_signed_and_waits_for_the_seal() {
+        use crate::local_submit::{queue_own, set_signer, PEER_COUNT};
+        use std::sync::atomic::Ordering;
+        let _g = crate::state_healer::TEST_GLOBALS.lock();
+        let (chain, _dir) = make_chain("verdict");
+        seal(&chain, 1);
+        fund(&chain, "ns", 1_000);
+        chain.apply_entry(&post_entry("j1", "ns", 1_000, 1)).unwrap();
+        let mut job = get_job(&chain, "j1").unwrap();
+        job.status = JobStatus::Completed;
+        job.winner = Some("shin".into());
+        job.result_hash = Some(hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"42")));
+        set_job(&chain, &job).unwrap();
+        assert!(text_matches(&job, JobText::Output, "42") && !text_matches(&job, JobText::Output, "43"));
+
+        let verdict = LedgerEntry::InferenceJobVerify {
+            job_id: "j1".into(), verifier: "josh".into(), verdict: "approved".into(),
+            value_score: 1, reason: None, reveal_salt: None, epoch: 1, signed_by: "josh".into(),
+        };
+        set_signer(&ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]));
+        PEER_COUNT.store(1, Ordering::Relaxed);
+        let queued = queue_own(&chain, &verdict, true);
+        PEER_COUNT.store(0, Ordering::Relaxed);
+        assert!(queued.unwrap().1.is_some(), "verdict must carry a signature");
+        assert_eq!(chain.pending_count(), 1);
+        assert_eq!(get_job(&chain, "j1").unwrap().status, JobStatus::Completed, "must not apply before seal");
     }
 
     fn post_entry(job_id: &str, requester: &str, max_fee: u64, epoch: u64) -> LedgerEntry {

@@ -34,21 +34,18 @@ fn node_chain_id(api: &ApiClient) -> Result<String> {
         .ok_or_else(|| anyhow!("node info missing chain_id"))
 }
 
-/// Hash the input string to produce an input_hash for the job.
-fn hash_input(input: &str) -> String {
-    use sha2::Digest;
-    let mut h = sha2::Sha256::new();
-    // If input starts with '@', treat as file path.
-    if let Some(path) = input.strip_prefix('@') {
-        if let Ok(contents) = std::fs::read(path) {
-            h.update(&contents);
-        } else {
-            h.update(input.as_bytes());
-        }
-    } else {
-        h.update(input.as_bytes());
+/// The prompt text: `input` itself, or the contents of the file named by `@path`.
+fn read_input(input: &str) -> Result<String> {
+    match input.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path).map_err(|e| anyhow!("cannot read prompt file {}: {}", path, e)),
+        None => Ok(input.to_owned()),
     }
-    hex::encode(h.finalize())
+}
+
+/// The part of the post body that carries the prompt. Workers skip a job without input_text.
+fn input_fields(text: &str) -> Value {
+    use sha2::Digest;
+    json!({ "input_hash": hex::encode(sha2::Sha256::digest(text.as_bytes())), "input_text": text })
 }
 
 // ── Post ──────────────────────────────────────────────────────────────────────
@@ -69,7 +66,7 @@ pub fn cmd_post(
     let keypair = KeyPair::from_file(&key_path)?;
     let nonce = next_nonce(&api, account)?;
     let chain_id = node_chain_id(&api)?;
-    let input_hash = hash_input(input);
+    let input = input_fields(&read_input(input)?);
 
     // job_id is excluded: server derives it from requester+nonce+epoch; nonce prevents replay.
     let msg = serde_json::to_string(&json!({
@@ -86,7 +83,8 @@ pub fn cmd_post(
         "requester": account,
         "model": model,
         "mode": mode,
-        "input_hash": input_hash,
+        "input_hash": input["input_hash"],
+        "input_text": input["input_text"],
         "max_fee": max_fee,
         "min_reputation": min_rep,
         "bid_window_epochs": bid_window,
@@ -301,5 +299,24 @@ fn check_accepted(resp: &Value, success_msg: &str) -> Result<()> {
     } else {
         let err = resp.get("error").and_then(|v| v.as_str()).unwrap_or("unknown error");
         Err(anyhow!("{}", err))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The node checks signatures over fields in written order; sorted fields never verify.
+    #[test]
+    fn signed_fields_keep_their_order() {
+        assert_eq!(json!({ "type": 1, "account": 2 }).to_string(), r#"{"type":1,"account":2}"#);
+    }
+
+    #[test]
+    fn post_carries_the_prompt() {
+        let f = input_fields(&read_input("hello").unwrap());
+        assert_eq!(f["input_text"], "hello");
+        assert_eq!(f["input_hash"], "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+        assert!(read_input("@/no/such/prompt").is_err(), "a missing file must not be posted as its own name");
     }
 }
