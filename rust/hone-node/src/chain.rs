@@ -1733,8 +1733,15 @@ impl Chain {
             | LedgerEntry::BirdMerge { .. } | LedgerEntry::BirdMergeConsent { .. } | LedgerEntry::BirdSplit { .. } => {
                 crate::bird_cards::apply(self, entry)?;
             }
-            LedgerEntry::SensorSummary { sensor_id, owner, cell, window, metrics, epoch, .. } => {
+            LedgerEntry::SensorSummary { sensor_id, owner, cell, window, metrics, epoch, gateway_account, .. } => {
                 crate::sensor_seat::touch(self, owner, *epoch);
+                // Gateway for the 60/40 split of this owner's usefulness points. ponytail: one
+                // gateway per owner (the latest named), like sensor_gateway_map; per-claim later.
+                if let Some(gw) = gateway_account.as_deref().filter(|g| !g.is_empty()) {
+                    if *epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
+                        let _ = self.store.state_set(&format!("usum_gw:{}", crate::usefulness::owner_of(owner)), gw.as_bytes());
+                    }
+                }
                 let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);
                 for (m, v) in &verdicts {
                     crate::usefulness::shadow_push(self, sensor_id, owner, cell, *window, m, metrics[m], v);
@@ -1743,7 +1750,7 @@ impl Chain {
                     verdicts.iter().map(|(m, v)| format!("{m}:{v:?}")).collect::<Vec<_>>(), pts);
             }
 
-            LedgerEntry::CoverageReport { reporter, lat, lon, signal_dbm, carrier_mcc_mnc, technology, data_hash, epoch, .. } => {
+            LedgerEntry::CoverageReport { reporter, lat, lon, signal_dbm, carrier_mcc_mnc, technology, data_hash, epoch, gateway_account, .. } => {
                 self.touch_alive(reporter, *epoch);
                 self.ensure_account(reporter, *epoch)?;
 
@@ -1768,14 +1775,17 @@ impl Chain {
                 // Store individual report for reward calculation.
                 let report_key = format!("coverage_report:{}:{}:{}:{}:{}",
                     epoch, lat_q, lon_q, carrier_mcc_mnc, reporter);
-                let _ = self.store.state_set(&report_key,
-                    &serde_json::to_vec(&serde_json::json!({
-                        "reporter": reporter, "epoch": epoch,
-                        "lat": lat, "lon": lon, "lat_q": lat_q, "lon_q": lon_q,
-                        "signal_dbm": signal_dbm, "is_dead_spot": is_dead_spot,
-                        "carrier_mcc_mnc": carrier_mcc_mnc, "technology": technology,
-                        "data_hash": data_hash,
-                    })).unwrap_or_default());
+                let mut report = serde_json::json!({
+                    "reporter": reporter, "epoch": epoch,
+                    "lat": lat, "lon": lon, "lat_q": lat_q, "lon_q": lon_q,
+                    "signal_dbm": signal_dbm, "is_dead_spot": is_dead_spot,
+                    "carrier_mcc_mnc": carrier_mcc_mnc, "technology": technology,
+                    "data_hash": data_hash,
+                });
+                if let Some(gw) = gateway_account.as_deref().filter(|g| !g.is_empty()) {
+                    report["gateway_account"] = serde_json::json!(gw);
+                }
+                let _ = self.store.state_set(&report_key, &serde_json::to_vec(&report).unwrap_or_default());
 
                 // Track distinct reporters per grid cell for corroboration.
                 let cell_key = format!("coverage_cell:{}:{}:{}:{}", epoch, lat_q, lon_q, carrier_mcc_mnc);
@@ -6348,7 +6358,7 @@ mod tests {
         // Three reporters at the same grid cell (~-33.8688, 151.2093) = (-33869, 151209) at ×1000.
         for reporter in ["alice", "bob", "charlie"] {
             fund(&chain, reporter, 0);
-            chain.apply_entry(&LedgerEntry::CoverageReport {
+            chain.apply_entry(&LedgerEntry::CoverageReport { gateway_account: None,
                 reporter: reporter.to_string(),
                 lat: -33.8688,
                 lon: 151.2093,
@@ -6370,7 +6380,7 @@ mod tests {
         assert_eq!(cell["dead_spot_count"].as_u64().unwrap(), 3);
 
         // Duplicate report from same reporter in same epoch is deduplicated in cell.
-        chain.apply_entry(&LedgerEntry::CoverageReport {
+        chain.apply_entry(&LedgerEntry::CoverageReport { gateway_account: None,
             reporter: "alice".to_string(),
             lat: -33.8688,
             lon: 151.2093,

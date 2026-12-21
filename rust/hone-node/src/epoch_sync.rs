@@ -212,10 +212,20 @@ pub fn peers(bootstrap: &[String]) -> Vec<String> {
     if let Ok(v) = std::env::var("HONE_SYNC_PEERS") {
         return v.split(',').map(|s| s.trim().trim_end_matches('/').to_owned()).filter(|s| !s.is_empty()).collect();
     }
-    bootstrap.iter().filter_map(|m| {
+    api_urls(bootstrap)
+}
+
+/// `http://<ip>:4242` for each multiaddr that has an ip4 part (no env override, de-duplicated).
+pub fn api_urls(addrs: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in addrs {
         let mut it = m.split('/');
-        it.find(|p| *p == "ip4").and_then(|_| it.next()).map(|ip| format!("http://{ip}:4242"))
-    }).collect()
+        if let Some(ip) = it.find(|p| *p == "ip4").and_then(|_| it.next()) {
+            let u = format!("http://{ip}:4242");
+            if !out.contains(&u) { out.push(u); }
+        }
+    }
+    out
 }
 
 // ── Gossip transport (2026-11-09) ─────────────────────────────────────────────────────

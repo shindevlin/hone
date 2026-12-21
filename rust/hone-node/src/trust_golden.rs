@@ -36,7 +36,7 @@ fn cells(n: usize) -> Vec<String> {
 }
 
 fn summary(chain: &Chain, log: &mut String, who: &str, sensor: &str, cell: &str, w: u64, metrics: &[(&str, i64)], epoch: u64) {
-    let e = LedgerEntry::SensorSummary { sensor_id: sensor.into(), owner: who.into(), batch_hash: String::new(), cell: cell.into(),
+    let e = LedgerEntry::SensorSummary { gateway_account: None, sensor_id: sensor.into(), owner: who.into(), batch_hash: String::new(), cell: cell.into(),
         window: w, metrics: metrics.iter().map(|(k, v)| (k.to_string(), *v)).collect(), epoch, signed_by: who.into() };
     let sk = SigningKey::from_bytes(&[who.as_bytes()[0]; 32]);
     let sig = hex::encode(sk.sign(canonical_signing_message(&e, &chain.chain_id).unwrap().as_bytes()).to_bytes());

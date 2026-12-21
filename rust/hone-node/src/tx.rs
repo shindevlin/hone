@@ -3681,8 +3681,8 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
             serde_json::json!({ "chain_id": chain_id, "type": "BIRD_SPLIT", "seat": seat, "bird_id": bird_id, "stats": stats, "epoch": epoch }),
         LedgerEntry::BirdCardSend { card, to, nonce, .. } =>
             serde_json::json!({ "chain_id": chain_id, "type": "BIRD_CARD_SEND", "card": card, "to": to, "nonce": nonce }),
-        LedgerEntry::SensorSummary { sensor_id, owner, batch_hash, cell, window, metrics, .. } =>
-            serde_json::json!({
+        LedgerEntry::SensorSummary { sensor_id, owner, batch_hash, cell, window, metrics, gateway_account, .. } => {
+            let mut m = serde_json::json!({
                 "chain_id": chain_id,
                 "type": "SENSOR_SUMMARY",
                 "sensor_id": sensor_id,
@@ -3691,9 +3691,13 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "cell": cell,
                 "window": window,
                 "metrics": metrics,
-            }),
-        LedgerEntry::CoverageReport { reporter, lat, lon, carrier_mcc_mnc, data_hash, .. } =>
-            serde_json::json!({
+            });
+            // Signed only when present: old signatures stay valid, and a relay cannot add or swap it.
+            if let Some(g) = gateway_account { m["gateway_account"] = serde_json::json!(g); }
+            m
+        }
+        LedgerEntry::CoverageReport { reporter, lat, lon, carrier_mcc_mnc, data_hash, gateway_account, .. } => {
+            let mut m = serde_json::json!({
                 "chain_id": chain_id,
                 "type": "COVERAGE_REPORT",
                 "reporter": reporter,
@@ -3701,7 +3705,10 @@ pub fn canonical_signing_message(entry: &LedgerEntry, chain_id: &str) -> Result<
                 "lon": lon,
                 "carrier_mcc_mnc": carrier_mcc_mnc,
                 "data_hash": data_hash,
-            }),
+            });
+            if let Some(g) = gateway_account { m["gateway_account"] = serde_json::json!(g); }
+            m
+        }
         LedgerEntry::InferenceJobCommit { verifier, job_id, commit_hash, .. } =>
             serde_json::json!({
                 "chain_id": chain_id,
@@ -3948,7 +3955,7 @@ mod tests {
         fund(&chain, "josh", 10_000_000_000_000);
         let seat_sk = SigningKey::from_bytes(&[0x5e; 32]);
         let seat = format!("josh@{}", hex::encode(seat_sk.verifying_key().to_bytes()));
-        let e = LedgerEntry::SensorSummary { sensor_id: "st".into(), owner: seat.clone(), batch_hash: String::new(),
+        let e = LedgerEntry::SensorSummary { gateway_account: None, sensor_id: "st".into(), owner: seat.clone(), batch_hash: String::new(),
             cell: "896d75d960bffff".into(), window: 1_993_148,
             metrics: [("wifi.ap_count".to_string(), 3i64)].into_iter().collect(), epoch: 352_700, signed_by: seat.clone() };
         assert!(precheck_submission(&chain, &e, Some(&sign(&seat_sk, &e))).is_err(), "unstaked seat refused at admission");
@@ -3968,7 +3975,7 @@ mod tests {
         fund(&chain, "josh", 10_000_000_000_000); // posting key seed b'j'
         let seat_sk = SigningKey::from_bytes(&[0x5e; 32]);
         let seat = format!("josh@{}", hex::encode(seat_sk.verifying_key().to_bytes()));
-        let mk = |owner: &str, w: u64| LedgerEntry::SensorSummary {
+        let mk = |owner: &str, w: u64| LedgerEntry::SensorSummary { gateway_account: None,
             sensor_id: "moto".into(), owner: owner.into(), batch_hash: String::new(),
             cell: "896d75d960bffff".into(), window: w,
             metrics: [("wifi.ap_count".to_string(), 12i64 + w as i64 * 10)].into_iter().collect(),
@@ -5513,6 +5520,24 @@ mod tests {
     /// the ed25519 signature for a fixed seed; `tools/hone-gpu-host/tests/
     /// test_signing.py` asserts the same three values byte for byte. If either
     /// side changes the canonical form, both tests fail.
+    /// The gateway is signed when present (a relay cannot add or swap it) and absent
+    /// messages are byte-identical to before the field existed.
+    #[test]
+    fn summary_and_coverage_gateway_is_signed_only_when_present() {
+        let sm = |g: Option<&str>| LedgerEntry::SensorSummary {
+            sensor_id: "s".into(), owner: "o".into(), batch_hash: String::new(), cell: "c".into(), window: 1,
+            metrics: [("m".to_string(), 1i64)].into(), gateway_account: g.map(str::to_owned), epoch: 1, signed_by: "o".into() };
+        let cv = |g: Option<&str>| LedgerEntry::CoverageReport {
+            reporter: "r".into(), lat: 1.0, lon: 2.0, signal_dbm: None, carrier_mcc_mnc: "1-1".into(),
+            technology: "none".into(), data_hash: "h".into(), gateway_account: g.map(str::to_owned), epoch: 1, signed_by: "r".into() };
+        for f in [&sm as &dyn Fn(Option<&str>) -> LedgerEntry, &cv] {
+            let (none, a, b) = (canonical_signing_message(&f(None), "c").unwrap(),
+                canonical_signing_message(&f(Some("g1")), "c").unwrap(), canonical_signing_message(&f(Some("g2")), "c").unwrap());
+            assert!(!none.contains("gateway_account"));
+            assert!(a.contains("g1") && a != b && a != none);
+        }
+    }
+
     #[test]
     fn runtime_entry_signing_vector_pinned_for_the_gpu_host() {
         use ed25519_dalek::Signer as _;

@@ -4882,6 +4882,9 @@ struct CoverageReportBody {
     carrier_mcc_mnc: String,
     technology: String,
     data_hash: String,
+    /// Gateway that relayed this report (signed; earns the 40% share).
+    #[serde(default)]
+    gateway_account: Option<String>,
     #[serde(default)]
     signature: String,
 }
@@ -4896,6 +4899,8 @@ struct SensorSummaryBody {
     window: u64,
     metrics: std::collections::BTreeMap<String, i64>,
     #[serde(default)]
+    gateway_account: Option<String>,
+    #[serde(default)]
     signature: String,
 }
 
@@ -4908,6 +4913,7 @@ async fn post_sensor_summary(
     let entry = LedgerEntry::SensorSummary {
         sensor_id: b.sensor_id, owner: b.owner.clone(), batch_hash: b.batch_hash,
         cell: b.cell, window: b.window, metrics: b.metrics,
+        gateway_account: b.gateway_account.filter(|g| !g.is_empty()),
         epoch: s.chain.current_epoch(), signed_by: b.owner,
     };
     apply_and_broadcast(&s, entry, non_empty(&b.signature))
@@ -4949,6 +4955,7 @@ async fn post_coverage_report(
         carrier_mcc_mnc: body.carrier_mcc_mnc,
         technology: body.technology,
         data_hash: body.data_hash,
+        gateway_account: body.gateway_account.filter(|g| !g.is_empty()),
         epoch,
         signed_by: body.reporter,
     };

@@ -585,6 +585,10 @@ pub enum LedgerEntry {
         technology: String,
         /// SHA-256 hex of the raw modem log for the measurement period.
         data_hash: String,
+        /// Optional gateway that relayed this row (earns 40% of its reward, from
+        /// USEFULNESS_SCORING_EPOCH). Signed when present, so a relay cannot add or swap it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gateway_account: Option<String>,
         epoch: Epoch,
         signed_by: AccountId,
     },
@@ -603,6 +607,10 @@ pub enum LedgerEntry {
         /// floor(unix / 900).
         window: u64,
         metrics: std::collections::BTreeMap<String, i64>,
+        /// Optional gateway that relayed this row (earns 40% of its reward, from
+        /// USEFULNESS_SCORING_EPOCH). Signed when present, so a relay cannot add or swap it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gateway_account: Option<String>,
         epoch: Epoch,
         signed_by: AccountId,
     },

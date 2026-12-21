@@ -184,6 +184,11 @@ pub const DECIDE_DEVICE_SEATS_EPOCH: u64 = 352_440;
 /// from here, and volume-based sensor_score() for SensorDataCommit stops paying.
 pub const USEFULNESS_SCORING_EPOCH: u64 = 354_420; // PROPOSED (scoring + deferred payout together), awaiting Josh
 
+/// Runtime reward pool (RuntimeReward paid to hosts for attested runtime jobs). Dormant
+/// (u64::MAX) until Josh signs off an activation epoch: from it, emit_epoch_rewards adds a
+/// tenth pool and Layer A normalises over LAYER_A_POOL_COUNT + 1.
+pub const RUNTIME_REWARD_EPOCH: u64 = u64::MAX;
+
 pub const NAME_NFT_MIGRATION_EPOCH: u64 = 352_000;
 
 /// Referral-backed sensor seats (SENSOR_SEAT_REGISTER / TRANSFER / SET, role `sensor`

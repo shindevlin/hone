@@ -145,6 +145,7 @@ use hone_types::{
     CALIBRATION_INFERENCE, CALIBRATION_STORAGE, CALIBRATION_SENSOR,
     CALIBRATION_VERIFIER, CALIBRATION_SERVICE, CALIBRATION_MEMPOOL,
     CALIBRATION_TRACKER, CALIBRATION_LINKGIT, CALIBRATION_LINKGIT_BUILD,
+    CALIBRATION_RUNTIME, CRITICAL_MASS_RUNTIME,
     CRITICAL_MASS_INFERENCE, CRITICAL_MASS_STORAGE, CRITICAL_MASS_SENSOR,
     CRITICAL_MASS_VERIFIER, CRITICAL_MASS_SERVICE, CRITICAL_MASS_MEMPOOL,
     CRITICAL_MASS_TRACKER, CRITICAL_MASS_LINKGIT, CRITICAL_MASS_LINKGIT_BUILD,
@@ -2208,8 +2209,9 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
         let chain_ref = chain.clone();
         let account   = cfg.account.clone();
         let cmd_tx    = net_handle.cmd_tx.clone();
+        let bootstrap = cfg.bootstrap_peers.clone();
         tokio::spawn(async move {
-            run_inference_verifier(chain_ref, account, cmd_tx).await;
+            run_inference_verifier(chain_ref, account, cmd_tx, bootstrap).await;
         });
     }
 
@@ -2385,6 +2387,12 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
 
 use utils::now_ms;
 
+/// First epoch the runtime reward pool pays. Dormant on mainnet until activated; tests run
+/// it from epoch 5,000,000.
+fn runtime_reward_epoch() -> u64 {
+    if cfg!(test) { 5_000_000 } else { hone_types::RUNTIME_REWARD_EPOCH }
+}
+
 // ── Inference verifier ────────────────────────────────────────────────────────
 //
 // Periodically scans for completed inference jobs from OTHER nodes, re-runs
@@ -2395,6 +2403,7 @@ async fn run_inference_verifier(
     chain:   Arc<Chain>,
     account: String,
     cmd_tx:  tokio::sync::mpsc::Sender<NetCmd>,
+    bootstrap: Vec<String>,
 ) {
     use std::time::Duration;
 
@@ -2404,15 +2413,6 @@ async fn run_inference_verifier(
     // considered comparable.
     let local_model = crate::miner::detect_model().await.unwrap_or_default();
 
-    // Peers to try when IO text is not stored locally (worker node has the actual output).
-    let peer_apis: Vec<String> = std::env::var("HONE_PEER_APIS")
-        .unwrap_or_else(|_| "http://192.168.68.72:4242,http://192.168.68.75:4242".to_owned())
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-
     let http = reqwest::Client::new();
 
     loop {
@@ -2420,6 +2420,9 @@ async fn run_inference_verifier(
 
         let epoch = chain.current_epoch();
         let jobs = chain.store.state_scan_prefix("infer_job:");
+        // Peers to try when IO text is not stored locally (the worker node has the actual
+        // output): the live peer list, then the bootstrap peers; HONE_PEER_APIS overrides.
+        let peer_apis = inference_peer_apis(&bootstrap);
 
         for (_, val) in jobs {
             use inference::JobState;
@@ -2511,15 +2514,10 @@ async fn run_inference_verifier(
                 epoch,
                 signed_by:   account.clone(),
             };
-            if let Err(e) = chain.apply_entry(&entry) {
-                warn!("verifier: apply failed for job {}: {}", job_id, e);
+            // Signed and queued for consensus like any user entry (applied at seal on every node).
+            if let Err(e) = local_submit::submit_own(&chain, &cmd_tx, &entry).await {
+                warn!("verifier: verdict for job {} not submitted: {}", job_id, e);
                 continue;
-            }
-            let envelope = serde_json::json!({ "entry": entry });
-            if let Ok(data) = serde_json::to_vec(&envelope) {
-                let _ = cmd_tx.send(NetCmd::Broadcast {
-                    topic: "hone/entries", data,
-                }).await; // tokio mpsc: no-op if not awaited (BUG 6)
             }
             let _ = chain.store.state_set(&verdict_key, verdict.as_bytes());
             info!("verifier: job {} → {}", job_id, verdict);
@@ -2527,6 +2525,17 @@ async fn run_inference_verifier(
             break; // one verdict per cycle
         }
     }
+}
+
+/// API base URLs of other nodes: HONE_PEER_APIS (comma list) if set, else the live peers'
+/// ip4 addresses followed by the bootstrap peers'.
+fn inference_peer_apis(bootstrap: &[String]) -> Vec<String> {
+    if let Ok(v) = std::env::var("HONE_PEER_APIS") {
+        return v.split(',').map(|s| s.trim().trim_end_matches('/').to_owned()).filter(|s| !s.is_empty()).collect();
+    }
+    let mut addrs: Vec<String> = peer_ident::list().into_iter().map(|p| p.address).collect();
+    addrs.extend(bootstrap.iter().cloned());
+    epoch_sync::api_urls(&addrs)
 }
 
 // ── reward driver restart recovery ────────────────────────────────────────────
@@ -3163,6 +3172,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let cm_tracker   = read_ema_cm("tracker",    CRITICAL_MASS_TRACKER);
     let cm_linkgit   = read_ema_cm("linkgit",       CRITICAL_MASS_LINKGIT);
     let cm_build     = read_ema_cm("linkgit_build", CRITICAL_MASS_LINKGIT_BUILD);
+    let cm_runtime   = read_ema_cm("runtime",       CRITICAL_MASS_RUNTIME);
 
     // ── Layer B: collect work contributors ────────────────────────────────────
 
@@ -3294,10 +3304,16 @@ activity pool starved (sealing clock-node count too high for era budget)",
                 (base as u128 * COVERAGE_CORROBORATION_BONUS_BPS as u128 / 10_000) as u64
             } else { base };
             *by_owner.entry(reporter.to_owned()).or_default() += score;
+            if let Some(gw) = j["gateway_account"].as_str() {
+                sensor_gateway_map.insert(reporter.to_string(), gw.to_string());
+            }
         }
         // Usefulness points (SensorSummary, deterministic rule) share the sensor pool.
         if epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
             for (owner, p) in crate::usefulness::points_for_epoch(&chain, epoch) {
+                if let Some(gw) = chain.store.state_get(&format!("usum_gw:{owner}")).and_then(|b| String::from_utf8(b).ok()) {
+                    sensor_gateway_map.insert(owner.clone(), gw);
+                }
                 *by_owner.entry(owner).or_default() += p;
             }
         }
@@ -3437,6 +3453,20 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let util_storage   = norm(storage_total,   CALIBRATION_STORAGE);
     let util_sensor    = norm(sensor_total,     CALIBRATION_SENSOR);
     let util_verify    = norm(verify_total,     CALIBRATION_VERIFIER);
+    // Runtime pool: attested runtime jobs per host this epoch. Empty (so util 0 and every
+    // number below is unchanged) until RUNTIME_REWARD_EPOCH.
+    let runtime_on = epoch >= runtime_reward_epoch();
+    let runtime_hosts: Vec<(String, u64)> = if runtime_on {
+        let mut by_host: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for (_, v) in chain.store.state_scan_prefix("runtime_attest:") {
+            let Ok(j) = serde_json::from_slice::<serde_json::Value>(&v) else { continue };
+            if j["epoch"].as_u64() != Some(epoch) { continue; }
+            if let Some(h) = j["host_id"].as_str() { *by_host.entry(h.to_owned()).or_default() += 1; }
+        }
+        by_host.into_iter().collect()
+    } else { Vec::new() };
+    let runtime_total: u64 = runtime_hosts.iter().map(|(_, s)| s).sum();
+    let util_runtime   = norm(runtime_total, CALIBRATION_RUNTIME);
     let util_service   = norm(service_total,    CALIBRATION_SERVICE);
     let util_mempool   = norm(mempool_total,    CALIBRATION_MEMPOOL);
     let util_tracker   = norm(tracker_total,    CALIBRATION_TRACKER);
@@ -3444,12 +3474,12 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let util_build     = norm(linkgit_build_total, CALIBRATION_LINKGIT_BUILD);
     let total_util     = util_inference + util_storage + util_sensor
                        + util_verify + util_service + util_mempool + util_tracker
-                       + util_linkgit + util_build;
+                       + util_linkgit + util_build + util_runtime;
 
     // Activity ratio = average utilization across active pools
     let active_pool_count = [util_inference, util_storage, util_sensor,
                              util_verify, util_service, util_mempool, util_tracker,
-                             util_linkgit, util_build]
+                             util_linkgit, util_build, util_runtime]
         .iter().filter(|&&u| u > 0).count() as u64;
     let activity_ratio_num = if total_util == 0 {
         0
@@ -3523,6 +3553,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let tracker_pool_raw   = alloc_pool(util_tracker);
     let linkgit_pool_raw   = alloc_pool(util_linkgit);
     let build_pool_raw     = alloc_pool(util_build);
+    let runtime_pool_raw   = alloc_pool(util_runtime);
 
     // Scarcity divider: each pool pays at reduced rate if participant count < critical mass.
     // Remainder flows to recycle — prevents sparse networks from extracting full rewards.
@@ -3546,7 +3577,9 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let (linkgit_pool,   scatter_git)   = apply_scarcity(linkgit_pool_raw,    payout_factor(linkgit_repos.len(),    cm_linkgit));
     let (build_pool,     scatter_build) = apply_scarcity(build_pool_raw,      payout_factor(linkgit_builders.len(), cm_build));
 
-    let scarcity_recycle = scatter_infer + scatter_store + scatter_sensor
+    let (runtime_pool,   scatter_runtime) = apply_scarcity(runtime_pool_raw,  payout_factor(runtime_hosts.len(), cm_runtime));
+
+    let scarcity_recycle = scatter_runtime + scatter_infer + scatter_store + scatter_sensor
                          + scatter_verify + scatter_svc + scatter_mem + scatter_track
                          + scatter_git + scatter_build;
     if scarcity_recycle > 0 {
@@ -3585,6 +3618,9 @@ activity pool starved (sealing clock-node count too high for era budget)",
             // No broadcast — replay-derived on every node (BUG 6).
         }
     }
+    distribute_rewards_desktop(epoch, &runtime_hosts, runtime_pool, chain, |host_id, amount, ep| {
+        LedgerEntry::RuntimeReward { host_id, amount, epoch: ep }
+    });
     distribute_rewards_desktop(epoch, &verifiers, verify_pool, chain, |node_id, amount, ep| {
         LedgerEntry::VerifierReward { node_id, amount, epoch: ep }
     });
@@ -3644,6 +3680,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
     update_ema_cm("tracker",   tracker_nodes.len() as u64, cm_tracker);
     update_ema_cm("linkgit",       linkgit_repos.len()    as u64, cm_linkgit);
     update_ema_cm("linkgit_build", linkgit_builders.len() as u64, cm_build);
+    if runtime_on { update_ema_cm("runtime", runtime_hosts.len() as u64, cm_runtime); }
 
     // ── Layer A: update EMAs with this epoch's total utilisation signal ───────
     // Signal = fraction of the theoretical maximum (all 9 pool types at 100%),
@@ -3651,7 +3688,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
     // count (not active_pool_count) so a chain with only 3 active pool types
     // naturally settles below full scalar until the remaining pools organise.
     let util_signal = (total_util as u128 * LAYER_A_SCALAR_DENOM as u128
-        / (LAYER_A_POOL_COUNT as u128 * ACTIVITY_RATIO_DENOM as u128)) as u64;
+        / ((LAYER_A_POOL_COUNT + runtime_on as u64) as u128 * ACTIVITY_RATIO_DENOM as u128)) as u64;
     let layer_a_fast_new = (EMA_ALPHA_NUM * util_signal
         + (EMA_ALPHA_DENOM - EMA_ALPHA_NUM) * layer_a_fast_prev)
         / EMA_ALPHA_DENOM;
@@ -3668,7 +3705,7 @@ activity pool starved (sealing clock-node count too high for era budget)",
 
     let distributed  = inference_pool + storage_pool + sensor_pool
                      + verify_pool + service_pool + mempool_pool + tracker_pool
-                     + linkgit_pool + build_pool;
+                     + linkgit_pool + build_pool + runtime_pool;
     let remainder    = gated_pool.saturating_sub(distributed).saturating_sub(scarcity_recycle);
 
     // ── Testnet share: 0.4% OF WHAT WAS EARNED ────────────────────────────────
@@ -4391,6 +4428,49 @@ mod reward_driver_tests {
             }
         }
         assert_eq!(a.store.balance_merkle_root(), b.store.balance_merkle_root());
+    }
+
+    /// Runtime pool: attestations of THIS epoch pay their hosts via RuntimeReward (dormant
+    /// before runtime_reward_epoch()).
+    #[test]
+    fn runtime_pool_pays_attested_hosts() {
+        let (chain, _d) = make_chain("runtime_pool");
+        let chain = std::sync::Arc::new(chain);
+        let e = runtime_reward_epoch();
+        let bal = |a: &str| chain.store.get_balance(a, hone_types::NATIVE_TOKEN);
+        chain.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
+        for (id, host, ep) in [("a1", "host1", e), ("a2", "host1", e), ("a3", "host2", e - 1)] {
+            chain.store.state_set(&format!("runtime_attest:{id}"),
+                &serde_json::to_vec(&serde_json::json!({ "host_id": host, "epoch": ep })).unwrap()).unwrap();
+        }
+        emit_epoch_rewards(e, &[], &chain);
+        assert!(bal("host1") > 0, "attested host must be paid");
+        assert_eq!(bal("host2"), 0, "an attestation of another epoch pays nothing now");
+        // Before activation the same state pays nothing.
+        let (c2, _d2) = make_chain("runtime_pool_off");
+        let c2 = std::sync::Arc::new(c2);
+        c2.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
+        c2.store.state_set("runtime_attest:a1", &serde_json::to_vec(&serde_json::json!({ "host_id": "host1", "epoch": e - 1 })).unwrap()).unwrap();
+        emit_epoch_rewards(e - 1, &[], &c2);
+        assert_eq!(c2.store.get_balance("host1", hone_types::NATIVE_TOKEN), 0);
+    }
+
+    /// A coverage report that names a gateway pays 60/40 sensor/gateway.
+    #[test]
+    fn coverage_report_gateway_gets_forty_percent() {
+        let (chain, _d) = make_chain("cov_gateway");
+        let chain = std::sync::Arc::new(chain);
+        let e = 1_000u64;
+        let rep = |gw: Option<&str>| LedgerEntry::CoverageReport {
+            reporter: "rep".into(), lat: 53.3, lon: -6.2, signal_dbm: None,
+            carrier_mcc_mnc: "272-01".into(), technology: "none".into(), data_hash: "h".into(),
+            gateway_account: gw.map(str::to_owned), epoch: e, signed_by: "rep".into(),
+        };
+        chain.apply_entry(&rep(Some("gw"))).unwrap();
+        emit_epoch_rewards(e, &[], &chain);
+        let (r, g) = (chain.store.get_balance("rep", hone_types::NATIVE_TOKEN), chain.store.get_balance("gw", hone_types::NATIVE_TOKEN));
+        assert!(r > 0 && g > 0, "reporter {r} gateway {g}");
+        assert!((g as u128 * 6_000).abs_diff(r as u128 * 4_000) <= 10_000, "60/40: {r}/{g}");
     }
 
     #[test]
