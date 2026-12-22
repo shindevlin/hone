@@ -98,6 +98,34 @@ pub struct AppState {
 /// POST rate limit: max requests per IP per window.
 const RATE_LIMIT_MAX_REQS: usize = 60;
 const RATE_LIMIT_WINDOW_SECS: u64 = 60;
+/// Same-machine sensor commits (relay and ingester spools draining a backlog): higher, still bounded,
+/// because a reverse proxy on this host also arrives from loopback.
+const RATE_LIMIT_MAX_LOOPBACK_COMMITS: usize = 1200;
+
+/// Bucket key and cap for one POST/PATCH. Loopback sensor commits have their own bucket, so a
+/// draining backlog does not use up the 60 that every other route gets.
+fn post_rate_bucket(ip: std::net::IpAddr, path: &str) -> (String, usize) {
+    if ip.is_loopback() && path == "/api/sensor/commit" {
+        (format!("{ip} commit"), RATE_LIMIT_MAX_LOOPBACK_COMMITS)
+    } else {
+        (ip.to_string(), RATE_LIMIT_MAX_REQS)
+    }
+}
+
+#[cfg(test)]
+mod post_rate_tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_sensor_commits_get_the_higher_cap() {
+        let local: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let lan: std::net::IpAddr = "192.168.1.9".parse().unwrap();
+        assert_eq!(post_rate_bucket(local, "/api/sensor/commit").1, 1200);
+        assert_eq!(post_rate_bucket(lan, "/api/sensor/commit").1, 60);
+        assert_eq!(post_rate_bucket(local, "/api/transfer").1, 60);
+        assert_ne!(post_rate_bucket(local, "/api/sensor/commit").0, post_rate_bucket(local, "/api/transfer").0);
+    }
+}
 
 /// Middleware: reject POST/PATCH requests exceeding RATE_LIMIT_MAX_REQS per IP per window.
 /// GET requests are never rate-limited (they're read-only and cheap).
@@ -108,15 +136,15 @@ async fn rate_limit_middleware(
     next: Next,
 ) -> impl IntoResponse {
     if req.method() == Method::POST || req.method() == Method::PATCH {
-        let ip = addr.ip().to_string();
+        let (bucket, cap) = post_rate_bucket(addr.ip(), req.uri().path());
         let now = Instant::now();
         let window = std::time::Duration::from_secs(RATE_LIMIT_WINDOW_SECS);
         let mut map = state.post_rate.lock();
-        let timestamps = map.entry(ip).or_default();
+        let timestamps = map.entry(bucket).or_default();
         timestamps.retain(|t| now.duration_since(*t) < window);
-        if timestamps.len() >= RATE_LIMIT_MAX_REQS {
+        if timestamps.len() >= cap {
             return (StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({"error": "rate limit exceeded — max 60 POST/PATCH per minute per IP"}))
+                Json(serde_json::json!({"error": format!("rate limit exceeded — max {cap} POST/PATCH per minute per IP")}))
             ).into_response();
         }
         timestamps.push(now);

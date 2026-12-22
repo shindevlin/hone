@@ -139,7 +139,7 @@ class Spool:
         with p.open("a") as f:
             f.write(json.dumps(rec) + "\n")
 
-    def flush(self, client: NodeClient, max_items: int = 50) -> Dict[str, int]:
+    def flush(self, client: NodeClient, max_items: int = 500) -> Dict[str, int]:
         counts = {"accepted": 0, "retry": 0, "rejected": 0}
         with self._lock:
             keep: List[Dict[str, Any]] = []
@@ -162,6 +162,9 @@ class Spool:
                                                       "response": resp})
                 elif verdict == "retry":
                     keep.append(item)
+                    if status == 429:  # node says slow down: keep the rest for the next flush
+                        keep.extend(self._items[i + 1:])
+                        break
                 else:
                     log.warning("node rejected %s for %s: %s", item["path"], sid,
                                 resp if isinstance(resp, str) else resp.get("error", resp))
