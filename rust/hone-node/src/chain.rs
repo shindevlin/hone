@@ -1738,9 +1738,16 @@ impl Chain {
                 // Gateway for the 60/40 split of this owner's usefulness points. ponytail: one
                 // gateway per owner (the latest named), like sensor_gateway_map; per-claim later.
                 // The latest summary decides: one sent without a gateway clears it.
-                if *epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH {
-                    let gw = gateway_account.as_deref().unwrap_or("");
-                    let _ = self.store.state_set(&format!("usum_gw:{}", crate::usefulness::owner_of(owner)), gw.as_bytes());
+                // Usefulness points start at USEFULNESS_SCORING_EPOCH, so the gateway starts there too.
+                // Only touch state when there is a gateway to write or an old one to clear, so
+                // summaries without a gateway leave the state (and its hash) unchanged.
+                if *epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
+                    let key = format!("usum_gw:{}", crate::usefulness::owner_of(owner));
+                    match gateway_account.as_deref().filter(|g| !g.is_empty()) {
+                        Some(gw) => { let _ = self.store.state_set(&key, gw.as_bytes()); }
+                        None if self.store.state_get(&key).is_some() => { let _ = self.store.state_set(&key, b""); }
+                        None => {}
+                    }
                 }
                 let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);
                 for (m, v) in &verdicts {
