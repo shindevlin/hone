@@ -1737,10 +1737,10 @@ impl Chain {
                 crate::sensor_seat::touch(self, owner, *epoch);
                 // Gateway for the 60/40 split of this owner's usefulness points. ponytail: one
                 // gateway per owner (the latest named), like sensor_gateway_map; per-claim later.
-                if let Some(gw) = gateway_account.as_deref().filter(|g| !g.is_empty()) {
-                    if *epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
-                        let _ = self.store.state_set(&format!("usum_gw:{}", crate::usefulness::owner_of(owner)), gw.as_bytes());
-                    }
+                // The latest summary decides: one sent without a gateway clears it.
+                if *epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH {
+                    let gw = gateway_account.as_deref().unwrap_or("");
+                    let _ = self.store.state_set(&format!("usum_gw:{}", crate::usefulness::owner_of(owner)), gw.as_bytes());
                 }
                 let (verdicts, pts) = crate::usefulness::score(self, sensor_id, owner, cell, *window, metrics, *epoch);
                 for (m, v) in &verdicts {
@@ -2156,6 +2156,15 @@ impl Chain {
                             );
                         }
                     }
+                }
+
+                // Verified-work evidence: one completed attestation = one service work unit.
+                // Written only from the activation epoch so earlier replay is unchanged.
+                if *epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH {
+                    let k = format!("service_attest:{}:{}", epoch, host_id);
+                    let n = self.store.state_get(&k)
+                        .and_then(|b| serde_json::from_slice::<u64>(&b).ok()).unwrap_or(0);
+                    self.store.state_set(&k, &serde_json::to_vec(&n.saturating_add(1))?)?;
                 }
 
                 // Release escrow: host gets HOST_BPS share, recycle gets the rest.

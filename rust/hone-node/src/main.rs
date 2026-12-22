@@ -2387,12 +2387,6 @@ async fn async_main(prof: &'static mem_profile::MemProfile) -> Result<()> {
 
 use utils::now_ms;
 
-/// First epoch the runtime reward pool pays. Dormant on mainnet until activated; tests run
-/// it from epoch 5,000,000.
-fn runtime_reward_epoch() -> u64 {
-    if cfg!(test) { 5_000_000 } else { hone_types::RUNTIME_REWARD_EPOCH }
-}
-
 // ── Inference verifier ────────────────────────────────────────────────────────
 //
 // Periodically scans for completed inference jobs from OTHER nodes, re-runs
@@ -3304,14 +3298,15 @@ activity pool starved (sealing clock-node count too high for era budget)",
                 (base as u128 * COVERAGE_CORROBORATION_BONUS_BPS as u128 / 10_000) as u64
             } else { base };
             *by_owner.entry(reporter.to_owned()).or_default() += score;
-            if let Some(gw) = j["gateway_account"].as_str() {
+            if let Some(gw) = j["gateway_account"].as_str().filter(|_| epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH) {
                 sensor_gateway_map.insert(reporter.to_string(), gw.to_string());
             }
         }
         // Usefulness points (SensorSummary, deterministic rule) share the sensor pool.
         if epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
             for (owner, p) in crate::usefulness::points_for_epoch(&chain, epoch) {
-                if let Some(gw) = chain.store.state_get(&format!("usum_gw:{owner}")).and_then(|b| String::from_utf8(b).ok()) {
+                // usum_gw is only written from VERIFIED_WORK_REWARDS_EPOCH.
+                if let Some(gw) = chain.store.state_get(&format!("usum_gw:{owner}")).and_then(|b| String::from_utf8(b).ok()).filter(|g| !g.is_empty()) {
                     sensor_gateway_map.insert(owner.clone(), gw);
                 }
                 *by_owner.entry(owner).or_default() += p;
@@ -3453,17 +3448,15 @@ activity pool starved (sealing clock-node count too high for era budget)",
     let util_storage   = norm(storage_total,   CALIBRATION_STORAGE);
     let util_sensor    = norm(sensor_total,     CALIBRATION_SENSOR);
     let util_verify    = norm(verify_total,     CALIBRATION_VERIFIER);
-    // Runtime pool: attested runtime jobs per host this epoch. Empty (so util 0 and every
-    // number below is unchanged) until RUNTIME_REWARD_EPOCH.
-    let runtime_on = epoch >= runtime_reward_epoch();
+    // Runtime pool: RuntimeAttest jobs completed per host this epoch (the same
+    // service_attest counter the service fix scores). Empty, so every number below is
+    // unchanged, before VERIFIED_WORK_REWARDS_EPOCH.
+    let runtime_on = epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH;
     let runtime_hosts: Vec<(String, u64)> = if runtime_on {
-        let mut by_host: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        for (_, v) in chain.store.state_scan_prefix("runtime_attest:") {
-            let Ok(j) = serde_json::from_slice::<serde_json::Value>(&v) else { continue };
-            if j["epoch"].as_u64() != Some(epoch) { continue; }
-            if let Some(h) = j["host_id"].as_str() { *by_host.entry(h.to_owned()).or_default() += 1; }
-        }
-        by_host.into_iter().collect()
+        let prefix = format!("service_attest:{epoch}:");
+        chain.store.state_scan_prefix(&prefix).into_iter().filter_map(|(k, v)| {
+            Some((k.strip_prefix(&prefix)?.to_owned(), serde_json::from_slice::<u64>(&v).ok()?))
+        }).collect()
     } else { Vec::new() };
     let runtime_total: u64 = runtime_hosts.iter().map(|(_, s)| s).sum();
     let util_runtime   = norm(runtime_total, CALIBRATION_RUNTIME);
@@ -4046,17 +4039,10 @@ async fn run_mempool_node(
             signed_by:              account.clone(),
         };
 
-        if let Err(e) = chain.apply_entry(&entry) {
-            warn!("mempool: heartbeat failed epoch {}: {}", epoch, e);
+        // Signed and queued for consensus (applied at seal on every node), never locally.
+        if let Err(e) = local_submit::submit_own(&chain, &cmd_tx, &entry).await {
+            warn!("mempool: heartbeat not submitted epoch {}: {}", epoch, e);
             continue;
-        }
-
-        let envelope = serde_json::json!({"entry": entry});
-        if let Ok(data) = serde_json::to_vec(&envelope) {
-            let _ = cmd_tx.send(NetCmd::Broadcast {
-                topic: "hone/entries",
-                data,
-            }).await; // tokio mpsc: no-op if not awaited (BUG 6)
         }
 
         info!("mempool: heartbeat epoch {} relayed={} latency={}ms",
@@ -4430,47 +4416,68 @@ mod reward_driver_tests {
         assert_eq!(a.store.balance_merkle_root(), b.store.balance_merkle_root());
     }
 
-    /// Runtime pool: attestations of THIS epoch pay their hosts via RuntimeReward (dormant
-    /// before runtime_reward_epoch()).
+    /// Runtime pool: attestations of THIS epoch pay their hosts via RuntimeReward, and
+    /// nothing before VERIFIED_WORK_REWARDS_EPOCH.
     #[test]
     fn runtime_pool_pays_attested_hosts() {
-        let (chain, _d) = make_chain("runtime_pool");
-        let chain = std::sync::Arc::new(chain);
-        let e = runtime_reward_epoch();
-        let bal = |a: &str| chain.store.get_balance(a, hone_types::NATIVE_TOKEN);
-        chain.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
-        for (id, host, ep) in [("a1", "host1", e), ("a2", "host1", e), ("a3", "host2", e - 1)] {
-            chain.store.state_set(&format!("runtime_attest:{id}"),
-                &serde_json::to_vec(&serde_json::json!({ "host_id": host, "epoch": ep })).unwrap()).unwrap();
+        let gate = hone_types::VERIFIED_WORK_REWARDS_EPOCH;
+        for (e, paid) in [(gate, true), (gate - 1, false)] {
+            let (chain, _d) = make_chain("runtime_pool");
+            let chain = std::sync::Arc::new(chain);
+            chain.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
+            chain.store.state_set(&format!("service_attest:{e}:host1"), b"2").unwrap();
+            chain.store.state_set(&format!("service_attest:{}:host2", e - 1), b"1").unwrap();
+            emit_epoch_rewards(e, &[], &chain);
+            assert_eq!(chain.store.get_balance("host1", hone_types::NATIVE_TOKEN) > 0, paid, "epoch {e}");
+            assert_eq!(chain.store.get_balance("host2", hone_types::NATIVE_TOKEN), 0, "another epoch pays nothing now");
         }
-        emit_epoch_rewards(e, &[], &chain);
-        assert!(bal("host1") > 0, "attested host must be paid");
-        assert_eq!(bal("host2"), 0, "an attestation of another epoch pays nothing now");
-        // Before activation the same state pays nothing.
-        let (c2, _d2) = make_chain("runtime_pool_off");
-        let c2 = std::sync::Arc::new(c2);
-        c2.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
-        c2.store.state_set("runtime_attest:a1", &serde_json::to_vec(&serde_json::json!({ "host_id": "host1", "epoch": e - 1 })).unwrap()).unwrap();
-        emit_epoch_rewards(e - 1, &[], &c2);
-        assert_eq!(c2.store.get_balance("host1", hone_types::NATIVE_TOKEN), 0);
     }
 
-    /// A coverage report that names a gateway pays 60/40 sensor/gateway.
+    /// A coverage report naming a gateway pays 60/40 from the gate; before it, all to the reporter.
     #[test]
     fn coverage_report_gateway_gets_forty_percent() {
-        let (chain, _d) = make_chain("cov_gateway");
-        let chain = std::sync::Arc::new(chain);
-        let e = 1_000u64;
-        let rep = |gw: Option<&str>| LedgerEntry::CoverageReport {
-            reporter: "rep".into(), lat: 53.3, lon: -6.2, signal_dbm: None,
-            carrier_mcc_mnc: "272-01".into(), technology: "none".into(), data_hash: "h".into(),
-            gateway_account: gw.map(str::to_owned), epoch: e, signed_by: "rep".into(),
-        };
-        chain.apply_entry(&rep(Some("gw"))).unwrap();
-        emit_epoch_rewards(e, &[], &chain);
-        let (r, g) = (chain.store.get_balance("rep", hone_types::NATIVE_TOKEN), chain.store.get_balance("gw", hone_types::NATIVE_TOKEN));
-        assert!(r > 0 && g > 0, "reporter {r} gateway {g}");
-        assert!((g as u128 * 6_000).abs_diff(r as u128 * 4_000) <= 10_000, "60/40: {r}/{g}");
+        let gate = hone_types::VERIFIED_WORK_REWARDS_EPOCH;
+        for (e, split) in [(gate, true), (gate - 1, false)] {
+            let (chain, _d) = make_chain("cov_gateway");
+            let chain = std::sync::Arc::new(chain);
+            chain.store.credit(hone_types::RECYCLE_FUND_ACCOUNT, hone_types::NATIVE_TOKEN, 1u64 << 50).unwrap();
+            chain.apply_entry(&LedgerEntry::CoverageReport {
+                reporter: "rep".into(), lat: 53.3, lon: -6.2, signal_dbm: None,
+                carrier_mcc_mnc: "272-01".into(), technology: "none".into(), data_hash: "h".into(),
+                gateway_account: Some("gw".into()), epoch: e, signed_by: "rep".into(),
+            }).unwrap();
+            emit_epoch_rewards(e, &[], &chain);
+            let (r, g) = (chain.store.get_balance("rep", hone_types::NATIVE_TOKEN), chain.store.get_balance("gw", hone_types::NATIVE_TOKEN));
+            assert!(r > 0, "epoch {e}");
+            assert_eq!(g > 0, split, "epoch {e}: reporter {r} gateway {g}");
+            if split { assert!((g as u128 * 6_000).abs_diff(r as u128 * 4_000) <= 10_000, "60/40: {r}/{g}"); }
+        }
+    }
+
+    /// The usefulness-points path: the owner's latest SensorSummary decides the gateway.
+    #[test]
+    fn latest_summary_decides_the_usefulness_gateway() {
+        let (chain, _d) = make_chain("sum_gateway");
+        let gate = hone_types::VERIFIED_WORK_REWARDS_EPOCH;
+        let send = |gw: Option<&str>, w: u64, epoch: u64| chain.apply_entry(&LedgerEntry::SensorSummary {
+            sensor_id: "s".into(), owner: "rep".into(), batch_hash: String::new(), cell: "896d75d960bffff".into(),
+            window: w, metrics: [("wifi.ap_count".to_string(), 3i64)].into_iter().collect(),
+            gateway_account: gw.map(str::to_owned), epoch, signed_by: "rep".into(),
+        }).unwrap();
+        let gw = || chain.store.state_get("usum_gw:rep");
+        send(Some("gw"), 1, gate - 1);
+        assert_eq!(gw(), None, "nothing recorded before the gate");
+        send(Some("gw"), 2, gate);
+        assert_eq!(gw().as_deref(), Some(&b"gw"[..]));
+        send(None, 3, gate);
+        assert_eq!(gw().as_deref(), Some(&b""[..]), "a direct summary clears it");
+    }
+
+    /// Verifier peers come from the peer/bootstrap addresses, de-duplicated, no fixed IPs.
+    #[test]
+    fn peer_api_urls_from_addresses() {
+        let addrs = ["/ip4/10.0.0.1/tcp/6942/p2p/x", "/ip4/10.0.0.1/udp/1", "/dns4/h/tcp/1"].map(String::from);
+        assert_eq!(epoch_sync::api_urls(&addrs), vec!["http://10.0.0.1:4242".to_string()]);
     }
 
     #[test]

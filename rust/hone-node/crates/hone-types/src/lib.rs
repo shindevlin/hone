@@ -163,6 +163,15 @@ pub const NODE_ENTRY_CLOCK_SIG_EPOCH: u64 = 349_100;
 /// upgrade (Josh's go), and every node MUST use the same value.
 pub const SIGNED_SERVE_HEARTBEAT_EPOCH: u64 = u64::MAX;
 
+/// Verified-work rewards. From this epoch on, reward scoring pays only for work the chain can
+/// check: (1) a StorageHeartbeat without a valid Merkle range proof earns 0 (was 20% of its
+/// self-declared bytes_proven); (2) a service node's score is the number of RuntimeAttest jobs
+/// it completed that epoch (not its self-reported container_hours); (3) a mempool operator's
+/// relayed count is capped at the entries the chain actually sealed the epoch before, and its
+/// self-reported latency is ignored. Set far ahead of tip: NOT live until Shin activates it.
+/// Consensus-critical: every node MUST use the same value (coordinated upgrade).
+pub const VERIFIED_WORK_REWARDS_EPOCH: u64 = 2_000_000;
+
 // ── Identity NFT (names as transferable assets) ─────────────────────────────────
 /// Identity-NFT entries (IdentityNft*) are rejected before this epoch. Consensus-
 /// critical: every node MUST use this exact value and be upgraded before it.
@@ -183,11 +192,6 @@ pub const DECIDE_DEVICE_SEATS_EPOCH: u64 = 352_440;
 /// Usefulness scoring (spec 2026-11-02 §3): SensorSummary entries are accepted and scored
 /// from here, and volume-based sensor_score() for SensorDataCommit stops paying.
 pub const USEFULNESS_SCORING_EPOCH: u64 = 354_420; // PROPOSED (scoring + deferred payout together), awaiting Josh
-
-/// Runtime reward pool (RuntimeReward paid to hosts for attested runtime jobs). Dormant
-/// (u64::MAX) until Josh signs off an activation epoch: from it, emit_epoch_rewards adds a
-/// tenth pool and Layer A normalises over LAYER_A_POOL_COUNT + 1.
-pub const RUNTIME_REWARD_EPOCH: u64 = u64::MAX;
 
 pub const NAME_NFT_MIGRATION_EPOCH: u64 = 352_000;
 
