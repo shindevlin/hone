@@ -3305,8 +3305,8 @@ activity pool starved (sealing clock-node count too high for era budget)",
         // Usefulness points (SensorSummary, deterministic rule) share the sensor pool.
         if epoch >= hone_types::USEFULNESS_SCORING_EPOCH {
             for (owner, p) in crate::usefulness::points_for_epoch(&chain, epoch) {
-                // usum_gw is only written from USEFULNESS_SCORING_EPOCH (chain.rs SensorSummary).
-                if let Some(gw) = chain.store.state_get(&format!("usum_gw:{owner}")).and_then(|b| String::from_utf8(b).ok()).filter(|g| !g.is_empty()) {
+                // usum_gw is only written from VERIFIED_WORK_REWARDS_EPOCH (chain.rs SensorSummary).
+                if let Some(gw) = chain.store.state_get(&format!("usum_gw:{owner}")).and_then(|b| String::from_utf8(b).ok()).filter(|g| !g.is_empty() && epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH) {
                     sensor_gateway_map.insert(owner.clone(), gw);
                 }
                 *by_owner.entry(owner).or_default() += p;
@@ -4458,7 +4458,7 @@ mod reward_driver_tests {
     #[test]
     fn latest_summary_decides_the_usefulness_gateway() {
         let (chain, _d) = make_chain("sum_gateway");
-        let gate = hone_types::USEFULNESS_SCORING_EPOCH;
+        let gate = hone_types::VERIFIED_WORK_REWARDS_EPOCH;
         let send = |gw: Option<&str>, w: u64, epoch: u64| chain.apply_entry(&LedgerEntry::SensorSummary {
             sensor_id: "s".into(), owner: "rep".into(), batch_hash: String::new(), cell: "896d75d960bffff".into(),
             window: w, metrics: [("wifi.ap_count".to_string(), 3i64)].into_iter().collect(),
