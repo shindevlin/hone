@@ -219,6 +219,14 @@ pub const CELL_RES_RANGE_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:17 local: L
 /// Off until Josh signs off an epoch.
 pub const SENSOR_FAMILIES_EPOCH: u64 = 373_000; // Josh 2026-11-10 10:17 local: LoRa and Wi-Fi at the same activation
 
+/// Verified-work rewards: from here, a storage beat without a valid Merkle range proof
+/// earns 0 (instead of the STORAGE_PROOF_NO_PROOF_BPS floor), and a service beat pays
+/// only if a matching `service_attest:<epoch>:<node_id>` record exists — self-reported
+/// container_hours with no attestation earns 0. Before this epoch both keep today's
+/// behavior (20% floor for unproven storage, self-reported service hours always pay).
+/// Off until Josh signs off an epoch.
+pub const VERIFIED_WORK_REWARDS_EPOCH: u64 = 500_000;
+
 /// Founder set for the permalock 2-of-3 multisig that can lift a permanent soulbound.
 /// PLACEHOLDER — confirm the exact three founder accounts.
 pub const IDENTITY_FOUNDER_ACCOUNTS: &[&str] = &["shindevlin", "josh", "natoshisakamoto"];

@@ -3314,12 +3314,21 @@ activity pool starved (sealing clock-node count too high for era budget)",
             Some((j["verifier"].as_str()?.to_owned(), score))
         }).collect();
 
-    // Services: score = container_hours
+    // Services: score = container_hours, self-reported — until VERIFIED_WORK_REWARDS_EPOCH,
+    // from which a beat pays only if a matching service_attest:<epoch>:<node_id> record
+    // exists; an unattested beat earns 0.
     let service_nodes: Vec<(String, u64)> = chain.store.state_scan_prefix(&format!("service_beat:{}:", epoch))
         .into_iter()
         .filter_map(|(_, v)| {
             let j = serde_json::from_slice::<serde_json::Value>(&v).ok()?;
-            Some((j["node_id"].as_str()?.to_owned(), j["container_hours"].as_u64().unwrap_or(0)))
+            let node_id = j["node_id"].as_str()?.to_owned();
+            if epoch >= hone_types::VERIFIED_WORK_REWARDS_EPOCH {
+                let attested = chain.store.state_get(&format!("service_attest:{}:{}", epoch, node_id)).is_some();
+                if !attested { return None; }
+            }
+            let hours = j["container_hours"].as_u64().unwrap_or(0);
+            if hours == 0 { return None; }
+            Some((node_id, hours))
         }).collect();
 
     // Mempool: score inversely weighted by latency, proportional to relay throughput
@@ -4600,6 +4609,45 @@ mod reward_driver_tests {
         emit_epoch_rewards(post, &["nodeB".to_string()], &chain);
         assert!(chain.store.state_get("clock_uptime:nodeB").is_none(),
             "unstaked clock should be dropped once grace ends");
+    }
+
+    // ── verified-work rewards gate (VERIFIED_WORK_REWARDS_EPOCH) ────────────────
+
+    /// Before the gate, self-reported container_hours always pay. From the gate on, a
+    /// service beat pays only if a matching service_attest:<epoch>:<node_id> record exists.
+    #[test]
+    fn verified_work_service_beat_needs_attestation_after_gate() {
+        let (chain, _d) = make_chain("vw_service");
+        let chain = std::sync::Arc::new(chain);
+        let gate = hone_types::VERIFIED_WORK_REWARDS_EPOCH;
+
+        let write_beat = |epoch: u64, node: &str| {
+            chain.store.state_set(&format!("service_beat:{}:{}", epoch, node), &serde_json::to_vec(
+                &serde_json::json!({ "node_id": node, "container_hours": 24u64 })
+            ).unwrap()).unwrap();
+        };
+
+        // Before the gate: no attestation exists anywhere, and it still pays.
+        let before = gate - 1;
+        write_beat(before, "svcA");
+        emit_epoch_rewards(before, &[], &chain);
+        assert!(chain.store.get_balance("svcA", hone_types::NATIVE_TOKEN) > 0,
+            "self-reported container_hours must still pay before the gate");
+
+        // From the gate on, unattested: earns 0.
+        let after = gate + 1;
+        write_beat(after, "svcB");
+        emit_epoch_rewards(after, &[], &chain);
+        assert_eq!(chain.store.get_balance("svcB", hone_types::NATIVE_TOKEN), 0,
+            "unattested service beat must earn 0 from the gate on");
+
+        // From the gate on, attested: pays.
+        let attested_epoch = gate + 2;
+        write_beat(attested_epoch, "svcC");
+        chain.store.state_set(&format!("service_attest:{}:{}", attested_epoch, "svcC"), b"1").unwrap();
+        emit_epoch_rewards(attested_epoch, &[], &chain);
+        assert!(chain.store.get_balance("svcC", hone_types::NATIVE_TOKEN) > 0,
+            "attested service beat must still pay from the gate on");
     }
 
     fn mark_done(chain: &Chain, epochs: &[u64]) {
