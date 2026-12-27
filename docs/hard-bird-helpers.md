@@ -226,13 +226,13 @@ parent request asks for it explicitly.
    species within the proposal's "close relatives" problem) that must consistently
    resolve to genus/group, not a species guess, across repeated runs (determinism check
    — same input, same output, no non-determinism from an untracked RNG seed).
-2. **Prior sanity checks:** for a species genuinely out of range/season for a given
+4. **Prior sanity checks:** for a species genuinely out of range/season for a given
    (cell, hour, season) bucket, the combined posterior must not clear the 0.9 gate on
    prior contribution alone — i.e., the prior can suppress a false species call but
    cannot, by itself, manufacture a species call the raw helper score didn't support.
-3. **5 MB / on-phone vs. inference-job sizing:** before choosing where the helper runs
+5. **5 MB / on-phone vs. inference-job sizing:** before choosing where the helper runs
    (phone vs. Hone inference job, per proposal §4's "ships to the phone if it stays
    under about 5 MB"), measure the trained model's actual size against that bound as
    part of piece 2's acceptance — this spec does not pre-judge which path it takes.
-4. **cargo check:** this piece changes no executable code (doc only), so `cargo check`
+6. **cargo check:** this piece changes no executable code (doc only), so `cargo check`
    across the workspace is expected to be a no-op pass, confirming nothing else drifted.
