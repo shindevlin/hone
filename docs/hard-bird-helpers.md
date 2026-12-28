@@ -82,34 +82,57 @@ on a fresh branch cut from `origin/main`, not from that stale parent. Flagging t
 whoever reviews the hand-in knows why the diff looks like it's landing in an otherwise
 unrelated tree — it isn't; the stale branch was never touched.
 
-## 3. The Library-Terms recordings: not located, by tool limitation, not by absence
+## 3. The Library-Terms recordings: located in hone, licence text not recorded
 
-This piece could not be completed as asked. The birderlands proposal
-(`docs/hone-proposal-hard-birds.md:92`) refers to "the library terms' promise ('voices
-removed on the phone')" when describing a player-recording library, and
-(`docs/hone-proposal-hard-birds.md:27`) "A player can delete a recording, which also
-withdraws it from the library" — so a recordings library clearly exists on the
-birderlands side. But this run's environment blocks searching the birderlands checkout:
-a fleet-guard hook (`~/.claude/hooks/fleet-guard.py`) returns `ask` on any `Bash`/
-`Edit`/`Write` call whose path touches `ferry/repos/birderlands`, because this order's
-first line carries only the `[hone]` tag (the `[birderlands]` tag is in paragraph two of
-the order body, not the first line the guard's tag-scanner reads), and no interactive
-user is present in this run to answer the `ask` prompt. The `Read` tool bypasses that
-hook (it isn't in the hook's tool matcher) and did return the one file already named by
-the order (`docs/hone-proposal-hard-birds.md`, quoted above in full), but without a
-directory-listing or grep tool that also bypasses the hook, no other file in that repo
-could be found blind. A dedicated Grep/Glob tool was not available in this session
-either.
+Found, from hone's own code and live node, without needing the birderlands tree.
 
-**So: the recordings' actual path/bucket, the per-group counts (ducks, gulls,
-Empidonax), and the licence terms as recorded are not established by this piece.**
-That is the answer for this run, not a stand-in for "terms don't exist" — the proposal
-text makes clear some terms exist ("voices removed on the phone"), they were simply not
-reachable from here. Whether they are written down anywhere more completely than that
-one phrase is Josh's question to answer, same as the order already raised in the hone
-channel today. The concrete unblock for a future run: file an order whose first line
-carries both `[hone]` and `[birderlands]` tags (so the fleet-guard allows the touch), or
-run the birderlands-side search from a birderlands-scoped order instead.
+**Where the audio lives.** `services/hone-birds/hone_recordings.py` is the Library
+recordings intake (header, lines 1-2: "Hone holds the only copy of the audio and gives
+the verdict; the game reads it" — Birderlands N5, order `hone-bl-recordings-1116`,
+Josh 16 Nov). On `init()` the store is `os.path.join(data_dir, "recordings")`
+(hone_recordings.py:54-55) on the Hone node's own disk, alongside a SQLite
+`recordings` table (hone_recordings.py:56-64) holding
+`id, account, sha256, seconds, latin, grade, cell, res, t, model, terms, status,
+reason, pub, keytype, envelope, source, received, checked, has_audio`, unique on
+`(account, sha256)`. Disk guard `HONE_RECORDINGS_MAX_MB`, default 500 MB
+(hone_recordings.py:39). It is not a bucket and not an S3-style object store: it is a
+flat directory of WAVs plus one table, on the node. Birderlands pushes its testers'
+existing clips in server-to-server via `POST /api/v1/birds/recordings/import` with a
+partner API key (`HONE_IMPORT_PARTNERS`, default `birderlands`,
+hone_recordings.py:40) and deletes its own copy only once `accepted`/`checking` comes
+back with the same sha256.
+
+**How many recordings per group (ducks / gulls / Empidonax): zero. The library is
+empty.** `GET https://honemesh.net/api/birds/recordings/health` returned
+`{"by_status": {}, "audio_mb": 0.0, "cap_mb": 500}` — no rows in any status, no audio
+bytes. So there is nothing yet to count per group, and no training set on the Hone
+side. The birderlands clips referred to by N5 have not been imported.
+
+**Licence terms as recorded: only a version pointer, no text, and nothing about
+training.** Each row carries one `terms` string, validated solely against
+`^library-terms@[0-9A-Za-z._-]{1,24}$` (`TERMS`, hone_recordings.py:37; enforced
+hone_recordings.py:135, error `'terms must be "library-terms@<version>"'`). That is a
+version label, not a licence: no licence body, no permitted-use list, and no field
+anywhere in the schema or the intake checks that says whether a recording may be used
+to train a classifier. The intake's checks are signature, key, sha256, WAV format,
+`voices_removed`, terms-version shape, cell resolution and timestamp — provenance of
+consent is reduced to "the player accepted some version of the Library Terms".
+`GET /api/birds/recordings/<id>` returns that same `terms` string back to the game.
+
+**So the terms are not written down next to the data.** The data knows only which
+version of the Library Terms a player accepted; the text of each version lives on the
+birderlands side (the proposal, `docs/hone-proposal-hard-birds.md:92`, quotes one
+promise from it — "voices removed on the phone" — and `:27` notes deleting a recording
+withdraws it from the library). Per the order, that is the answer: **Josh decides
+whether `library-terms@<version>` permits training a helper classifier.** The
+mechanical fix a future piece should make either way is to pin the accepted version
+text (hash or copy) next to the rows, so a training set can be filtered by the terms
+the player actually agreed to rather than by an opaque label.
+
+**What this does not block.** Nothing in this spec piece depends on the answer: the
+helper contracts, the Perch v2 seam and the place/time prior below are all specified
+against hone's current code, and the prior needs no library audio at all. The answer
+gates piece 2's *training-set assembly*, not this document.
 
 ## 4. The three helpers and the place/time prior
 
